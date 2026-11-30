@@ -92,4 +92,4 @@ cd packages/extension && node compile.mjs                                # rebui
 
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0-or-later](LICENSE)

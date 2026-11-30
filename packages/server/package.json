@@ -2,7 +2,7 @@
   "name": "@haipham22/browser-ext-agent",
   "version": "0.1.0",
   "description": "Browser agent MCP: agent -> MCP (stdio) -> WS server -> Chrome extension -> page. Run with npx.",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "bin": {
     "browser-ext-agent": "dist/index.js"
