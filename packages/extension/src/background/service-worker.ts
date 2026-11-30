@@ -154,7 +154,7 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
       return { closed: id };
     }
     case 'screenshot':
-      return screenshot(p.tabId as number | undefined);
+      return screenshot(await getPageTabId(p));
     case 'eval_js':
       return evalJs(await getPageTabId(p), String(p.expression));
     case 'click':
@@ -190,8 +190,17 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
   }
 }
 
+/**
+ * D25: mọi lệnh cấp-trang chỉ chạy trên tab active của window hiện tại.
+ * Agent truyền tabId khác active -> lỗi, phải tab_select trước.
+ * tab_list vẫn trả tất cả tab (chỉ đọc metadata, không chạy vào trang).
+ */
 async function getPageTabId(p: Record<string, unknown>): Promise<number> {
-  return (p.tabId as number | undefined) ?? (await getActiveTabId());
+  const activeId = await getActiveTabId();
+  if (p.tabId != null && p.tabId !== activeId) {
+    throw new PageError('TAB_NOT_ACTIVE', `tab ${p.tabId} is not the active tab — run tab_select first`);
+  }
+  return activeId;
 }
 
 async function getActiveTabId(): Promise<number> {
@@ -214,6 +223,9 @@ function isBlockedDomain(url: string): boolean {
 
 /** Navigate: đợi load xong (tabs.onUpdated, timeout 15s), trả title+url. */
 async function navigate(url: string, tabId?: number): Promise<unknown> {
+  if (tabId != null && tabId !== (await getActiveTabId())) {
+    throw new PageError('TAB_NOT_ACTIVE', `tab ${tabId} is not the active tab — run tab_select first`);
+  }
   let tab: chrome.tabs.Tab;
   if (tabId) {
     tab = await chrome.tabs.update(tabId, { url });
@@ -278,27 +290,19 @@ async function waitNavSettle(tabId: number): Promise<void> {
 /**
  * Screenshot: content script masks sensitive fields BEFORE the capture (D8),
  * then captureVisibleTab, then unmask.
- * captureVisibleTab always captures the VISIBLE tab of the window — a tabId
- * that is not the active tab of its window would capture the WRONG tab (D18):
- * fail with an error instead of returning a wrong image.
+ * D25: tabId đã được getPageTabId kiểm tra = tab active, nên
+ * captureVisibleTab(tab.windowId) luôn capture đúng tab (thay guard D18).
  */
-async function screenshot(tabId?: number): Promise<unknown> {
-  const id = tabId ?? (await getActiveTabId());
-  const tab = await chrome.tabs.get(id);
-  if (tabId != null && !tab.active) {
-    throw new PageError(
-      'TAB_NOT_VISIBLE',
-      `tab ${id} is not the active tab of its window — select it first (tab_select)`,
-    );
-  }
-  await sendToPage(id, { type: 'command', action: 'prepare_screenshot', params: {} });
+async function screenshot(tabId: number): Promise<unknown> {
+  const tab = await chrome.tabs.get(tabId);
+  await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} });
   try {
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
       format: 'png',
     });
     return { dataUrl };
   } finally {
-    await sendToPage(id, { type: 'command', action: 'finish_screenshot', params: {} });
+    await sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} });
   }
 }
 

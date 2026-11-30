@@ -37,11 +37,6 @@ async function init(): Promise<void> {
     ]).then(([s, l]) => render(l[STORAGE_KEYS.ENABLED] === true, s[STORAGE_KEYS.CONNECTED] === true));
   });
 
-  (el('enabled') as HTMLInputElement).addEventListener('change', (ev) => {
-    const checked = (ev.target as HTMLInputElement).checked;
-    void chrome.storage.local.set({ [STORAGE_KEYS.ENABLED]: checked });
-  });
-
   const save = async () => {
     await chrome.storage.local.set({
       [STORAGE_KEYS.SERVER_URL]:
@@ -52,17 +47,14 @@ async function init(): Promise<void> {
   (el('server-url') as HTMLInputElement).addEventListener('change', save);
   (el('ext-token') as HTMLInputElement).addEventListener('change', save);
 
-  // 2 nút = 2 gesture tường minh; checkbox là hiển thị trạng thái
-  el('toggle-on').addEventListener('click', async () => {
-    await save();
-    await chrome.storage.local.set({ [STORAGE_KEYS.ENABLED]: true });
+  // toggle = gesture duy nhất: bật thì save server-url/token trước khi nối;
+  // sendMessage -> SW syncConnection (storage change riêng không trigger SW)
+  (el('enabled') as HTMLInputElement).addEventListener('change', async (ev) => {
+    const on = (ev.target as HTMLInputElement).checked;
+    if (on) await save();
+    await chrome.storage.local.set({ [STORAGE_KEYS.ENABLED]: on });
     await chrome.runtime.sendMessage({ type: 'popup_enabled_changed' });
-    render(true, false);
-  });
-  el('toggle-off').addEventListener('click', async () => {
-    await chrome.storage.local.set({ [STORAGE_KEYS.ENABLED]: false });
-    await chrome.runtime.sendMessage({ type: 'popup_enabled_changed' });
-    render(false, false);
+    render(on, false);
   });
 }
 

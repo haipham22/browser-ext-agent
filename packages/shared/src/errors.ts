@@ -10,6 +10,7 @@ export const ERROR_CODES = {
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
   COMMAND_TIMEOUT: 'command timed out on the browser side',
   TAB_NOT_FOUND: 'target tab no longer exists',
+  TAB_NOT_ACTIVE: 'command targets a non-active tab — run tab_select first',
   REF_STALE: 'element ref is stale after navigation — take a new snapshot',
   ELEMENT_NOT_FOUND: 'element not found for the given ref',
   DOMAIN_BLOCKED:

@@ -7,19 +7,24 @@
       h1 { font-size: 14px; margin: 0 0 10px; }
       .row { margin: 8px 0; }
       input[type="text"], input[type="password"] { width: 100%; box-sizing: border-box; padding: 4px 6px; }
-      button { width: 100%; padding: 8px; font-size: 13px; cursor: pointer; border: none; border-radius: 4px; }
-      #toggle-on { background: #1a7f37; color: #fff; }
-      #toggle-off { background: #c93c37; color: #fff; }
       #status { margin-top: 10px; font-size: 12px; color: #555; }
       .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
       .dot.on { background: #1a7f37; }
       .dot.off { background: #999; }
+      .switch-row { display: flex; align-items: center; gap: 8px; }
+      .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
+      .switch input { display: none; }
+      .slider { position: absolute; inset: 0; background: #ccc; border-radius: 22px; transition: background 0.15s; }
+      .slider::before { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform 0.15s; }
+      .switch input:checked + .slider { background: #1a7f37; }
+      .switch input:checked + .slider::before { transform: translateX(18px); }
     </style>
   </head>
   <body>
     <h1>Browser Ext Agent</h1>
-    <div class="row">
-      <label><input type="checkbox" id="enabled" /> Enabled (agent may drive this browser)</label>
+    <div class="row switch-row">
+      <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span></label>
+      <span>Agent may drive this browser</span>
     </div>
     <div class="row">
       <input type="text" id="server-url" placeholder="ws://localhost:8765" />
@@ -27,8 +32,6 @@
     <div class="row">
       <input type="password" id="ext-token" placeholder="token (nếu server yêu cầu)" />
     </div>
-    <div class="row"><button id="toggle-on">Enable</button></div>
-    <div class="row"><button id="toggle-off">Disable</button></div>
     <div id="status"><span class="dot off"></span>disabled</div>
     <script src="popup.js"></script>
   </body>
