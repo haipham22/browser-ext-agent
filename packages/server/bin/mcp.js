@@ -25356,6 +25356,7 @@ var ERROR_CODES = {
   NOT_ACTIVATED: "extension is enabled but has no active browser session",
   COMMAND_TIMEOUT: "command timed out on the browser side",
   TAB_NOT_FOUND: "target tab no longer exists",
+  TAB_NOT_ACTIVE: "command targets a non-active tab \u2014 run tab_select first",
   REF_STALE: "element ref is stale after navigation \u2014 take a new snapshot",
   ELEMENT_NOT_FOUND: "element not found for the given ref",
   DOMAIN_BLOCKED: "domain is blocked by secret config \u2014 remove it from blockedDomains to proceed",
