@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          mkdir site
-          # deploy-pages serves the artifact verbatim (no Jekyll) — render to HTML
-          pandoc docs/privacy-policy.md \
-            -o site/index.html \
-            --standalone \
-            --metadata title="Privacy Policy — Browser Ext Agent" \
-            --metadata lang=en
+          mkdir -p site
+          cp docs/privacy-policy.md site/index.md
+          printf 'theme: minima\n' > site/_config.yml
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./site
+          destination: ./_site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
