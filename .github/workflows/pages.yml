@@ -21,8 +21,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           mkdir site
-          cp docs/privacy-policy.md site/index.md
-          printf 'theme: minima\n' > site/_config.yml
+          # deploy-pages serves the artifact verbatim (no Jekyll) — render to HTML
+          pandoc docs/privacy-policy.md \
+            -o site/index.html \
+            --standalone \
+            --metadata title="Privacy Policy — Browser Ext Agent" \
+            --metadata lang=en
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
