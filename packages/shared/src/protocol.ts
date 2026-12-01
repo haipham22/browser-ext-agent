@@ -24,7 +24,7 @@ export type CommandAction = (typeof COMMAND_ACTIONS)[number];
 export const commandSchema = z.object({
   id: z.string().min(1),
   action: z.enum(COMMAND_ACTIONS),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
 });
 export type Command = z.infer<typeof commandSchema>;
 
@@ -46,7 +46,7 @@ export type SecretConfig = z.infer<typeof secretConfigSchema>;
 /** Scenario (v2, D7): list step cung shape voi 1 command. */
 export const scenarioStepSchema = z.object({
   action: z.enum(COMMAND_ACTIONS),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
 });
 export type ScenarioStep = z.infer<typeof scenarioStepSchema>;
 
