@@ -44,9 +44,12 @@ function becomeOwner(): void {
   transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
 }
 
-function becomeProxy(): void {
+function becomeProxy(): Promise<void> {
   transport.ws = null;
-  const peer = new WebSocket(`ws://localhost:${cfg.port}?role=peer`);
+  let resolveProxyReady: () => void = () => {};
+  // peer phải mang token như extension — owner từ chối connection không token khi bind ngoài localhost (D13)
+  const auth = cfg.extToken ? `&token=${encodeURIComponent(cfg.extToken)}` : '';
+  const peer = new WebSocket(`ws://localhost:${cfg.port}?role=peer${auth}`);
   const pending = new Map<string, { resolve: (r: { result?: unknown }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   let seq = 0;
   peer.on('message', (data: unknown) => {
@@ -76,6 +79,13 @@ function becomeProxy(): void {
       });
     };
     console.error(`[browser-ext-agent] proxy mode → forwarding to ws://localhost:${cfg.port}`);
+    resolveProxyReady();
+  });
+  // đóng trước khi open (owner chết) — resolve luôn để main không treo;
+  // close handler ở dưới sẽ tự re-bind owner, tool call tạm thời lỗi sạch
+  peer.on('close', () => resolveProxyReady());
+  const proxyReady = new Promise<void>((resolve) => {
+    resolveProxyReady = resolve;
   });
   peer.on('close', () => {
     // owner biến mất — thử lên làm owner (extension sẽ reconnect về 8765)
@@ -86,6 +96,7 @@ function becomeProxy(): void {
     }, 2_000);
   });
   peer.on('error', () => {});
+  return proxyReady;
 }
 
 async function wsServerReady(): Promise<void> {
@@ -97,7 +108,8 @@ async function wsServerReady(): Promise<void> {
   } catch {
     transport.ws?.close();
     transport.ws = null;
-    becomeProxy();
+    // serving MCP trước khi peer nối xong = tool call rơi vào bridge chết (race)
+    await becomeProxy();
   }
 }
 
