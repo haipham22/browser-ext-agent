@@ -10,8 +10,8 @@ const common = {
   bundle: true,
   format: 'esm',
   target: 'chrome116',
-  minify: false,
-  sourcemap: 'inline',
+  minify: true,
+  sourcemap: 'external',
   outdir,
   logLevel: 'info',
 };
