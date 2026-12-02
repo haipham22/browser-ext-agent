@@ -1,0 +1,250 @@
+[
+  {
+    "name": "browser_navigate",
+    "description": "Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline.",
+    "arguments": [
+      {
+        "name": "url",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_snapshot",
+    "description": "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type. Long pages are paginated — pass offset from the footer to get the next page.",
+    "arguments": [
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "offset",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_click",
+    "description": "Click an element by ref from the last snapshot. Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).",
+    "arguments": [
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "trusted",
+        "type": "boolean",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_type",
+    "description": "Type text into an input/textarea by ref. submit=true presses Enter. Returns result + fresh snapshot.",
+    "arguments": [
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "submit",
+        "type": "boolean",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_scroll",
+    "description": "Scroll the page up/down via a trusted (isTrusted) input event. method: \"wheel\" (mouse wheel, default) or \"key\" (PageDown/PageUp key events — try when a feed ignores wheels). Returns new scroll position.",
+    "arguments": [
+      {
+        "name": "direction",
+        "type": "\"up\" | \"down\"",
+        "desc": ""
+      },
+      {
+        "name": "amount",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "method",
+        "type": "\"wheel\" | \"key\"",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_screenshot",
+    "description": "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_VISIBLE if tabId is a background tab — select it first (tab_select). Returns an image.",
+    "arguments": [
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_wait_for",
+    "description": "Wait until text appears or a CSS selector matches (after navigation/loading).",
+    "arguments": [
+      {
+        "name": "text",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "selector",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "timeoutMs",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_tab_list",
+    "description": "List open browser tabs (id, title, url, active).",
+    "arguments": []
+  },
+  {
+    "name": "browser_tab_new",
+    "description": "Open a new browser tab, optionally with a URL.",
+    "arguments": [
+      {
+        "name": "url",
+        "type": "string",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_tab_select",
+    "description": "Focus a browser tab by id.",
+    "arguments": [
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": ""
+      }
+    ]
+  },
+  {
+    "name": "browser_tab_close",
+    "description": "Close a browser tab (defaults to the active tab).",
+    "arguments": [
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_console_logs",
+    "description": "Read captured console logs (log/info/warn/error, uncaught exceptions) from a tab — for debugging.",
+    "arguments": [
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "level",
+        "type": "\"log\" | \"info\" | \"warn\" | \"error\"",
+        "desc": " (optional)"
+      },
+      {
+        "name": "since",
+        "type": "number",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_scenario",
+    "description": "Run a MULTI-STEP browser flow server-side and return ONLY the extracted data — saves context vs one snapshot per step. steps: [{action, params}] using the same actions as the individual tools (navigate/click/type/eval_js/scroll/wait_for/...; snapshot steps return only total entry count, not the outline). extract: optional JS expression evaluated in the active tab at the end (its value is the main payload). stopOnError default true.",
+    "arguments": [
+      {
+        "name": "steps",
+        "type": "array",
+        "desc": ""
+      },
+      {
+        "name": "extract",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "stopOnError",
+        "type": "boolean",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_eval",
+    "description": "Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a \"debugging this tab\" banner flashes). Fallback: Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222). Use for DOM probes and anything the snapshot outline cannot answer.",
+    "arguments": [
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "expression",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "urlPart",
+        "type": "string",
+        "desc": " (optional)"
+      }
+    ]
+  }
+]

@@ -1,13 +1,22 @@
 # deployment/local/ — what belongs here
 
-Everything needed to run the whole system on one machine, and nothing else:
+Local run artifacts, committed so they are reproducible:
 
-- `docker-compose.yml` — local database + backing services
+- `Dockerfile` — container image for the MCP server (self-contained
+  `packages/server/bin/mcp.js` + `playwright-core`); run it directly with
+  `docker run -p 8765:8765` (see `docs/docker-mcp-catalog.md`)
 - `.env` — your filled-in copy of `../.env.example` (never committed)
-- `init.sql` / seed data — from the sample-data section of `context/PRD.md`
-- `Dockerfile.dev` / start script — only if the stack needs one
 
-Git-ignored. Nothing here ships to production.
+Nothing here ships to production; the image built from this directory is the
+runtime artifact, not a deployment target.
+
+## Three things easy to forget
+
+1. There is no database in this stack — no compose/init.sql applies.
+2. `bin/mcp.js` is committed and baked into the image: run `pnpm -r build`
+   before `docker build`, or you ship a stale bundle.
+3. The extension connects to the HOST's published port (default 8765) — only
+   one listener can own it; stop any local dev server first.
 
 ## Three things easy to forget
 
