@@ -40603,9 +40603,9 @@ var WsServer = class {
         if (!r.success) return;
         this.dispatch(
           r.data,
-          (result) => {
+          (response) => {
             if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ id: r.data.id, ok: true, result }));
+              ws.send(JSON.stringify({ ...response, id: r.data.id }));
             }
           },
           (err) => {
@@ -40703,6 +40703,13 @@ function makeSendCommand(ws) {
       );
     });
   };
+}
+
+// src/peer-envelope.ts
+function unwrapPeerEnvelope(r) {
+  const inner = r.result;
+  if (r.ok && inner && typeof inner === "object" && !Array.isArray(inner) && "ok" in inner && "id" in inner) return inner;
+  return r;
 }
 
 // src/cdp.ts
@@ -41063,8 +41070,9 @@ function becomeProxy() {
     if (!entry) return;
     clearTimeout(entry.timer);
     pending.delete(r.id);
-    if (r.ok) entry.resolve({ result: r.result });
-    else entry.reject(new Error(`${r.error?.code ?? "COMMAND_TIMEOUT"}: ${r.error?.message ?? "peer error"}`));
+    const inner = unwrapPeerEnvelope(r);
+    if (inner.ok) entry.resolve({ result: inner.result });
+    else entry.reject(new Error(`${inner.error?.code ?? "COMMAND_TIMEOUT"}: ${inner.error?.message ?? "peer error"}`));
   });
   peer.on("open", () => {
     transport.send = (action, params = {}) => {
