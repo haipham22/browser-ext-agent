@@ -18,7 +18,7 @@ about:
   icon: https://raw.githubusercontent.com/haipham22/browser-ext-agent/main/docs/store-assets/icon-128.png
 source:
   project: https://github.com/haipham22/browser-ext-agent
-  commit: a27900e29b36f288da254abd6fbc5fba9bf374ea
+  commit: aa33279
 config:
   description: Configure the WebSocket bridge the Chrome extension connects to
   secrets:
