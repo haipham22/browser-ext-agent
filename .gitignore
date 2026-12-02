@@ -10,3 +10,6 @@ docs/chrome-web-store-listing.md
 docs/competitive-research-browser-agent-extensions.md
 docs/cws-submission-form-texts.md
 docs/cws-upload-api-setup.md
+
+# local token files for CI secret import (never committed)
+deployment/local/secrets/
