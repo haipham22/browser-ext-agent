@@ -131,9 +131,10 @@ export class WsServer {
         if (!r.success) return;
         this.dispatch(
           r.data,
-          (result) => {
+          (response) => {
+            // dispatch resolves the extension's full {id, ok, result} — forward it as-is under the peer's id, not wrapped again
             if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ id: r.data.id, ok: true, result }));
+              ws.send(JSON.stringify({ ...response, id: r.data.id }));
             }
           },
           (err) => {

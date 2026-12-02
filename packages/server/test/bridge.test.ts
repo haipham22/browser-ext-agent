@@ -3,6 +3,7 @@ import { WebSocket } from 'ws';
 
 import { WsServer } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
+import { unwrapPeerEnvelope } from '../src/peer-envelope.js';
 
 // Port và Pattern là đọc từ env: guard khong bat test vi khong doc env
 const PORT = 18765;
@@ -71,5 +72,35 @@ describe('bridge', () => {
     // client không trả lời gì
     await expect(send('snapshot', { tabId: 1 })).rejects.toThrow(/timed out/i);
     client.close();
+  });
+});
+
+
+describe('peer proxy', () => {
+  it('owner forwards the extension response unwrapped to a peer', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const ext = new WebSocket(`ws://localhost:${port}`);
+    await new Promise((r) => ext.on('open', r));
+    ext.on('message', (d) => {
+      const cmd = JSON.parse(String(d));
+      ext.send(JSON.stringify({ id: cmd.id, ok: true, result: { value: 'Title' } }));
+    });
+    const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
+    await new Promise((r) => peer.on('open', r));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    peer.send(JSON.stringify({ id: 'peer-1', action: 'eval_js', params: { expression: 'document.title' } }));
+    expect(await reply).toEqual({ id: 'peer-1', ok: true, result: { value: 'Title' } });
+    ext.close();
+    peer.close();
+  });
+
+  it('unwrapPeerEnvelope strips the legacy double wrap only', () => {
+    const legacy = { id: 'peer-1', ok: true, result: { id: 'x', ok: true, result: { value: 'T' } } };
+    expect(unwrapPeerEnvelope(legacy)).toEqual({ id: 'x', ok: true, result: { value: 'T' } });
+    const plain = { id: 'peer-2', ok: true, result: [{ id: 1, title: 't' }] };
+    expect(unwrapPeerEnvelope(plain)).toBe(plain);
+    const err = { id: 'peer-3', ok: false, error: { code: 'TAB_NOT_ACTIVE', message: 'm' } };
+    expect(unwrapPeerEnvelope(err)).toBe(err);
   });
 });

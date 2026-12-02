@@ -7,6 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { loadConfig } from './config.js';
 import { WsServer } from './ws-server.js';
 import { makeSendCommand } from './bridge.js';
+import { unwrapPeerEnvelope } from './peer-envelope.js';
 import { registerTools, type SendCommand } from './mcp/tools.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
@@ -63,8 +64,9 @@ function becomeProxy(): Promise<void> {
     if (!entry) return;
     clearTimeout(entry.timer);
     pending.delete(r.id!);
-    if (r.ok) entry.resolve({ result: r.result });
-    else entry.reject(new Error(`${r.error?.code ?? 'COMMAND_TIMEOUT'}: ${r.error?.message ?? 'peer error'}`));
+    const inner = unwrapPeerEnvelope(r);
+    if (inner.ok) entry.resolve({ result: inner.result });
+    else entry.reject(new Error(`${inner.error?.code ?? 'COMMAND_TIMEOUT'}: ${inner.error?.message ?? 'peer error'}`));
   });
   peer.on('open', () => {
     transport.send = (action, params = {}) => {
