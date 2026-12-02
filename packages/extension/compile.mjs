@@ -1,6 +1,6 @@
 // Bundle 3 entry (service-worker, content, popup) ra release/ cho Chrome load unpacked.
 import { build } from 'esbuild';
-import { mkdirSync, copyFileSync } from 'node:fs';
+import { mkdirSync, copyFileSync, cpSync } from 'node:fs';
 
 const outdir = 'release';
 
@@ -28,4 +28,5 @@ for (const e of entries) {
 }
 copyFileSync('public/manifest.json', `${outdir}/manifest.json`);
 copyFileSync('popup/popup.html', `${outdir}/popup.html`);
+cpSync('public/icons', `${outdir}/icons`, { recursive: true });
 console.log('extension compiled to', outdir);

@@ -13,3 +13,6 @@ docs/cws-upload-api-setup.md
 
 # local token files for CI secret import (never committed)
 deployment/local/secrets/
+
+# CWS upload zips (regenerated from release/)
+deployment/local/cws-upload/
