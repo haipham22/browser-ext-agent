@@ -40849,7 +40849,7 @@ function registerTools(server, ctx) {
   );
   server.tool(
     "browser_screenshot",
-    "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_VISIBLE if tabId is a background tab \u2014 select it first (tab_select). Returns an image.",
+    "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_ACTIVE if tabId is a background tab \u2014 select it first (tab_select). Returns an image.",
     { tabId: external_exports.number().int().optional() },
     async ({ tabId }) => {
       const r = await ctx.send("screenshot", { tabId });
@@ -40986,7 +40986,10 @@ function registerTools(server, ctx) {
       try {
         const r = await ctx.send("eval_js", { tabId, expression });
         const res = r.result;
-        return { content: [{ type: "text", text: res?.value ?? "undefined" }] };
+        if (res?.value === void 0) {
+          console.error("[browser-ext-agent] eval_js payload:", JSON.stringify(r).slice(0, 400));
+        }
+        return { content: [{ type: "text", text: res?.value ?? `EVAL_PAYLOAD: ${JSON.stringify(r).slice(0, 400)}` }] };
       } catch (e) {
         if (urlPart && ctx.cdpUrl) {
           const r = await cdpEval(ctx.cdpUrl, urlPart, expression);
