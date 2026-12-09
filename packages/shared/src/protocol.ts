@@ -52,6 +52,28 @@ export const scenarioStepSchema = z.object({
 });
 export type ScenarioStep = z.infer<typeof scenarioStepSchema>;
 
+/**
+ * Semantic element target (ROADMAP R1) — survives a re-snapshot, unlike a ref.
+ * Either a CSS selector, or role/name/text as shown in the snapshot outline
+ * (`- [ref=e3] button "Save"` -> {role:"button", name:"Save"}). exact
+ * (default true) = whole-string, case-sensitive; exact:false = case-insensitive
+ * substring. More than one visible match is an error (AMBIGUOUS_TARGET), never a pick.
+ */
+export const targetSchema = z
+  .object({
+    selector: z.string().min(1).optional(),
+    role: z.string().min(1).optional(),
+    name: z.string().min(1).optional(),
+    text: z.string().min(1).optional(),
+    exact: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (t) => (t.selector ? !t.role && !t.name && !t.text : !!(t.role || t.name || t.text)),
+    { message: 'target needs either selector, or at least one of role/name/text (not both kinds)' },
+  );
+export type Target = z.infer<typeof targetSchema>;
+
 export const scenarioSchema = z.object({
   name: z.string().min(1),
   steps: z.array(scenarioStepSchema).min(1),

@@ -16,10 +16,6 @@ export function registerRef(el: Element): string {
   return ref;
 }
 
-export function getRef(id: string): Element | null {
-  return refToEl.get(id)?.deref() ?? null;
-}
-
 /** Ref -> live element, or throw: unknown ref vs element removed since the snapshot. */
 export function resolveRef(id: string): Element {
   if (!refToEl.has(id)) {

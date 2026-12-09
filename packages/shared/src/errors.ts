@@ -14,7 +14,9 @@ export const ERROR_CODES = {
   TAB_NOT_FOUND: 'target tab no longer exists',
   TAB_NOT_ACTIVE: 'command targets a non-active tab — run tab_select first',
   REF_STALE: 'element ref is stale after navigation — take a new snapshot',
-  ELEMENT_NOT_FOUND: 'element not found for the given ref',
+  ELEMENT_NOT_FOUND: 'element not found for the given ref/target',
+  AMBIGUOUS_TARGET:
+    'target matches more than one element — narrow it (role + name, exact) or use one of the listed refs',
   ELEMENT_NOT_VISIBLE: 'element is not visible (zero size, hidden or display:none) — not performed, safe to retry',
   ELEMENT_DISABLED: 'element is disabled or read-only — not performed, safe to retry once it is enabled',
   ELEMENT_OBSCURED:

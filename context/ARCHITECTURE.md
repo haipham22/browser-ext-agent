@@ -123,7 +123,8 @@ Response di nguoc lai dung duong nay.
 | Click on a covered / hidden / disabled element | Checked before clicking (`content/target.ts`): `ELEMENT_OBSCURED` / `ELEMENT_NOT_VISIBLE` / `ELEMENT_DISABLED` = not performed, safe to retry (D34) |
 | Page rejects / reverts typed text | Value read back after 50ms (`content/type-verify.ts`): different -> `TYPE_VERIFY_FAILED`, no submit; input mask -> `verified:"reformatted"` (D34) |
 | Extension mat ket noi giua command | Pending reject EXTENSION_NOT_CONNECTED; tool bao loi cho agent |
-| Stale ref after navigation | Unknown ref (new page) -> ELEMENT_NOT_FOUND; element removed from the DOM -> REF_STALE -> agent takes a new snapshot |
+| Stale ref after navigation | Unknown ref (new page) -> ELEMENT_NOT_FOUND; element removed from the DOM -> REF_STALE -> agent takes a new snapshot, or uses a `target` ({role, name}) that survives navigation (D37) |
+| Target matches several elements | Hidden matches dropped first; still >1 -> `AMBIGUOUS_TARGET` listing candidate refs — never picks one (D37) |
 | Trang qua dai | Snapshot cat 200 dong + note scroll-re-snapshot (D11) |
 | Worker bi kill (MV3 idle) | WS activity giu worker song; wake-up -> syncConnection tu noi lai (D9), tru khi status cuoi la replaced/unauthorized (D30). Logic socket o `background/connection.ts` (1 connect tai 1 thoi diem, handler bo qua socket cu) |
 
@@ -167,7 +168,7 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 | `packages/server/src` | index (bin), config, ws-server, bridge, mcp/tools, secret-config | — | khong doi cham DOM/browser API |
 | `packages/server/src/mcp` | 12 tool def, withSnapshot helper | index | khong biet WS ton tai (chi qua bridge) |
 | `packages/extension/src/background` | service worker: WS client (`connection.ts`), router, per-tab queue + cancel (`command-queue.ts`, D35), navigate/screenshot/tab, activity log (`activity-log.ts`, D32) | — | never touches the DOM |
-| `packages/extension/src/content` | snapshot, refs, actions, pre-action checks (`target.ts`), type read-back (`type-verify.ts`) (D34), redact, console-capture, main (dispatcher + wait cancellation) | service worker message | never calls the server directly; no network |
+| `packages/extension/src/content` | snapshot, refs, role/name/visibility shared by snapshot + locator (`a11y.ts`), ref-or-target lookup (`locate.ts`, D37), actions, pre-action checks (`target.ts`), type read-back (`type-verify.ts`) (D34), redact, console-capture, main (dispatcher + wait cancellation) | service worker message | never calls the server directly; no network |
 | `packages/extension/popup` | UI bat/tat + URL server + token + nut mo Activity log | — | khong route command |
 | `packages/extension/sidepanel` | Side panel Activity log: doc ring buffer `activityLog` trong storage.session, render live (D32) | storage.session | chi doc; Clear gui message cho SW; khong route command |
 
@@ -207,3 +208,4 @@ Ground rules that never change:
 | 2026-11-27 | Created from template | — |
 | 2026-11-27 | Điền kiến trúc v1 sau lần dựng đầu | Code v1 tồn tại |
 | 2026-12-09 | Add cancel + per-tab lanes (D35), pre-click checks / type read-back (D34) | ROADMAP R2 + R4 |
+| 2026-12-09 | Add semantic targets + shared a11y module, snapshot walks open shadow roots (D37) | ROADMAP R1 |

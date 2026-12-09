@@ -1,4 +1,4 @@
-import { resolveRef } from './refs.js';
+import { resolveElement } from './locate.js';
 
 /**
  * Pre-action checks (ROADMAP R2). Every error thrown here means NOTHING was
@@ -60,9 +60,12 @@ export interface PreparedTarget {
   y: number;
 }
 
-/** Scroll the ref into view, check visible/enabled (and unobscured for clicks). */
-export function prepareTarget(ref: string, opts: { forTyping?: boolean; checkOcclusion?: boolean } = {}): PreparedTarget {
-  const el = resolveRef(ref);
+/** Resolve {ref}|{target}, scroll into view, check visible/enabled (and unobscured for clicks). */
+export function prepareTarget(
+  p: Record<string, unknown>,
+  opts: { forTyping?: boolean; checkOcclusion?: boolean } = {},
+): PreparedTarget {
+  const el = resolveElement(p);
   // 'instant': a page-level scroll-behavior:smooth would otherwise leave us measuring mid-animation
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = el.getBoundingClientRect();

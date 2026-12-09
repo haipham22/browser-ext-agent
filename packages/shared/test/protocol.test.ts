@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  targetSchema,
   commandSchema,
   responseSchema,
   scenarioSchema,
@@ -69,5 +70,19 @@ describe('ExtAgentError', () => {
   it('uses central message table', () => {
     const e = new ExtAgentError('COMMAND_TIMEOUT', '3s');
     expect(e.message).toContain(ERROR_CODES.COMMAND_TIMEOUT);
+  });
+});
+
+describe('targetSchema (R1)', () => {
+  it('accepts role/name/text combos and a selector', () => {
+    expect(targetSchema.safeParse({ role: 'button', name: 'Save' }).success).toBe(true);
+    expect(targetSchema.safeParse({ text: 'Đăng nhập', exact: false }).success).toBe(true);
+    expect(targetSchema.safeParse({ selector: '#ok' }).success).toBe(true);
+  });
+  it('rejects empty, mixed and unknown shapes', () => {
+    expect(targetSchema.safeParse({}).success).toBe(false);
+    expect(targetSchema.safeParse({ exact: true }).success).toBe(false);
+    expect(targetSchema.safeParse({ selector: '#ok', name: 'Save' }).success).toBe(false);
+    expect(targetSchema.safeParse({ ref: 'e1' }).success).toBe(false);
   });
 });

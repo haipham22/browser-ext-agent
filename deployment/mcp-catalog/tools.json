@@ -17,7 +17,7 @@
   },
   {
     "name": "browser_snapshot",
-    "description": "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type. Long pages are paginated — pass offset from the footer to get the next page.",
+    "description": "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}). Open shadow DOM is included. Long pages are paginated — pass offset from the footer to get the next page.",
     "arguments": [
       {
         "name": "tabId",
@@ -33,12 +33,17 @@
   },
   {
     "name": "browser_click",
-    "description": "Click an element by ref from the last snapshot. Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).",
+    "description": "Click an element. Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).",
     "arguments": [
       {
         "name": "ref",
         "type": "string",
-        "desc": ""
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
       },
       {
         "name": "tabId",
@@ -54,12 +59,17 @@
   },
   {
     "name": "browser_type",
-    "description": "Type text into an input/textarea by ref. submit=true presses Enter. Returns result + fresh snapshot.",
+    "description": "Replace the text of an input/textarea or a rich editor (contenteditable). Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). The value is read back: verified \"exact\" or \"reformatted\" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot.",
     "arguments": [
       {
         "name": "ref",
         "type": "string",
-        "desc": ""
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
       },
       {
         "name": "text",
@@ -106,7 +116,7 @@
   },
   {
     "name": "browser_screenshot",
-    "description": "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_VISIBLE if tabId is a background tab — select it first (tab_select). Returns an image.",
+    "description": "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_ACTIVE if tabId is a background tab — select it first (tab_select). Returns an image.",
     "arguments": [
       {
         "name": "tabId",

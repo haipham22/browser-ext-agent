@@ -29,13 +29,14 @@ export function summarizeParams(p: Record<string, unknown> | undefined): Record<
   return (clipDeep(p ?? {}) as Record<string, unknown>) ?? {};
 }
 
-/** One-line "what" for the row: url, ref + text, expression, direction, tab. */
+/** One-line "what" for the row: url, ref/target + text, expression, direction, tab. */
 export function targetOf(p: Record<string, unknown> | undefined): string {
   if (!p) return '';
   const s = (v: unknown, n = 60) => clip(String(v), n);
   if (p.url) return s(p.url, 100);
   const parts: string[] = [];
   if (p.ref) parts.push(`ref=${s(p.ref, 20)}`);
+  if (p.target) parts.push(`target=${s(JSON.stringify(p.target), 80)}`);
   if (p.text != null) parts.push(`"${s(p.text, 40)}"`);
   if (p.expression != null) parts.push(s(p.expression, 80));
   if (p.direction) parts.push(s(p.direction, 10) + (p.amount != null ? ` ${s(p.amount, 10)}` : ''));

@@ -396,21 +396,22 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
  * anti-bot (Shopee variation, captcha-protected flows) bỏ qua .click()
  * tổng hợp từ content script. Lấy toạ độ từ content script rồi dispatch.
  */
-async function trustedClick(p: { ref?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
+async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
   const tabId = await getPageTabId(p as Record<string, unknown>);
-  const ref = String(p.ref);
   const target = { tabId };
   // attach FIRST: the debugging banner shifts the page — coords measured
   // before attach would be stale by the time the click lands
   await chrome.debugger.attach(target, '1.3');
+  let clickedRef = '';
   try {
     const reply = (await sendToPage(tabId, {
       type: 'command',
       action: 'click_coords',
-      params: { ref },
+      params: { ref: p.ref, target: p.target },
     })) as CommandResult;
     if (!reply.ok) throw new PageError(reply.error.code, reply.error.message);
-    const coords = reply.result as { x: number; y: number; tag?: string };
+    const coords = reply.result as { x: number; y: number; ref: string; tag?: string };
+    clickedRef = coords.ref;
     // last point where nothing was dispatched yet — cancelled here = not performed
     if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the click was dispatched');
     await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
@@ -435,7 +436,7 @@ async function trustedClick(p: { ref?: unknown; tabId?: unknown }, signal: Abort
   } finally {
     await chrome.debugger.detach(target).catch(() => {});
   }
-  return { clicked: ref, trusted: true, tag: 'coords-post-attach' };
+  return { clicked: clickedRef, trusted: true, tag: 'coords-post-attach' };
 }
 
 /**

@@ -4,16 +4,9 @@ import {
   redactText,
   matchesBlockedSelector,
 } from './redact.js';
-import { getRef, registerRef } from './refs.js';
+import { registerRef } from './refs.js';
+import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
-const INTERACTIVE_TAGS = new Set([
-  'a',
-  'button',
-  'input',
-  'select',
-  'textarea',
-  'summary',
-]);
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template', 'iframe']);
 // Container trung gian được in ra để agent thấy CÂY (nhóm nào chứa nút nào)
@@ -44,60 +37,6 @@ export interface SnapshotLine {
   line: string;
 }
 
-function isVisible(el: Element): boolean {
-  const s = getComputedStyle(el);
-  if (s.display === 'none') return false;
-  if (s.visibility !== 'visible') return false;
-  // display:contents elements have no box of their own (rect 0x0 by design)
-  // but their children render — Facebook wraps posts in these
-  if (s.display === 'contents') return true;
-  const r = el.getBoundingClientRect();
-  return r.width > 0 || r.height > 0;
-}
-
-function accessibleName(el: Element): string {
-  const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
-  const aria = el.getAttribute('aria-label');
-  if (aria) return oneLine(aria);
-  const labelledby = el.getAttribute('aria-labelledby');
-  if (labelledby) {
-    const ref = document.getElementById(labelledby);
-    if (ref?.textContent) return oneLine(ref.textContent).slice(0, MAX_TEXT);
-  }
-  if (el instanceof HTMLInputElement) {
-    const id = el.id;
-    if (id) {
-      const label = document.querySelector(`label[for="${CSS.escape(id)}"]`);
-      if (label?.textContent) return oneLine(label.textContent).slice(0, MAX_TEXT);
-    }
-    return oneLine(el.placeholder ?? '');
-  }
-  return oneLine(el.textContent ?? '').slice(0, MAX_TEXT);
-}
-
-/** Gọn mọi whitespace thô (HTML minified) về 1 dòng — 1 entry = 1 dòng thật. */
-function oneLine(s: string): string {
-  return s.replace(/\s+/g, ' ').trim();
-}
-
-/** Role theo ARIA — agent đọc `textbox`/`link` hiểu ngay, không đoán tag. */
-function ariaRole(el: Element): string {
-  const explicit = el.getAttribute('role');
-  if (explicit) return explicit;
-  const tag = el.tagName.toLowerCase();
-  if (el instanceof HTMLInputElement) {
-    const t = (el.getAttribute('type') ?? 'text').toLowerCase();
-    if (t === 'checkbox') return 'checkbox';
-    if (t === 'radio') return 'radio';
-    if (t === 'button' || t === 'submit') return 'button';
-    return 'textbox';
-  }
-  if (el instanceof HTMLTextAreaElement) return 'textbox';
-  if (el instanceof HTMLSelectElement) return 'combobox';
-  if (tag === 'a') return 'link';
-  return tag;
-}
-
 export function buildSnapshot(
   config: {
     sensitivePatterns: RegExp[];
@@ -121,11 +60,7 @@ export function buildSnapshot(
     if (!isVisible(el)) return;
 
     const tag = el.tagName.toLowerCase();
-    const isInteractive =
-      INTERACTIVE_TAGS.has(tag) ||
-      el.hasAttribute('role') ||
-      el.hasAttribute('onclick') ||
-      el.getAttribute('contenteditable') === 'true';
+    const isInteractive = isInteractiveEl(el);
 
     const text = redactText(el.hasAttribute('aria-label')
       ? el.getAttribute('aria-label')!
@@ -165,7 +100,8 @@ export function buildSnapshot(
         line += ` value=${maskInputValue(el.value)}`;
       }
       lines.push('  '.repeat(depth) + line);
-      for (const child of el.children) walk(child, depth + 1, !masked && !!name);
+      const kids = [...(el.shadowRoot?.children ?? []), ...el.children];
+      for (const child of kids) walk(child, depth + 1, !masked && !!name);
       return;
     } else if (STRUCTURAL_TAGS.has(tag)) {
       // dòng nhóm: agent nhìn thấy phân cấp, form/table còn có ref để type/đọc.
@@ -194,6 +130,9 @@ export function buildSnapshot(
       lines.push(`  ${'  '.repeat(depth)}- "${oneLine(text.slice(0, MAX_TEXT))}"`);
     }
 
+    // open shadow roots render the component (R1: same scope the locator searches);
+    // slotted light children are still reached via el.children
+    if (el.shadowRoot) for (const child of el.shadowRoot.children) walk(child, depth + 1, suppressText);
     for (const child of el.children) walk(child, depth + 1, suppressText);
   };
 

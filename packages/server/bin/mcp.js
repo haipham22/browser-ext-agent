@@ -40551,6 +40551,16 @@ var scenarioStepSchema = external_exports.object({
   action: external_exports.enum(COMMAND_ACTIONS),
   params: external_exports.record(external_exports.string(), external_exports.unknown()).default({})
 });
+var targetSchema = external_exports.object({
+  selector: external_exports.string().min(1).optional(),
+  role: external_exports.string().min(1).optional(),
+  name: external_exports.string().min(1).optional(),
+  text: external_exports.string().min(1).optional(),
+  exact: external_exports.boolean().optional()
+}).strict().refine(
+  (t) => t.selector ? !t.role && !t.name && !t.text : !!(t.role || t.name || t.text),
+  { message: "target needs either selector, or at least one of role/name/text (not both kinds)" }
+);
 var scenarioSchema = external_exports.object({
   name: external_exports.string().min(1),
   steps: external_exports.array(scenarioStepSchema).min(1)
@@ -40566,7 +40576,8 @@ var ERROR_CODES = {
   TAB_NOT_FOUND: "target tab no longer exists",
   TAB_NOT_ACTIVE: "command targets a non-active tab \u2014 run tab_select first",
   REF_STALE: "element ref is stale after navigation \u2014 take a new snapshot",
-  ELEMENT_NOT_FOUND: "element not found for the given ref",
+  ELEMENT_NOT_FOUND: "element not found for the given ref/target",
+  AMBIGUOUS_TARGET: "target matches more than one element \u2014 narrow it (role + name, exact) or use one of the listed refs",
   ELEMENT_NOT_VISIBLE: "element is not visible (zero size, hidden or display:none) \u2014 not performed, safe to retry",
   ELEMENT_DISABLED: "element is disabled or read-only \u2014 not performed, safe to retry once it is enabled",
   ELEMENT_OBSCURED: "another element covers the target at its click point (overlay/modal/banner) \u2014 not performed, safe to retry after dismissing it",
@@ -41067,6 +41078,13 @@ async function withSnapshot(ctx, params, result) {
 function scoped(base, extra) {
   return { ...base, send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }) };
 }
+var TARGET_HELP = 'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one).';
+function elementParams(ref, target) {
+  if (ref === void 0 === (target === void 0)) {
+    throw new ExtAgentError("INVALID_PARAMS", "pass exactly one of ref or target");
+  }
+  return ref !== void 0 ? { ref } : { target };
+}
 function registerTools(server, baseCtx) {
   server.tool(
     "browser_navigate",
@@ -41080,7 +41098,7 @@ function registerTools(server, baseCtx) {
   );
   server.tool(
     "browser_snapshot",
-    "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type. Long pages are paginated \u2014 pass offset from the footer to get the next page.",
+    'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type \u2014 or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Open shadow DOM is included. Long pages are paginated \u2014 pass offset from the footer to get the next page.',
     { tabId: external_exports.number().int().optional(), offset: external_exports.number().int().min(0).optional() },
     async ({ tabId, offset }, extra) => {
       const ctx = scoped(baseCtx, extra);
@@ -41092,30 +41110,32 @@ function registerTools(server, baseCtx) {
   );
   server.tool(
     "browser_click",
-    "Click an element by ref from the last snapshot. Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger \u2014 use when the site ignores synthetic clicks (anti-bot variation pickers).",
+    `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger \u2014 use when the site ignores synthetic clicks (anti-bot variation pickers).`,
     {
-      ref: external_exports.string(),
+      ref: external_exports.string().optional(),
+      target: targetSchema.optional(),
       tabId: external_exports.number().int().optional(),
       trusted: external_exports.boolean().optional()
     },
-    async ({ ref, tabId, trusted }, extra) => {
+    async ({ ref, target, tabId, trusted }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send("click", { ref, tabId, trusted });
+      const r = await ctx.send("click", { ...elementParams(ref, target), tabId, trusted });
       return withSnapshot(ctx, { tabId }, r.result);
     }
   );
   server.tool(
     "browser_type",
-    "Type text into an input/textarea by ref. submit=true presses Enter. Returns result + fresh snapshot.",
+    `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_HELP} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot.`,
     {
-      ref: external_exports.string(),
+      ref: external_exports.string().optional(),
+      target: targetSchema.optional(),
       text: external_exports.string(),
       submit: external_exports.boolean().optional(),
       tabId: external_exports.number().int().optional()
     },
-    async ({ ref, text, submit, tabId }, extra) => {
+    async ({ ref, target, text, submit, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send("type", { ref, text, submit, tabId });
+      const r = await ctx.send("type", { ...elementParams(ref, target), text, submit, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     }
   );

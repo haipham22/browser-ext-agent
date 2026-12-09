@@ -16,13 +16,13 @@ last_reviewed: "2026-12-09"
 
 ## 1. Suggested order
 
-~~R2 + R4~~ (done: D34, D35) → R1 → R3 → R7 → R8 → R6 → R9 → R5.
+~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → R3 → R7 → R8 → R6 → R9 → R5.
 
 ## 2. Backlog
 
-### R1 — Semantic targets, not only refs
-- [ ] Target = `{ref}` | CSS selector | `{role, name, text, exact}` (exact match by default, `exact:false` = substring); search open Shadow DOM.
-- [ ] More than one match → `AMBIGUOUS_TARGET` (never pick one); removed ref → `REF_STALE`.
+### R1 — Semantic targets, not only refs — done (D37)
+- [x] Target = `{ref}` | CSS selector | `{role, name, text, exact}` (exact match by default, `exact:false` = substring); search open Shadow DOM.
+- [x] More than one match → `AMBIGUOUS_TARGET` (never pick one); removed ref → `REF_STALE`.
 - Why: `browser_scenario` steps (and saved scenarios, R8) must survive a re-snapshot — `e12` does not, `{role:"button",name:"Save"}` does.
 - Where: `packages/extension/src/content/refs.ts`, `actions.ts`; target schema in `packages/shared/src/protocol.ts`.
 

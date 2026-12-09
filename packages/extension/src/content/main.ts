@@ -2,9 +2,9 @@ import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-ag
 import { STORAGE_KEYS, type PageCommand, type PageCancel, type CommandResult } from '../shared/types.js';
 import { buildSnapshot } from './snapshot.js';
 import {
-  clickByRef,
-  clickCoordsByRef,
-  typeByRef,
+  clickElement,
+  clickCoords,
+  typeInto,
   scrollPage,
   waitFor,
   prepareScreenshot,
@@ -49,11 +49,11 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
         p.limit as number | undefined,
       );
     case 'click':
-      return clickByRef(String(p.ref));
+      return clickElement(p);
     case 'click_coords':
-      return clickCoordsByRef(String(p.ref));
+      return clickCoords(p);
     case 'type':
-      return typeByRef(String(p.ref), String(p.text), p.submit as boolean | undefined, {
+      return typeInto(p, String(p.text), p.submit as boolean | undefined, {
         sensitivePatterns: patterns,
         blockedSelectors: blocked,
       });

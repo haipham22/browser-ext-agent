@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
-import { ExtAgentError, scenarioStepSchema } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, scenarioStepSchema, targetSchema } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
 
@@ -57,6 +57,17 @@ function scoped(base: ToolCtx, extra: { signal: AbortSignal }): ToolCtx {
   return { ...base, send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }) };
 }
 
+const TARGET_HELP =
+  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one).';
+
+/** Exactly one of ref / target (R1). */
+function elementParams(ref: string | undefined, target: unknown): Record<string, unknown> {
+  if ((ref === undefined) === (target === undefined)) {
+    throw new ExtAgentError('INVALID_PARAMS', 'pass exactly one of ref or target');
+  }
+  return ref !== undefined ? { ref } : { target };
+}
+
 export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
   server.tool(
     'browser_navigate',
@@ -71,7 +82,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_snapshot',
-    'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type. Long pages are paginated — pass offset from the footer to get the next page.',
+    'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Open shadow DOM is included. Long pages are paginated — pass offset from the footer to get the next page.',
     { tabId: z.number().int().optional(), offset: z.number().int().min(0).optional() },
     async ({ tabId, offset }, extra) => {
       const ctx = scoped(baseCtx, extra);
@@ -84,31 +95,33 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_click',
-    'Click an element by ref from the last snapshot. Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).',
+    `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).`,
     {
-      ref: z.string(),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
       tabId: z.number().int().optional(),
       trusted: z.boolean().optional(),
     },
-    async ({ ref, tabId, trusted }, extra) => {
+    async ({ ref, target, tabId, trusted }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('click', { ref, tabId, trusted });
+      const r = await ctx.send('click', { ...elementParams(ref, target), tabId, trusted });
       return withSnapshot(ctx, { tabId }, r.result);
     },
   );
 
   server.tool(
     'browser_type',
-    'Type text into an input/textarea by ref. submit=true presses Enter. Returns result + fresh snapshot.',
+    `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_HELP} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot.`,
     {
-      ref: z.string(),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
       text: z.string(),
       submit: z.boolean().optional(),
       tabId: z.number().int().optional(),
     },
-    async ({ ref, text, submit, tabId }, extra) => {
+    async ({ ref, target, text, submit, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('type', { ref, text, submit, tabId });
+      const r = await ctx.send('type', { ...elementParams(ref, target), text, submit, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     },
   );

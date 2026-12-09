@@ -1,4 +1,5 @@
 import { prepareTarget } from './target.js';
+import { registerRef } from './refs.js';
 import { verifyTyped } from './type-verify.js';
 import {
   isSensitiveInput,
@@ -45,9 +46,11 @@ export function finishScreenshot(): void {
 
 // ---- click / type / scroll / wait_for ----
 
-/** Synthetic click after the R2 pre-checks (visible, enabled, not covered). */
-export function clickByRef(ref: string): unknown {
-  const { el } = prepareTarget(ref, { checkOcclusion: true });
+/** Synthetic click after the R2 pre-checks (visible, enabled, not covered). p = {ref} | {target}. */
+export function clickElement(p: Record<string, unknown>): unknown {
+  const { el } = prepareTarget(p, { checkOcclusion: true });
+  // report the ref so a semantic target can be followed up cheaply
+  const ref = registerRef(el);
   if (el instanceof HTMLElement) {
     el.focus();
     el.click();
@@ -57,10 +60,10 @@ export function clickByRef(ref: string): unknown {
   return { clicked: ref };
 }
 
-/** Viewport coords of the ref — SW dispatches a TRUSTED debugger click there. */
-export function clickCoordsByRef(ref: string): unknown {
-  const { el, x, y } = prepareTarget(ref, { checkOcclusion: true });
-  return { x, y, tag: el.tagName.toLowerCase() };
+/** Viewport coords of the element — SW dispatches a TRUSTED debugger click there. */
+export function clickCoords(p: Record<string, unknown>): unknown {
+  const { el, x, y } = prepareTarget(p, { checkOcclusion: true });
+  return { x, y, ref: registerRef(el), tag: el.tagName.toLowerCase() };
 }
 
 /** Outermost contenteditable ancestor — rich editors handle input at their root. */
@@ -84,8 +87,14 @@ export interface TypeGuards {
  * back (R2). A mismatch throws TYPE_VERIFY_FAILED and does not submit.
  * Read-back values of sensitive fields are never echoed (D8).
  */
-export async function typeByRef(ref: string, text: string, submit: boolean | undefined, guards: TypeGuards): Promise<unknown> {
-  const { el } = prepareTarget(ref, { forTyping: true });
+export async function typeInto(
+  p: Record<string, unknown>,
+  text: string,
+  submit: boolean | undefined,
+  guards: TypeGuards,
+): Promise<unknown> {
+  const { el } = prepareTarget(p, { forTyping: true });
+  const ref = registerRef(el);
   const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
   const editor = isField ? null : editableRoot(el);
   if (!isField && !editor) throw new Error('ELEMENT_NOT_FOUND: ref is not an editable field');

@@ -1,0 +1,102 @@
+import { targetSchema, type Target } from '@haipham22/browser-ext-agent-shared';
+
+import { accessibleName, ariaRole, isInteractive, isVisible, oneLine } from './a11y.js';
+import { registerRef, resolveRef } from './refs.js';
+
+/**
+ * Element lookup for page actions (ROADMAP R1): a snapshot ref, or a semantic
+ * target that survives re-snapshots. Never guesses: 0 matches ->
+ * ELEMENT_NOT_FOUND, >1 visible matches -> AMBIGUOUS_TARGET listing refs.
+ */
+
+const MAX_LISTED = 5;
+
+/** exact: whole string, case-sensitive; otherwise case-insensitive substring. Whitespace collapsed. */
+export function textMatches(actual: string, expected: string, exact: boolean): boolean {
+  const a = oneLine(actual);
+  const e = oneLine(expected);
+  return exact ? a === e : a.toLowerCase().includes(e.toLowerCase());
+}
+
+/** Every element of the document, descending into open shadow roots. */
+function allElements(root: Document | ShadowRoot = document): Element[] {
+  const out: Element[] = [];
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    out.push(el);
+    if (el.shadowRoot) out.push(...allElements(el.shadowRoot));
+  }
+  return out;
+}
+
+function querySelectorAllDeep(selector: string): Element[] {
+  const roots: Array<Document | ShadowRoot> = [document];
+  for (const el of allElements()) if (el.shadowRoot) roots.push(el.shadowRoot);
+  try {
+    return roots.flatMap((r) => Array.from(r.querySelectorAll(selector)));
+  } catch {
+    throw new Error(`INVALID_PARAMS: invalid CSS selector ${JSON.stringify(selector)}`);
+  }
+}
+
+/** Text directly inside el (its own text nodes), not its descendants'. */
+function ownText(el: Element): string {
+  return Array.from(el.childNodes)
+    .filter((n) => n.nodeType === Node.TEXT_NODE)
+    .map((n) => n.textContent ?? '')
+    .join(' ');
+}
+
+/** Drop matches that contain another match — keep the innermost element. */
+function innermost(els: Element[]): Element[] {
+  return els.filter((el) => !els.some((o) => o !== el && el.contains(o)));
+}
+
+function describeTarget(t: Target): string {
+  return JSON.stringify(t);
+}
+
+function candidateLine(el: Element): string {
+  const name = accessibleName(el).slice(0, 40);
+  return `[ref=${registerRef(el)}] ${ariaRole(el)}${name ? ` "${name}"` : ''}`;
+}
+
+export function findTarget(t: Target): Element[] {
+  if (t.selector) return querySelectorAllDeep(t.selector);
+  const exact = t.exact !== false;
+  const all = allElements();
+  const pool = t.role ? all.filter((el) => ariaRole(el) === t.role) : all.filter(isInteractive);
+  let found = pool.filter(
+    (el) =>
+      (t.name === undefined || textMatches(accessibleName(el), t.name, exact)) &&
+      (t.text === undefined || textMatches(el.textContent ?? '', t.text, exact)),
+  );
+  // plain-text target with no interactive hit: elements whose OWN text matches
+  // (SPA cards/rows clickable through JS listeners carry no role/onclick)
+  if (found.length === 0 && !t.role && t.name === undefined && t.text !== undefined) {
+    const text = t.text;
+    found = all.filter((el) => textMatches(ownText(el), text, exact));
+  }
+  return t.role ? found : innermost(found);
+}
+
+/** Resolve the {ref} | {target} params of a page action to exactly one element. */
+export function resolveElement(p: Record<string, unknown>): Element {
+  if (p.target === undefined || p.target === null) {
+    if (typeof p.ref !== 'string' || !p.ref) throw new Error('INVALID_PARAMS: pass ref or target');
+    return resolveRef(p.ref);
+  }
+  const parsed = targetSchema.safeParse(p.target);
+  if (!parsed.success) throw new Error(`INVALID_PARAMS: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+  const t = parsed.data;
+  const found = findTarget(t);
+  if (found.length === 0) throw new Error(`ELEMENT_NOT_FOUND: nothing matches ${describeTarget(t)}`);
+  const visible = found.filter(isVisible);
+  // only hidden matches: hand one over so the pre-checks report ELEMENT_NOT_VISIBLE
+  const pool = visible.length > 0 ? visible : found.slice(0, 1);
+  if (pool.length > 1) {
+    const listed = pool.slice(0, MAX_LISTED).map(candidateLine).join(', ');
+    const more = pool.length > MAX_LISTED ? ` (+${pool.length - MAX_LISTED} more)` : '';
+    throw new Error(`AMBIGUOUS_TARGET: ${pool.length} elements match ${describeTarget(t)}: ${listed}${more}`);
+  }
+  return pool[0]!;
+}
