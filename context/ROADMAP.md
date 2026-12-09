@@ -16,7 +16,7 @@ last_reviewed: "2026-12-09"
 
 ## 1. Suggested order
 
-~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → R3 → R7 → R8 → R6 → R9 → R5.
+~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → R7 → R8 → R6 → R9 → R5.
 
 ## 2. Backlog
 
@@ -31,9 +31,9 @@ last_reviewed: "2026-12-09"
 - [x] `type` reads the value back and verifies it; rich editors (Draft.js, ProseMirror, Lexical) cleared with select-all first; ignore the trailing newline editors add.
 - Ref: upstream `chrome-extension/agent/browser-actions.js` (`find`, `prepare`, `fill`).
 
-### R3 — Richer `wait_for`
-- [ ] States: `attached | visible | hidden | absent | enabled | text | value | url`; `text`/`url` page-wide without target.
-- [ ] Timeout = error `WAIT_TIMEOUT`, never a fake success; extension wait < server deadline (validate, reject otherwise).
+### R3 — Richer `wait_for` — done (D38)
+- [x] States: `attached | visible | hidden | absent | enabled | text | value | url`; `text`/`url` page-wide without target.
+- [x] Timeout = error `WAIT_TIMEOUT`, never a fake success; extension wait < server deadline (validate, reject otherwise).
 
 ### R4 — Cancellation + per-tab command queue — done (D35)
 - [x] Server timeout / MCP request abort → send `cancel {id}` to the extension; extension stops waits and skips queued steps.

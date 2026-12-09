@@ -79,6 +79,32 @@ export function findTarget(t: Target): Element[] {
   return t.role ? found : innermost(found);
 }
 
+export type Picked = { kind: 'none' } | { kind: 'one'; el: Element } | { kind: 'ambiguous'; visible: Element[] };
+
+/** Visible matches win; several visible = ambiguous; only hidden ones -> the first (pre-checks report it). */
+export function pick(found: Element[]): Picked {
+  const visible = found.filter(isVisible);
+  if (visible.length > 1) return { kind: 'ambiguous', visible };
+  if (visible.length === 1) return { kind: 'one', el: visible[0]! };
+  return found.length > 0 ? { kind: 'one', el: found[0]! } : { kind: 'none' };
+}
+
+export function ambiguousError(t: Target, visible: Element[]): Error {
+  const listed = visible.slice(0, MAX_LISTED).map(candidateLine).join(', ');
+  const more = visible.length > MAX_LISTED ? ` (+${visible.length - MAX_LISTED} more)` : '';
+  return new Error(`AMBIGUOUS_TARGET: ${visible.length} elements match ${describeTarget(t)}: ${listed}${more}`);
+}
+
+/** Current matches without throwing on absence — for waits. A stale/unknown ref = no match. */
+export function matchesNow(ref: string | undefined, target: Target | undefined): Element[] {
+  if (target) return findTarget(target);
+  try {
+    return [resolveRef(ref ?? '')];
+  } catch {
+    return [];
+  }
+}
+
 /** Resolve the {ref} | {target} params of a page action to exactly one element. */
 export function resolveElement(p: Record<string, unknown>): Element {
   if (p.target === undefined || p.target === null) {
@@ -88,15 +114,9 @@ export function resolveElement(p: Record<string, unknown>): Element {
   const parsed = targetSchema.safeParse(p.target);
   if (!parsed.success) throw new Error(`INVALID_PARAMS: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
   const t = parsed.data;
-  const found = findTarget(t);
-  if (found.length === 0) throw new Error(`ELEMENT_NOT_FOUND: nothing matches ${describeTarget(t)}`);
-  const visible = found.filter(isVisible);
-  // only hidden matches: hand one over so the pre-checks report ELEMENT_NOT_VISIBLE
-  const pool = visible.length > 0 ? visible : found.slice(0, 1);
-  if (pool.length > 1) {
-    const listed = pool.slice(0, MAX_LISTED).map(candidateLine).join(', ');
-    const more = pool.length > MAX_LISTED ? ` (+${pool.length - MAX_LISTED} more)` : '';
-    throw new Error(`AMBIGUOUS_TARGET: ${pool.length} elements match ${describeTarget(t)}: ${listed}${more}`);
-  }
-  return pool[0]!;
+  const picked = pick(findTarget(t));
+  if (picked.kind === 'none') throw new Error(`ELEMENT_NOT_FOUND: nothing matches ${describeTarget(t)}`);
+  if (picked.kind === 'ambiguous') throw ambiguousError(t, picked.visible);
+  // a hidden-only match is handed over so the pre-checks report ELEMENT_NOT_VISIBLE
+  return picked.el;
 }

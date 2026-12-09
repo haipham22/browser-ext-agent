@@ -127,10 +127,35 @@
   },
   {
     "name": "browser_wait_for",
-    "description": "Wait until text appears or a CSS selector matches (after navigation/loading).",
+    "description": "Wait for a page state instead of sleeping. state: attached | visible | hidden | absent | enabled | value (need ref or target, same as browser_click) | text (inside the element, or page-wide without one; case-insensitive substring) | url (tab URL contains url; survives navigation). Default state: visible with an element, text with only text, url with only url. Legacy selector = attached. timeoutMs default 10000, max 25000. Not reached in time -> WAIT_TIMEOUT error with what was last observed (never a silent success). Returns {state, ms, ref?}.",
     "arguments": [
       {
+        "name": "state",
+        "type": "\"attached\" | \"visible\" | \"hidden\" | \"absent\" | \"enabled\" | \"text\" | \"value\" | \"url\"",
+        "desc": " (optional)"
+      },
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
         "name": "text",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "value",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "url",
         "type": "string",
         "desc": " (optional)"
       },

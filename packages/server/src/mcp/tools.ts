@@ -1,7 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
-import { ExtAgentError, scenarioStepSchema, targetSchema } from '@haipham22/browser-ext-agent-shared';
+import {
+  ExtAgentError,
+  MAX_WAIT_MS,
+  WAIT_STATES,
+  normalizeWaitParams,
+  scenarioStepSchema,
+  targetSchema,
+} from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
 
@@ -162,16 +169,23 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_wait_for',
-    'Wait until text appears or a CSS selector matches (after navigation/loading).',
+    `Wait for a page state instead of sleeping. state: attached | visible | hidden | absent | enabled | value (need ref or target, same as browser_click) | text (inside the element, or page-wide without one; case-insensitive substring) | url (tab URL contains url; survives navigation). Default state: visible with an element, text with only text, url with only url. Legacy selector = attached. timeoutMs default 10000, max ${MAX_WAIT_MS}. Not reached in time -> WAIT_TIMEOUT error with what was last observed (never a silent success). Returns {state, ms, ref?}.`,
     {
+      state: z.enum(WAIT_STATES).optional(),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
       text: z.string().optional(),
+      value: z.string().optional(),
+      url: z.string().optional(),
       selector: z.string().optional(),
-      timeoutMs: z.number().int().optional(),
+      timeoutMs: z.number().int().min(0).max(MAX_WAIT_MS).optional(),
       tabId: z.number().int().optional(),
     },
-    async ({ text, selector, timeoutMs, tabId }, extra) => {
+    async ({ state, ref, target, text, value, url, selector, timeoutMs, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('wait_for', { text, selector, timeoutMs, tabId });
+      const params = { state, ref, target, text, value, url, selector, timeoutMs };
+      normalizeWaitParams(params); // fail fast with INVALID_PARAMS; the extension re-checks (scenario steps)
+      const r = await ctx.send('wait_for', { ...params, tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );

@@ -1,4 +1,4 @@
-import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, secretConfigSchema, wireMessage, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import { STORAGE_KEYS, type PageCommand, type PageCancel, type CommandResult } from '../shared/types.js';
 import { buildSnapshot } from './snapshot.js';
 import {
@@ -6,7 +6,6 @@ import {
   clickCoords,
   typeInto,
   scrollPage,
-  waitFor,
   prepareScreenshot,
   finishScreenshot,
 } from './actions.js';
@@ -16,6 +15,7 @@ import {
   getLogs,
 } from './console-capture.js';
 import { compilePatterns } from './redact.js';
+import { waitFor } from './wait.js';
 
 /** Content script: nhận command từ SW, chạy trong trang, trả CommandResult. */
 
@@ -60,12 +60,7 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
     case 'scroll':
       return scrollPage(p.direction as 'up' | 'down', p.amount as number | undefined);
     case 'wait_for':
-      return waitFor(
-        p.text as string | undefined,
-        p.selector as string | undefined,
-        (p.timeoutMs as number | undefined) ?? 10_000,
-        signal,
-      );
+      return waitFor(p, signal);
     case 'console_logs':
       return { entries: getLogs({ level: p.level as string | undefined, since: p.since as number | undefined }) };
     case 'prepare_screenshot':
@@ -94,7 +89,7 @@ chrome.runtime.onMessage.addListener(
         const r = result instanceof Promise ? await result : result;
         reply = { ok: true, result: r };
       } catch (e) {
-        const raw = e instanceof Error ? e.message : String(e);
+        const raw = e instanceof ExtAgentError ? wireMessage(e) : e instanceof Error ? e.message : String(e);
         const code = raw.split(':')[0] ?? 'COMMAND_TIMEOUT';
         reply = { ok: false, error: { code, message: raw } };
       } finally {

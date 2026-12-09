@@ -1,4 +1,7 @@
 import {
+  ExtAgentError,
+  normalizeWaitParams,
+  wireMessage,
   secretConfigSchema,
   type Command,
   type SecretConfig,
@@ -113,13 +116,14 @@ async function handleServerMessage(raw: string): Promise<void> {
     response = { id: cmd.id, ok: true, result };
     if (logId) activity.finish(logId, { ok: true, result });
   } catch (e) {
-    const code = e instanceof PageError || e instanceof CancelledError ? e.code : 'COMMAND_TIMEOUT';
+    const code =
+      e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
     response = {
       id: cmd.id,
       ok: false,
       error: {
         code,
-        message: e instanceof Error ? e.message : String(e),
+        message: e instanceof ExtAgentError ? wireMessage(e) : e instanceof Error ? e.message : String(e),
       },
     };
     if (logId) activity.finish(logId, { ok: false, error: response.error!.message });
@@ -176,6 +180,12 @@ async function routeCommand(
       // synthetic content-script .click(): unwrap like every page action —
       // returning the raw CommandResult swallowed ELEMENT_NOT_FOUND as success
       return pageCommand(cmd.id, cmd.action, p, signal);
+    case 'wait_for': {
+      const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
+      // url waits must outlive the content script (it dies on navigation)
+      if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
+      return pageCommand(cmd.id, cmd.action, p, signal);
+    }
     case 'scroll':
       return trustedScroll(
         await getPageTabId(p),
@@ -291,6 +301,19 @@ function waitTabComplete(id: number, timeoutMs: number, signal: AbortSignal): Pr
     };
     chrome.tabs.onUpdated.addListener(listener);
   });
+}
+
+/** wait_for state "url" (R3): tab URL contains the given string. Timeout = WAIT_TIMEOUT, never success. */
+async function waitUrl(tabId: number, part: string, timeoutMs: number, signal: AbortSignal): Promise<unknown> {
+  const start = Date.now();
+  for (;;) {
+    const url = (await chrome.tabs.get(tabId)).url ?? '';
+    if (url.includes(part)) return { state: 'url', ms: Date.now() - start, url };
+    if (Date.now() - start >= timeoutMs) {
+      throw new PageError('WAIT_TIMEOUT', `url does not contain "${part}" after ${timeoutMs}ms (last: ${url})`);
+    }
+    await abortableSleep(100, signal);
+  }
 }
 
 /**

@@ -9,6 +9,7 @@ export const ERROR_CODES = {
     'extension is not connected to the server — check server URL in extension popup',
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
   COMMAND_TIMEOUT: 'command timed out on the browser side',
+  WAIT_TIMEOUT: 'wait_for condition was not reached before timeoutMs — the message says what was last observed',
   COMMAND_CANCELLED:
     'command was cancelled (server timeout or agent abort) — input already dispatched is NOT undone; inspect the page before repeating it',
   TAB_NOT_FOUND: 'target tab no longer exists',
@@ -35,10 +36,15 @@ export const ERROR_CODES = {
 
 export type ErrorCode = keyof typeof ERROR_CODES;
 
+/** Wire form used by the extension ("CODE: detail") — the server adds the human text once. */
+export function wireMessage(e: ExtAgentError): string {
+  return e.detail ? `${e.code}: ${e.detail}` : e.code;
+}
+
 export class ExtAgentError extends Error {
   constructor(
     public readonly code: ErrorCode,
-    detail?: string,
+    public readonly detail?: string,
   ) {
     super(detail ? `${ERROR_CODES[code]} (${detail})` : ERROR_CODES[code]);
     this.name = 'ExtAgentError';
