@@ -247,9 +247,12 @@ function waitTabComplete(id: number, timeoutMs: number): Promise<void> {
  */
 async function waitNavSettle(tabId: number): Promise<void> {
   const before = (await chrome.tabs.get(tabId)).url;
+  // D17: only the 2s grace looks for a navigation start; the 12s cap bounds the load.
+  // (Polling the start until the 12s cap made every plain SPA click take 12s.)
+  const grace = Date.now() + 2_000;
   const deadline = Date.now() + 12_000;
   let navStarted = false;
-  while (Date.now() < deadline) {
+  while (Date.now() < grace) {
     const tab = await chrome.tabs.get(tabId);
     if (tab.status === 'loading' || (tab.url && tab.url !== before)) {
       navStarted = true;
