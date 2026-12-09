@@ -82,3 +82,6 @@ Four global hooks are active because this project has `context/`:
    `## Forbidden patterns`.
 
 To disable one, delete its entry in `~/.claude/settings.json`.
+
+Project hook (`.claude/settings.json`, D45): Edit/Write on `packages/server/bin/` is blocked —
+`bin/mcp.js` is build output; change `packages/server/src` and run `pnpm -r build`.
