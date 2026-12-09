@@ -12,9 +12,11 @@ import type { WsServer } from './ws-server.js';
 function toExtError(e: unknown): ExtAgentError {
   if (e instanceof ExtAgentError) return e;
   const msg = e instanceof Error ? e.message : String(e);
-  const code: ErrorCode =
-    msg in ERROR_CODES ? (msg as ErrorCode) : 'COMMAND_TIMEOUT';
-  return new ExtAgentError(code);
+  // WsServer failures are "CODE" or "CODE: detail"
+  const sep = msg.indexOf(': ');
+  const head = sep < 0 ? msg : msg.slice(0, sep);
+  const code: ErrorCode = head in ERROR_CODES ? (head as ErrorCode) : 'COMMAND_TIMEOUT';
+  return new ExtAgentError(code, sep < 0 ? undefined : msg.slice(sep + 2));
 }
 
 /**

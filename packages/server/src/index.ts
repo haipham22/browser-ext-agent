@@ -15,6 +15,7 @@ import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
 import { log, printBlock } from './log.js';
 import { buildBanner, lanIPv4s } from './banner.js';
+import { localExtensionRevision } from './revision.js';
 
 /**
  * Published package version. The root package.json ships in the npm tarball
@@ -50,7 +51,7 @@ const transport: { send: SendFn; ws: WsServer | null } = {
   ws: null,
 };
 
-function onExtensionChange(event: ExtensionEvent): void {
+function onExtensionChange(event: ExtensionEvent, detail?: string): void {
   switch (event) {
     case 'connected':
       return log.info('extension connected');
@@ -62,6 +63,10 @@ function onExtensionChange(event: ExtensionEvent): void {
       return log.warn(
         'extension connections keep replacing each other — two clients are fighting for the slot (duplicate extension or another browser profile with it enabled)',
       );
+    case 'capabilities':
+      return log.info(`extension capabilities ok (${detail})`);
+    case 'outdated':
+      return log.warn(`extension incompatible: ${detail} — tool calls fail with EXTENSION_OUTDATED until then`);
     case 'rejected':
       return log.warn(
         'extension rejected: wrong token — the popup token must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
@@ -229,7 +234,11 @@ function shutdown(): void {
 }
 
 async function main(): Promise<void> {
-  log.info('starting browser-ext-agent', { version: pkgVersion(), mode: cfg.http ? 'http' : 'stdio' });
+  log.info('starting browser-ext-agent', {
+    version: pkgVersion(),
+    mode: cfg.http ? 'http' : 'stdio',
+    extensionRev: localExtensionRevision(),
+  });
   becomeOwner();
   await wsServerReady();
   logToken();

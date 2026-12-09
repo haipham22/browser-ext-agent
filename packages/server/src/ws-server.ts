@@ -3,13 +3,22 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import {
+  MIN_EXTENSION_PROTOCOL,
+  PROTOCOL_VERSION,
+  actionIssue,
+  capabilitiesSchema,
   commandSchema,
+  connectionIssue,
   responseSchema,
   secretConfigSchema,
+  type Capabilities,
+  type ServerSide,
   type Command,
   type AgentResponse,
   type SecretConfig,
 } from '@haipham22/browser-ext-agent-shared';
+
+import { localExtensionRevision } from './revision.js';
 
 export interface PendingEntry {
   resolve: (r: AgentResponse) => void;
@@ -17,7 +26,25 @@ export interface PendingEntry {
   timer: NodeJS.Timeout;
 }
 
-export type ExtensionEvent = 'connected' | 'disconnected' | 'replaced' | 'contention' | 'rejected';
+export type ExtensionEvent =
+  | 'connected'
+  | 'disconnected'
+  | 'replaced'
+  | 'contention'
+  | 'rejected'
+  | 'capabilities'
+  | 'outdated';
+
+export type ServerCapabilities = () => ServerSide;
+
+const defaultServerSide: ServerCapabilities = () => ({
+  protocolVersion: PROTOCOL_VERSION,
+  minExtensionProtocol: MIN_EXTENSION_PROTOCOL,
+  expectedRevision: localExtensionRevision(),
+});
+
+// server-internal frames: never blocked by the compatibility check
+const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel']);
 
 /** Replacements within this window that count as two clients fighting. */
 const CONTENTION_WINDOW_MS = 10_000;
@@ -33,15 +60,18 @@ export class WsServer {
   private pingTimer: NodeJS.Timeout;
   private replaceTimes: number[] = [];
   private contentionWarned = false;
+  // capabilities of the current extension socket; null = none sent (pre-R7 build = protocol 1)
+  private caps: Capabilities | null = null;
 
   constructor(
     port: number,
     host: string,
     private extToken?: string,
     private commandTimeoutMs = 30_000,
-    private onExtensionChange: (event: ExtensionEvent) => void = () => {},
+    private onExtensionChange: (event: ExtensionEvent, detail?: string) => void = () => {},
     // plain HTTP requests on the WS port (MCP over HTTP, D31); none -> 404
     httpHandler?: (req: IncomingMessage, res: ServerResponse) => void,
+    private serverSide: ServerCapabilities = defaultServerSide,
   ) {
     this.httpServer = createServer((req, res) => {
       if (httpHandler) httpHandler(req, res);
@@ -110,6 +140,11 @@ export class WsServer {
       fail(new Error('EXTENSION_NOT_CONNECTED'));
       return;
     }
+    const issue = this.compatIssue(command.action);
+    if (issue) {
+      fail(new Error(`EXTENSION_OUTDATED: ${issue}`)); // never reaches the page
+      return;
+    }
     // Nếu có command cũ cùng id (không nên xảy ra) -> fail sạch.
     const prev = this.pending.get(command.id);
     if (prev) {
@@ -126,6 +161,21 @@ export class WsServer {
 
     this.pending.set(command.id, { resolve: reply, reject: fail, timer });
     this.socket!.send(JSON.stringify(command));
+  }
+
+  /** null = the loaded extension can run this action; else why not (R7, D41). */
+  private compatIssue(action: string): string | null {
+    if (INTERNAL_ACTIONS.has(action)) return null;
+    return connectionIssue(this.caps, this.serverSide()) ?? actionIssue(this.caps, action);
+  }
+
+  private onCapabilities(caps: Capabilities): void {
+    this.caps = caps;
+    const issue = connectionIssue(caps, this.serverSide());
+    this.onExtensionChange(
+      issue ? 'outdated' : 'capabilities',
+      issue ?? `protocol=${caps.protocolVersion} rev=${caps.implementationRevision}`,
+    );
   }
 
   /**
@@ -215,6 +265,7 @@ export class WsServer {
       this.socket = ws;
       this.onExtensionChange('connected');
     }
+    this.caps = null; // new socket: forget the previous build's capabilities
 
     if (this.currentConfig) {
       ws.send(
@@ -232,6 +283,11 @@ export class WsServer {
         parsed = JSON.parse(String(data));
       } catch {
         return; // frame rác -> bỏ qua, không kill connection
+      }
+      const caps = capabilitiesSchema.safeParse(parsed);
+      if (caps.success) {
+        if (this.socket === ws) this.onCapabilities(caps.data);
+        return;
       }
       const r = responseSchema.safeParse(parsed);
       if (!r.success) return;

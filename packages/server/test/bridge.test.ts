@@ -4,6 +4,27 @@ import { WebSocket } from 'ws';
 import { WsServer, type ExtensionEvent } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { unwrapPeerEnvelope } from '../src/peer-envelope.js';
+import { COMMAND_ACTIONS, capabilitiesFrame, type Capabilities } from '@haipham22/browser-ext-agent-shared';
+
+// a server running next to the sources of revision 'rev-now' (local clone)
+const EXPECTED = () => ({ protocolVersion: 1, minExtensionProtocol: 1, expectedRevision: 'rev-now' });
+
+/** Fake extension: sends a capabilities frame on open (R7). */
+function extSocket(over: Partial<Capabilities> = {}): WebSocket {
+  const s = new WebSocket(`ws://localhost:${port}`);
+  s.on('open', () => s.send(JSON.stringify({ ...capabilitiesFrame('rev-now', COMMAND_ACTIONS), ...over })));
+  return s;
+}
+
+/** Answers every command with ok and records which actions reached it. */
+function answerAll(s: WebSocket, seen: string[] = []): string[] {
+  s.on('message', (d) => {
+    const cmd = JSON.parse(String(d));
+    seen.push(cmd.action);
+    if (cmd.action !== 'apply_config') s.send(JSON.stringify({ id: cmd.id, ok: true, result: [] }));
+  });
+  return seen;
+}
 
 // Port và Pattern là đọc từ env: guard khong bat test vi khong doc env
 const PORT = 18765;
@@ -17,7 +38,7 @@ let port = PORT;
 
 function startServer(token?: string, onEvent?: (e: ExtensionEvent) => void): WsServer {
   port = nextPort++;
-  ws = new WsServer(port, 'localhost', token, 500, onEvent);
+  ws = new WsServer(port, 'localhost', token, 500, onEvent, undefined, EXPECTED);
   return ws;
 }
 
@@ -37,7 +58,7 @@ describe('bridge', () => {
     ws = startServer();
     await ws.waitForListening();
     const send = makeSendCommand(ws);
-    const client = new WebSocket(`ws://localhost:${port}`);
+    const client = extSocket();
     await new Promise((r) => client.on('open', r));
     client.on('message', (data) => {
       const cmd = JSON.parse(String(data));
@@ -67,7 +88,7 @@ describe('bridge', () => {
     ws = startServer();
     await ws.waitForListening();
     const send = makeSendCommand(ws);
-    const client = new WebSocket(`ws://localhost:${port}`);
+    const client = extSocket();
     await new Promise((r) => client.on('open', r));
     // client không trả lời gì
     await expect(send('snapshot', { tabId: 1 })).rejects.toThrow(/timed out/i);
@@ -80,7 +101,7 @@ describe('peer proxy', () => {
   it('owner forwards the extension response unwrapped to a peer', async () => {
     ws = startServer();
     await ws.waitForListening();
-    const ext = new WebSocket(`ws://localhost:${port}`);
+    const ext = extSocket();
     await new Promise((r) => ext.on('open', r));
     ext.on('message', (d) => {
       const cmd = JSON.parse(String(d));
@@ -112,7 +133,7 @@ describe('extension socket replacement', () => {
     await ws.waitForListening();
     const send = makeSendCommand(ws);
 
-    const a = new WebSocket(`ws://localhost:${port}`);
+    const a = extSocket();
     await new Promise((r) => a.on('open', r));
     const aClosed = new Promise<number>((r) => a.on('close', (code) => r(code)));
     // A never answers: its command stays pending until B replaces it
@@ -120,7 +141,7 @@ describe('extension socket replacement', () => {
     const pendingOnA = send('snapshot', {}).then(() => null, (e: Error) => e);
     await new Promise((r) => setTimeout(r, 20));
 
-    const b = new WebSocket(`ws://localhost:${port}`);
+    const b = extSocket();
     b.on('message', (data) => {
       const cmd = JSON.parse(String(data));
       if (cmd.action === 'tab_list') b.send(JSON.stringify({ id: cmd.id, ok: true, result: { tabs: [] } }));
@@ -129,7 +150,7 @@ describe('extension socket replacement', () => {
 
     expect((await pendingOnA)?.message).toMatch(/not connected/i);
     expect(await aClosed).toBe(4000);
-    expect(events).toEqual(['connected', 'replaced']);
+    expect(events.filter((e) => e !== 'capabilities')).toEqual(['connected', 'replaced']);
     expect(ws.isExtensionConnected).toBe(true);
     const r = await send('tab_list');
     expect(r.ok).toBe(true);
@@ -142,7 +163,7 @@ describe('extension socket replacement', () => {
     await ws.waitForListening();
     const clients: WebSocket[] = [];
     for (let i = 0; i < 5; i++) {
-      const c = new WebSocket(`ws://localhost:${port}`);
+      const c = extSocket();
       await new Promise((r) => c.on('open', r));
       clients.push(c);
     }
@@ -155,7 +176,7 @@ describe('extension socket replacement', () => {
 describe('cancellation (R4)', () => {
   /** Fake extension that never answers but records every frame it receives. */
   async function silentExtension(): Promise<{ client: WebSocket; frames: Array<{ id: string; action: string; params: Record<string, unknown> }> }> {
-    const client = new WebSocket(`ws://localhost:${port}`);
+    const client = extSocket();
     const frames: Array<{ id: string; action: string; params: Record<string, unknown> }> = [];
     client.on('message', (d) => frames.push(JSON.parse(String(d))));
     await new Promise((r) => client.on('open', r));
@@ -211,6 +232,73 @@ describe('cancellation (R4)', () => {
     await new Promise((r) => setTimeout(r, 50));
     const cancelled = frames.filter((f) => f.action === 'cancel').map((f) => f.params.id);
     expect(cancelled).toEqual(['peer-a', 'peer-b']);
+    client.close();
+  });
+});
+
+describe('capabilities handshake (R7)', () => {
+  async function server(onEvent?: (e: ExtensionEvent, d?: string) => void): Promise<ReturnType<typeof makeSendCommand>> {
+    port = nextPort++;
+    ws = new WsServer(port, 'localhost', undefined, 3000, onEvent, undefined, EXPECTED);
+    await ws.waitForListening();
+    return makeSendCommand(ws);
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+
+  it('local clone: extension built from other sources -> EXTENSION_OUTDATED, never reaches it', async () => {
+    const events: Array<[ExtensionEvent, string | undefined]> = [];
+    const send = await server((e, d) => events.push([e, d]));
+    const client = extSocket({ implementationRevision: 'rev-old' });
+    const seen = answerAll(client);
+    await new Promise((r) => client.on('open', r));
+    await settle();
+    await expect(send('tab_list')).rejects.toMatchObject({ code: 'EXTENSION_OUTDATED' });
+    await expect(send('tab_list')).rejects.toThrow(/revision rev-old.*rev-now/);
+    expect(seen).not.toContain('tab_list');
+    expect(events.map((e) => e[0])).toContain('outdated');
+    client.close();
+  });
+
+  it('older extension within the protocol range works; a missing action fails only that command', async () => {
+    const send = await server();
+    const client = extSocket({ implementationRevision: 'unknown', actions: COMMAND_ACTIONS.filter((a) => a !== 'wait_for') });
+    const seen = answerAll(client);
+    await new Promise((r) => client.on('open', r));
+    await settle();
+    expect((await send('tab_list')).ok).toBe(true);
+    await expect(send('wait_for', { text: 'x' })).rejects.toThrow(/does not support "wait_for"/);
+    expect(seen).not.toContain('wait_for');
+    client.close();
+  });
+
+  it('extension that needs a newer server -> EXTENSION_OUTDATED telling to update the server', async () => {
+    const send = await server();
+    const client = extSocket({ protocolVersion: 3, minProtocol: 2 });
+    answerAll(client);
+    await new Promise((r) => client.on('open', r));
+    await settle();
+    await expect(send('tab_list')).rejects.toThrow(/update the server/);
+    client.close();
+  });
+
+  it('extension built before the handshake (no frame) still works as protocol 1', async () => {
+    const send = await server();
+    const client = new WebSocket(`ws://localhost:${port}`);
+    answerAll(client);
+    await new Promise((r) => client.on('open', r));
+    expect((await send('tab_list')).ok).toBe(true);
+    client.close();
+  });
+
+  it('matching capabilities -> a capabilities event is logged', async () => {
+    const events: ExtensionEvent[] = [];
+    const send = await server((e) => events.push(e));
+    const client = extSocket();
+    answerAll(client);
+    await new Promise((r) => client.on('open', r));
+    await settle();
+    expect((await send('tab_list')).ok).toBe(true);
+    expect(events).toEqual(['connected', 'capabilities']);
     client.close();
   });
 });

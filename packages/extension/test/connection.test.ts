@@ -62,6 +62,32 @@ function setup(enabled = true) {
   return { conn, sockets, statuses, timers, warn };
 }
 
+describe('capabilities hello (R7)', () => {
+  it('sends hello() as the first frame on every open, before reporting connected', async () => {
+    const sockets: FakeSocket[] = [];
+    let sentAtConnected = -1;
+    const conn = createConnection({
+      createSocket: (url) => {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        return s;
+      },
+      isEnabled: async () => true,
+      getEndpoint: async () => ({ url: 'ws://h:1', token: '' }),
+      onMessage: () => {},
+      onStatus: (s) => {
+        if (s === 'connected') sentAtConnected = sockets[0]!.sent.length;
+      },
+      log: { info: () => {}, warn: () => {} },
+      hello: () => '{"type":"capabilities"}',
+    });
+    await conn.connect();
+    sockets[0]!.open();
+    expect(sockets[0]!.sent).toEqual(['{"type":"capabilities"}']);
+    expect(sentAtConnected).toBe(1);
+  });
+});
+
 describe('createConnection', () => {
   it('concurrent connect() calls open exactly one socket', async () => {
     const { conn, sockets } = setup();

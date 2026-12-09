@@ -122,6 +122,7 @@ Response di nguoc lai dung duong nay.
 | Retry / undo | Input already dispatched is NEVER undone; the server NEVER retries a command on its own — the agent must inspect the page before re-sending after a timeout/cancel (D35) |
 | Click on a covered / hidden / disabled element | Checked before clicking (`content/target.ts`): `ELEMENT_OBSCURED` / `ELEMENT_NOT_VISIBLE` / `ELEMENT_DISABLED` = not performed, safe to retry (D34) |
 | Page rejects / reverts typed text | Value read back after 50ms (`content/type-verify.ts`): different -> `TYPE_VERIFY_FAILED`, no submit; input mask -> `verified:"reformatted"` (D34) |
+| Extension and server versions differ | Protocol range overlaps -> works; an action the extension lacks fails only that command; no overlap -> every command fails `EXTENSION_OUTDATED` naming the side to update. Local clone only: extension built from other sources than the tree -> `EXTENSION_OUTDATED` "rebuild + reload" (D41) |
 | Extension mat ket noi giua command | Pending reject EXTENSION_NOT_CONNECTED; tool bao loi cho agent |
 | Stale ref after navigation | Unknown ref (new page) -> ELEMENT_NOT_FOUND; element removed from the DOM -> REF_STALE -> agent takes a new snapshot, or uses a `target` ({role, name}) that survives navigation (D37) |
 | wait_for not reached in time | `WAIT_TIMEOUT` naming the last observed state — distinct from COMMAND_TIMEOUT (extension silent); `timeoutMs` capped at 25s so it always fires before the 30s server deadline (D38) |
@@ -138,7 +139,8 @@ Response di nguoc lai dung duong nay.
 ```
 1. Agent goi MCP tool (vd browser_click {ref: e12})
 2. registerTools handler -> bridge.sendCommand(action, params)
-3. WsServer.dispatch: generate id, luu pending map, JSON qua WS toi extension
+3. WsServer.dispatch: generate id, luu pending map, check the extension's capabilities handshake
+   (incompatible -> EXTENSION_OUTDATED, D41), JSON qua WS toi extension
 4. Service worker queues the command on its tab lane (command-queue, D35), then routeCommand:
    tab-level (navigate/tab_*) -> chrome.tabs; page-level (click/type/...) -> tabs.sendMessage
    to the content script (not injected yet -> executeScript, then retry once)
@@ -165,8 +167,8 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 
 | Directory | Contains | Callable by | Must not do |
 |---|---|---|---|
-| `packages/shared/src` | protocol zod schema, ERROR_CODES, SecretConfig/Scenario, target schema (D37), wait_for param rules (`wait.ts`, D38) | server + extension | never imports code from the other 2 packages |
-| `packages/server/src` | index (bin), config, ws-server, bridge, mcp/tools, secret-config | — | khong doi cham DOM/browser API |
+| `packages/shared/src` | protocol zod schema, ERROR_CODES, SecretConfig/Scenario, target schema (D37), wait_for param rules (`wait.ts`, D38), capabilities frame + compare (`capabilities.ts`, D41); `../revision.mjs` (node-only, build time) hashes the extension sources | server + extension | never imports code from the other 2 packages |
+| `packages/server/src` | index (bin), config, ws-server (+ capabilities check, D41), bridge, mcp/tools, secret-config, revision (local extension-source revision) | — | khong doi cham DOM/browser API |
 | `packages/server/src/mcp` | 12 tool def, withSnapshot helper | index | khong biet WS ton tai (chi qua bridge) |
 | `packages/extension/src/background` | service worker: WS client (`connection.ts`), router, per-tab queue + cancel (`command-queue.ts`, D35), navigate/screenshot/tab, activity log (`activity-log.ts`, D32) | — | never touches the DOM |
 | `packages/extension/src/content` | snapshot, refs, role/name/visibility shared by snapshot + locator (`a11y.ts`), ref-or-target lookup (`locate.ts`, D37), wait_for states (`wait.ts`, D38), actions, pre-action checks (`target.ts`), type read-back (`type-verify.ts`) (D34), redact, console-capture, main (dispatcher + wait cancellation) | service worker message | never calls the server directly; no network |
@@ -211,3 +213,4 @@ Ground rules that never change:
 | 2026-12-09 | Add cancel + per-tab lanes (D35), pre-click checks / type read-back (D34) | ROADMAP R2 + R4 |
 | 2026-12-09 | Add semantic targets + shared a11y module, snapshot walks open shadow roots (D37) | ROADMAP R1 |
 | 2026-12-09 | Add wait_for states + WAIT_TIMEOUT, shared param validation (D38) | ROADMAP R3 |
+| 2026-12-09 | Add capabilities handshake + EXTENSION_OUTDATED (D41) | ROADMAP R7 |

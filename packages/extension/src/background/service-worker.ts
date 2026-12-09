@@ -1,5 +1,7 @@
 import {
+  COMMAND_ACTIONS,
   ExtAgentError,
+  capabilitiesFrame,
   normalizeWaitParams,
   wireMessage,
   secretConfigSchema,
@@ -15,6 +17,9 @@ import {
 import { createConnection, type ConnStatus, type SocketLike } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { createCommandQueue, abortableSleep, CancelledError } from './command-queue.js';
+
+// injected by compile.mjs: source revision of this build (capabilities handshake, D41)
+declare const __BEA_REVISION__: string;
 
 /**
  * Service worker: WS client (dial-out, D3) + router command.
@@ -75,6 +80,8 @@ const conn = createConnection({
     };
   },
   onMessage: (raw) => void handleServerMessage(raw),
+  // describes the LOADED build so the server can detect a not-reloaded extension (R7)
+  hello: () => JSON.stringify(capabilitiesFrame(__BEA_REVISION__, COMMAND_ACTIONS)),
   onStatus: (status: ConnStatus) => {
     setBadge(status === 'connected');
     activity.note(status);

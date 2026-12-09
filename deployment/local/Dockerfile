@@ -14,6 +14,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts --filter browser-ext-agent
 COPY packages/server/src packages/server/src
 COPY packages/server/make-bin.mjs packages/server/
 COPY packages/shared/src packages/shared/src
+COPY packages/shared/revision.mjs packages/shared/
 RUN node packages/server/make-bin.mjs
 #
 # node:24-alpine (same major as dev + CI) + tarball-extracted playwright-core: the bundle is pure JS

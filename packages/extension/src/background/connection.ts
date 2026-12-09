@@ -31,6 +31,8 @@ export interface ConnectionDeps {
   getEndpoint(): Promise<{ url: string; token: string }>;
   onMessage(raw: string): void;
   onStatus(status: ConnStatus): void;
+  /** First frame sent on every open socket — the capabilities handshake (R7). */
+  hello?: () => string;
   log: { info(...a: unknown[]): void; warn(...a: unknown[]): void };
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -90,6 +92,7 @@ export function createConnection(deps: ConnectionDeps): Connection {
     sock.onopen = () => {
       if (ws !== sock) return;
       delay = MIN_DELAY;
+      if (deps.hello) sock.send(deps.hello());
       deps.onStatus('connected');
       deps.log.info('[bea] connected', url);
     };

@@ -8,6 +8,8 @@ import { WsServer } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { createMcpHttpHandler } from '../src/mcp-http.js';
 import { registerTools } from '../src/mcp/tools.js';
+import { localExtensionRevision } from '../src/revision.js';
+import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
 
 const TOKEN = 'test-token';
 let nextPort = 19765;
@@ -48,6 +50,8 @@ async function connectClient(port: number): Promise<Client> {
 /** Fake extension on the SAME port as /mcp. */
 async function fakeExtension(port: number): Promise<WebSocket> {
   const ext = new WebSocket(`ws://localhost:${port}?token=${TOKEN}`);
+  // a current build: handshake with the revision this server expects (R7)
+  ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame(localExtensionRevision(), COMMAND_ACTIONS))));
   ext.on('message', (data) => {
     const cmd = JSON.parse(String(data));
     if (cmd.action === 'tab_list') {

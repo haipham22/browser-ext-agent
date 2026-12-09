@@ -16,7 +16,7 @@ last_reviewed: "2026-12-09"
 
 ## 1. Suggested order
 
-~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → R7 → R8 → R6 → R9 → R5.
+~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → R8 → R6 → R9 → R5.
 
 ## 2. Backlog
 
@@ -53,9 +53,9 @@ last_reviewed: "2026-12-09"
 - [ ] Frames: `frame_selector` (same-origin), `context_id`/`session_id` (cross-origin, via `chrome.debugger`).
 - PRD §5 lists select-option/hover as out-of-scope → two-step PRD sync when this lands.
 
-### R7 — `capabilities` handshake
-- [ ] Extension reports `protocolVersion`, `implementationRevision`, `actions[]` of the LOADED build on connect.
-- [ ] Server compares with its own revision; mismatch → log + tool error "extension outdated, reload it in chrome://extensions".
+### R7 — `capabilities` handshake — done (D41)
+- [x] Extension reports `protocolVersion`, `implementationRevision`, `actions[]` of the LOADED build on connect.
+- [x] Server compares with its own revision; mismatch → log + tool error "extension outdated, reload it in chrome://extensions".
 - Why: built-but-not-reloaded extension was a recurring dogfood trap.
 
 ### R8 — Agent guidance + save flows as reusable scenarios (D33)

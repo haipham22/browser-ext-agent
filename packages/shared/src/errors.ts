@@ -9,6 +9,8 @@ export const ERROR_CODES = {
     'extension is not connected to the server — check server URL in extension popup',
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
   COMMAND_TIMEOUT: 'command timed out on the browser side',
+  EXTENSION_OUTDATED:
+    'the loaded extension and this server are not compatible — the message says which side to update (or rebuild + reload the extension in chrome://extensions)',
   WAIT_TIMEOUT: 'wait_for condition was not reached before timeoutMs — the message says what was last observed',
   COMMAND_CANCELLED:
     'command was cancelled (server timeout or agent abort) — input already dispatched is NOT undone; inspect the page before repeating it',

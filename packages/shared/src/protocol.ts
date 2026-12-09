@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-/** Protocol server <-> extension (WebSocket). 1 scenario (v2) = list step nay (D7). */
+/**
+ * Protocol server <-> extension (WebSocket). 1 scenario (v2) = list step nay (D7).
+ * Extension -> server frames: responses below, plus one `capabilities` frame on connect (capabilities.ts, R7).
+ */
 
 export const COMMAND_ACTIONS = [
   'navigate',

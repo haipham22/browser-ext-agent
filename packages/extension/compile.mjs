@@ -1,6 +1,9 @@
 // Bundle 3 entry (service-worker, content, popup) ra release/ cho Chrome load unpacked.
 import { build } from 'esbuild';
 import { mkdirSync, copyFileSync, cpSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { sourceRevision } from '../shared/revision.mjs';
 
 const outdir = 'release';
 
@@ -15,7 +18,11 @@ const common = {
   outdir,
   logLevel: 'info',
   // shown in the popup header so a reload can be verified at a glance
-  define: { __BUILD_TIME__: JSON.stringify(new Date().toTimeString().slice(0, 8)) },
+  define: {
+    __BUILD_TIME__: JSON.stringify(new Date().toTimeString().slice(0, 8)),
+    // reported in the capabilities handshake; the server compares it with its own (D41)
+    __BEA_REVISION__: JSON.stringify(sourceRevision(fileURLToPath(new URL('../..', import.meta.url)))),
+  },
 };
 
 const entries = [

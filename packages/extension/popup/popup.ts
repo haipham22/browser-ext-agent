@@ -2,6 +2,7 @@ import { STORAGE_KEYS } from '../src/shared/types.js';
 
 /** Injected by compile.mjs (esbuild define): HH:MM:SS of the build. */
 declare const __BUILD_TIME__: string;
+declare const __BEA_REVISION__: string;
 
 const el = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
 
@@ -85,7 +86,7 @@ el('open-log').addEventListener('click', () => {
 });
 
 // version + build time in the header: proves a reload picked up the new build
-el('title').textContent += ` v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__}`;
+el('title').textContent += ` v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__} · rev ${__BEA_REVISION__}`;
 el('open-log').addEventListener('click', () => {
   if (windowId == null) return;
   chrome.sidePanel.open({ windowId }).then(

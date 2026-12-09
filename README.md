@@ -67,6 +67,8 @@ Click the extension icon → server URL (default is already right for localhost)
 
 Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `browser_console_logs`.
 
+**Version check** — on connect the extension reports its protocol range and actions. An older extension keeps working as long as the protocol ranges overlap; a tool it does not support yet fails with `EXTENSION_OUTDATED` (update the extension). Running the server from a local clone also compares the extension's source revision (popup header `rev …` vs the server log): rebuilt-but-not-reloaded → `EXTENSION_OUTDATED`, press reload in `chrome://extensions`.
+
 ### Watch what the agent does (Activity log)
 
 Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored.
@@ -106,7 +108,7 @@ Design decisions and rationale: [`context/DECISIONS.md`](context/DECISIONS.md). 
 ## Development
 
 ```bash
-pnpm test                                # 16 tests across the 3 packages
+pnpm test                                # vitest across the 3 packages
 pnpm --filter @haipham22/browser-ext-agent-extension exec tsc --noEmit   # typecheck
 cd packages/extension && node compile.mjs                                # rebuild extension bundle
 ```
