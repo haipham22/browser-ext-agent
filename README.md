@@ -30,6 +30,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_wait_for` | Wait for text or a selector to appear |
 | `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome) |
 | `browser_scenario` | Multi-step flow server-side; returns per-step summaries + a JS `extract` — the context saver |
+| `browser_scenario_save` / `_list` / `_run` / `_delete` | Save a finished flow (after asking you) in the extension's storage and replay it by name with `{{param}}` values; steps use `{role, name}` targets, secrets are never stored |
 | `browser_screenshot` | PNG of the tab (sensitive fields pre-masked) |
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |
 | `browser_console_logs` | Captured console logs / exceptions per tab |

@@ -1,7 +1,7 @@
 [
   {
     "name": "browser_navigate",
-    "description": "Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline.",
+    "description": "Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.",
     "arguments": [
       {
         "name": "url",
@@ -33,7 +33,7 @@
   },
   {
     "name": "browser_click",
-    "description": "Click an element. Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).",
+    "description": "Click an element. Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot — check it: a successful click is not a saved/sent result; confirm the effect (toast, new URL, changed list) or browser_wait_for it. The server never retries a click: after a timeout or COMMAND_CANCELLED, look at the page before clicking again (it may have gone through). trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).",
     "arguments": [
       {
         "name": "ref",
@@ -59,7 +59,7 @@
   },
   {
     "name": "browser_type",
-    "description": "Replace the text of an input/textarea or a rich editor (contenteditable). Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). The value is read back: verified \"exact\" or \"reformatted\" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot.",
+    "description": "Replace the text of an input/textarea or a rich editor (contenteditable). Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). The value is read back: verified \"exact\" or \"reformatted\" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot; after a submit, confirm the outcome before moving on. Result sensitive:true = a secret field — never put that value in a saved scenario (use a {{param}}).",
     "arguments": [
       {
         "name": "ref",
@@ -237,7 +237,7 @@
   },
   {
     "name": "browser_scenario",
-    "description": "Run a MULTI-STEP browser flow server-side and return ONLY the extracted data — saves context vs one snapshot per step. steps: [{action, params}] using the same actions as the individual tools (navigate/click/type/eval_js/scroll/wait_for/...; snapshot steps return only total entry count, not the outline). extract: optional JS expression evaluated in the active tab at the end (its value is the main payload). stopOnError default true.",
+    "description": "Run a MULTI-STEP browser flow server-side and return ONLY the extracted data — saves context vs one snapshot per step. steps: [{action, params}] using the same actions as the individual tools (navigate/click/type/eval_js/scroll/wait_for/...; snapshot steps return only total entry count, not the outline). extract: optional JS expression evaluated in the active tab at the end (its value is the main payload). stopOnError default true. Steps are never retried — after a failure, look at the page before running again. Prefer target {role, name} over ref in steps: refs go stale after a navigation inside the flow.",
     "arguments": [
       {
         "name": "steps",
@@ -258,6 +258,84 @@
         "name": "stopOnError",
         "type": "boolean",
         "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_scenario_save",
+    "description": "Save a flow for later reuse (stored in the user's browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/scroll/snapshot/wait_for/eval_js/tab_new; elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:\"type\", params:{target:{role:\"textbox\", name:\"Search\"}, text:\"{{query}}\"}}; describe each in params {query:\"what to search\"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).",
+    "arguments": [
+      {
+        "name": "name",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "steps",
+        "type": "array",
+        "desc": ""
+      },
+      {
+        "name": "params",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
+        "name": "extract",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "overwrite",
+        "type": "boolean",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_scenario_list",
+    "description": "List flows the user saved earlier (name, description, params with what to pass, step count). Check this before re-doing a routine task by hand — a saved scenario replays it in one call.",
+    "arguments": []
+  },
+  {
+    "name": "browser_scenario_run",
+    "description": "Replay a saved scenario by name (see browser_scenario_list). params: a value for every {{param}} the scenario declares (missing -> INVALID_PARAMS before any step runs). Returns per-step summaries + the extract value, like browser_scenario. It runs the steps as saved — verify the outcome (snapshot / wait_for) instead of trusting \"ok\"; a failed run is NOT undone and NOT retried.",
+    "arguments": [
+      {
+        "name": "name",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "params",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "stopOnError",
+        "type": "boolean",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_scenario_delete",
+    "description": "Delete a saved scenario by name (only when the user asks).",
+    "arguments": [
+      {
+        "name": "name",
+        "type": "string",
+        "desc": ""
       }
     ]
   },

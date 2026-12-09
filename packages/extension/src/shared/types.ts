@@ -11,6 +11,10 @@ export const STORAGE_KEYS = {
   SECRET_CONFIG: 'secretConfig',
   /** session: ActivityEntry[] ring buffer shown in the side panel (D32) */
   ACTIVITY_LOG: 'activityLog',
+  /** local: Record<name, SavedScenario> — saved scenarios (R8, D42) */
+  SCENARIOS: 'scenarios',
+  /** session: sha256 of values typed into sensitive fields — never saved in a scenario (D8) */
+  SENSITIVE_TYPED: 'sensitiveTyped',
 } as const;
 
 /** One row of the side-panel activity log (D32). */

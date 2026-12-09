@@ -131,6 +131,8 @@ export async function typeInto(
     throw new Error(`TYPE_VERIFY_FAILED: ${detail} — input was dispatched, inspect before retrying`);
   }
   const out: Record<string, unknown> = { typed: ref, verified: verdict };
+  // lets the SW refuse to save this value in a scenario (D8, R8)
+  if (secret) out.sensitive = true;
   if (verdict === 'reformatted' && !secret) out.value = shown(got);
 
   if (submit) {

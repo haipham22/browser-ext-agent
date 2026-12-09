@@ -6,11 +6,11 @@ import {
   MAX_WAIT_MS,
   WAIT_STATES,
   normalizeWaitParams,
-  scenarioStepSchema,
   targetSchema,
 } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
+import { registerScenarioTools } from './scenario-tools.js';
 
 export type SendCommand = (
   action: Parameters<ReturnType<typeof import('../bridge.js').makeSendCommand>>[0],
@@ -78,7 +78,7 @@ function elementParams(ref: string | undefined, target: unknown): Record<string,
 export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
   server.tool(
     'browser_navigate',
-    'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline.',
+    'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.',
     { url: z.string().url(), tabId: z.number().int().optional() },
     async ({ url, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
@@ -102,7 +102,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_click',
-    `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot. trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).`,
+    `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot — check it: a successful click is not a saved/sent result; confirm the effect (toast, new URL, changed list) or browser_wait_for it. The server never retries a click: after a timeout or COMMAND_CANCELLED, look at the page before clicking again (it may have gone through). trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).`,
     {
       ref: z.string().optional(),
       target: targetSchema.optional(),
@@ -118,7 +118,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_type',
-    `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_HELP} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot.`,
+    `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_HELP} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot; after a submit, confirm the outcome before moving on. Result sensitive:true = a secret field — never put that value in a saved scenario (use a {{param}}).`,
     {
       ref: z.string().optional(),
       target: targetSchema.optional(),
@@ -249,56 +249,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     },
   );
 
-  server.tool(
-    'browser_scenario',
-    'Run a MULTI-STEP browser flow server-side and return ONLY the extracted data — saves context vs one snapshot per step. steps: [{action, params}] using the same actions as the individual tools (navigate/click/type/eval_js/scroll/wait_for/...; snapshot steps return only total entry count, not the outline). extract: optional JS expression evaluated in the active tab at the end (its value is the main payload). stopOnError default true.',
-    {
-      steps: z.array(scenarioStepSchema).min(1),
-      extract: z.string().optional(),
-      tabId: z.number().int().optional(),
-      stopOnError: z.boolean().optional(),
-    },
-    async ({ steps, extract, tabId, stopOnError }, extra) => {
-      const ctx = scoped(baseCtx, extra);
-      const results: Array<{ action: string; ok: boolean; summary: string }> = [];
-      for (const s of steps) {
-        if (extra.signal.aborted) break; // agent gave up — don't start the next step
-        try {
-          const r = await ctx.send(s.action, { ...s.params, tabId });
-          const res = r.result as Record<string, unknown> | undefined;
-          let summary = '';
-          if (s.action === 'snapshot') {
-            summary = `total=${res?.total ?? '?'}`;
-          } else {
-            summary = JSON.stringify(res ?? {}).slice(0, 200);
-          }
-          results.push({ action: s.action, ok: true, summary });
-        } catch (e) {
-          results.push({
-            action: s.action,
-            ok: false,
-            summary: e instanceof Error ? e.message : String(e),
-          });
-          if (stopOnError !== false) {
-            break;
-          }
-        }
-      }
-      let extracted: string | null = null;
-      if (extract) {
-        try {
-          const r = await ctx.send('eval_js', { expression: extract, tabId });
-          const res = r.result as { value?: string } | undefined;
-          extracted = res?.value ?? null;
-        } catch (e) {
-          extracted = `EXTRACT_FAILED: ${e instanceof Error ? e.message : String(e)}`;
-        }
-      }
-      return {
-        content: [{ type: 'text', text: JSON.stringify({ results, extracted }, null, 1) }],
-      };
-    },
-  );
+  registerScenarioTools(server, (extra) => scoped(baseCtx, extra));
 
   server.tool(
     'browser_eval',

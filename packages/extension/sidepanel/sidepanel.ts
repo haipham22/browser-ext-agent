@@ -1,3 +1,5 @@
+import type { SavedScenario } from '@haipham22/browser-ext-agent-shared';
+
 import { STORAGE_KEYS, type ActivityEntry } from '../src/shared/types.js';
 
 /**
@@ -65,6 +67,33 @@ function render(): void {
   $('empty').style.display = shown.length ? 'none' : '';
 }
 
+/** Saved scenarios (R8, D42): read from storage.local; delete goes through the SW store. */
+function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
+  const items = Object.values(all ?? {}).sort((a, b) => a.name.localeCompare(b.name));
+  $('scen-count').textContent = items.length ? `(${items.length})` : '';
+  $('scen-empty').style.display = items.length ? 'none' : '';
+  $<HTMLUListElement>('scen-list').replaceChildren(
+    ...items.map((s) => {
+      const li = el('li', 'scen');
+      const params = Object.keys(s.params);
+      const del = el('button', '', 'Delete');
+      del.title = `Delete scenario "${s.name}"`;
+      del.addEventListener('click', () => {
+        if (!confirm(`Delete saved scenario "${s.name}"?`)) return;
+        void chrome.runtime.sendMessage({ type: 'scenario_delete', name: s.name });
+      });
+      li.append(
+        el('span', 'name', s.name),
+        el('span', 'desc', s.description),
+        el('span', 'meta', `${s.steps.length} steps${params.length ? ` · ${params.join(', ')}` : ''}`),
+        del,
+      );
+      li.title = s.description;
+      return li;
+    }),
+  );
+}
+
 function renderStatus(status: unknown): void {
   $('dot').className = status === 'connected' ? 'dot on' : 'dot';
   $('dot').title = String(status ?? 'disconnected');
@@ -83,6 +112,11 @@ async function init(): Promise<void> {
     }
     const st = changes[STORAGE_KEYS.CONN_STATUS];
     if (st) renderStatus(st.newValue);
+  });
+  renderScenarios((await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS]);
+  chrome.storage.local.onChanged.addListener((changes) => {
+    const sc = changes[STORAGE_KEYS.SCENARIOS];
+    if (sc) renderScenarios(sc.newValue as Record<string, SavedScenario> | undefined);
   });
   filter.addEventListener('input', render);
   // the SW owns the buffer: ask it to clear so its in-memory copy matches

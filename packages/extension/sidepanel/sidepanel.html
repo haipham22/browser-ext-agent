@@ -27,6 +27,13 @@
       pre { margin: 6px 0 2px; padding: 6px; background: #8881; white-space: pre-wrap; word-break: break-all; font-size: 11px; }
       pre.err { color: var(--err); }
       .empty { color: var(--muted); padding: 16px; text-align: center; }
+      details#scenarios { border-bottom: 1px solid var(--line); }
+      details#scenarios summary { padding: 6px 8px; cursor: pointer; font-weight: 600; }
+      li.scen { display: flex; gap: 6px; align-items: baseline; padding: 4px 8px; border-top: 1px solid var(--line); }
+      li.scen .name { font-weight: 600; flex: none; }
+      li.scen .desc { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      li.scen .meta { color: var(--muted); flex: none; }
+      li.scen button { flex: none; padding: 1px 6px; }
     </style>
   </head>
   <body>
@@ -35,6 +42,11 @@
       <input type="search" id="filter" placeholder="filter" />
       <button id="clear" title="Clear the log">Clear</button>
     </header>
+    <details id="scenarios">
+      <summary>Saved scenarios <span id="scen-count"></span></summary>
+      <ul id="scen-list"></ul>
+      <div class="empty" id="scen-empty">None saved — the agent offers to save a flow after it finishes one.</div>
+    </details>
     <ul id="list"></ul>
     <div class="empty" id="empty">No agent commands yet.</div>
     <script src="sidepanel.js"></script>

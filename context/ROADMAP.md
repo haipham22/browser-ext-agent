@@ -16,7 +16,7 @@ last_reviewed: "2026-12-09"
 
 ## 1. Suggested order
 
-~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → R8 → R6 → R9 → R5.
+~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → ~~R8~~ (done: D42) → R6 → R9 → R5.
 
 ## 2. Backlog
 
@@ -58,14 +58,14 @@ last_reviewed: "2026-12-09"
 - [x] Server compares with its own revision; mismatch → log + tool error "extension outdated, reload it in chrome://extensions".
 - Why: built-but-not-reloaded extension was a recurring dogfood trap.
 
-### R8 — Agent guidance + save flows as reusable scenarios (D33)
-- [ ] Tool descriptions + `engineerkit:browser-ext-agent` skill: observe → act → verify loop; "click ok ≠ saved", "load event ≠ SPA ready", "server never retries mutations — inspect the page before re-submitting after a timeout".
-- [ ] After the agent finishes a multi-step flow (≥3 page actions that succeeded), it ASKS the user whether to save it as a scenario for later reuse. Wording lives in the tool descriptions / skill, not in code.
-- [ ] On yes: `browser_scenario_save {name, description, steps, params?}` → server → extension → `chrome.storage.local` (key `scenarios`).
+### R8 — Agent guidance + save flows as reusable scenarios (D33) — done (D42)
+- [x] Tool descriptions + `engineerkit:browser-ext-agent` skill: observe → act → verify loop; "click ok ≠ saved", "load event ≠ SPA ready", "server never retries mutations — inspect the page before re-submitting after a timeout".
+- [x] After the agent finishes a multi-step flow (≥3 page actions that succeeded), it ASKS the user whether to save it as a scenario for later reuse. Wording lives in the tool descriptions / skill, not in code.
+- [x] On yes: `browser_scenario_save {name, description, steps, params?}` → server → extension → `chrome.storage.local` (key `scenarios`).
   - Steps use R1 semantic targets (refs are rejected at save time).
   - Typed values become `{{param}}` placeholders; values typed into sensitive fields (D8 rules) are NEVER stored — always a placeholder.
-- [ ] `browser_scenario_list`, `browser_scenario_run {name, params}` (reuses the existing `browser_scenario` runner path), `browser_scenario_delete`.
-- [ ] Side panel (D32) lists saved scenarios with delete; export/import JSON is optional later.
+- [x] `browser_scenario_list`, `browser_scenario_run {name, params}` (reuses the existing `browser_scenario` runner path), `browser_scenario_delete`.
+- [x] Side panel (D32) lists saved scenarios with delete; export/import JSON is optional later (not done).
 
 ### R9 — Checkpointed scenario runs
 - [ ] Record intent before and result after each scenario step; if the SW/server dies mid-run → state `interrupted`, report the last confirmed step, never auto-replay.

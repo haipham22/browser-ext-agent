@@ -1,0 +1,167 @@
+import { z } from 'zod';
+
+import { ExtAgentError } from './errors.js';
+import { scenarioStepSchema, targetSchema, type ScenarioStep } from './protocol.js';
+import { normalizeWaitParams } from './wait.js';
+
+/**
+ * Saved scenarios (ROADMAP R8, D33/D42): a flow the agent finished once, saved
+ * in the extension (chrome.storage.local) and replayed later by name.
+ *
+ * Save rules, run by the server (fail fast) AND the extension (the store of record):
+ * - steps address elements by semantic target (R1) — a ref dies with its snapshot;
+ * - per-run values are {{param}} placeholders, filled in at run time;
+ * - a literal typed into a field that looks sensitive is refused (D8): such
+ *   values must be placeholders so they are never stored.
+ */
+
+/** Actions a saved scenario may contain — tab ids and screenshots do not replay. */
+export const SCENARIO_ACTIONS = ['navigate', 'click', 'type', 'scroll', 'snapshot', 'wait_for', 'eval_js', 'tab_new'] as const;
+
+export const SCENARIO_NAME = /^[A-Za-z0-9][\w .-]{0,63}$/;
+const PARAM_NAME = /^[A-Za-z_]\w{0,39}$/;
+const PLACEHOLDER = /\{\{\s*([A-Za-z_]\w{0,39})\s*\}\}/g;
+
+/** Field names that hold secrets — a literal typed into one is never stored. */
+export const SENSITIVE_FIELD =
+  /pass(word|code|phrase)?|m[aậ]t\s*kh[aẩ]u|\botp\b|one[\s-]?time|2fa|mfa|verification code|m[aã]\s*x[aá]c|cvv|cvc|card\s*number|s[oố]\s*th[eẻ]|\bpin\b|secret|token|api[\s_-]?key|\bssn\b/i;
+
+export const savedScenarioSchema = z.object({
+  name: z.string().regex(SCENARIO_NAME, 'name: 1-64 chars, letters/digits/space/._- , starting with a letter or digit'),
+  description: z.string().max(500).default(''),
+  steps: z.array(scenarioStepSchema).min(1).max(100),
+  /** placeholder name -> what to pass for it */
+  params: z.record(z.string(), z.string().max(200)).default({}),
+  /** JS expression evaluated in the active tab after the steps (same as browser_scenario) */
+  extract: z.string().optional(),
+  savedAt: z.number().optional(),
+});
+export type SavedScenario = z.infer<typeof savedScenarioSchema>;
+
+/** What list returns — no steps, so the agent's context stays small. */
+export interface ScenarioSummary {
+  name: string;
+  description: string;
+  params: Record<string, string>;
+  steps: number;
+  savedAt?: number;
+}
+
+export function summarizeScenario(s: SavedScenario): ScenarioSummary {
+  return { name: s.name, description: s.description, params: s.params, steps: s.steps.length, savedAt: s.savedAt };
+}
+
+const invalid = (detail: string): ExtAgentError => new ExtAgentError('INVALID_PARAMS', `scenario: ${detail}`);
+
+function placeholdersIn(v: unknown, out: Set<string>): void {
+  if (typeof v === 'string') {
+    for (const m of v.matchAll(PLACEHOLDER)) if (m[1]) out.add(m[1]);
+  } else if (Array.isArray(v)) {
+    v.forEach((x) => placeholdersIn(x, out));
+  } else if (v && typeof v === 'object') {
+    Object.values(v).forEach((x) => placeholdersIn(x, out));
+  }
+}
+
+const hasPlaceholder = (s: string): boolean => new RegExp(PLACEHOLDER.source).test(s);
+
+/** One-line text describing the element a step addresses — for the sensitive-name check. */
+function targetText(p: Record<string, unknown>): string {
+  return p.target ? JSON.stringify(p.target) : '';
+}
+
+/**
+ * Typed literals of a scenario (text with no placeholder) — the extension also
+ * checks them against values it saw typed into sensitive fields (D8).
+ */
+export function typedLiterals(steps: ScenarioStep[]): { step: number; text: string }[] {
+  return steps.flatMap((s, i) =>
+    s.action === 'type' && typeof s.params.text === 'string' && s.params.text !== '' && !hasPlaceholder(s.params.text)
+      ? [{ step: i + 1, text: s.params.text }]
+      : [],
+  );
+}
+
+function checkStep(s: ScenarioStep, n: number): ScenarioStep {
+  const at = `step ${n} (${s.action})`;
+  if (!(SCENARIO_ACTIONS as readonly string[]).includes(s.action)) {
+    throw invalid(`${at}: action not allowed in a saved scenario (allowed: ${SCENARIO_ACTIONS.join(', ')})`);
+  }
+  // tab ids do not survive a browser restart; the runner passes its own tabId
+  const { tabId: _tabId, ...params } = s.params;
+  if ('ref' in params) {
+    throw invalid(`${at}: refs die with their snapshot — use target {role, name} / {text} / {selector} instead`);
+  }
+  if (s.action === 'click' || s.action === 'type') {
+    const t = targetSchema.safeParse(params.target);
+    if (!t.success) throw invalid(`${at}: needs a target {role, name} / {text} / {selector}`);
+  }
+  if (s.action === 'type') {
+    if (typeof params.text !== 'string') throw invalid(`${at}: needs text (a literal or a {{param}})`);
+    if (params.text && !hasPlaceholder(params.text) && SENSITIVE_FIELD.test(targetText(params))) {
+      throw new ExtAgentError(
+        'SCENARIO_SECRET_VALUE',
+        `${at}: target ${targetText(params)} looks like a secret field — make its text a {{param}}`,
+      );
+    }
+  }
+  if (s.action === 'navigate' && typeof params.url !== 'string') throw invalid(`${at}: needs url`);
+  if (s.action === 'eval_js' && typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
+  if (s.action === 'wait_for') {
+    // a placeholder can stand in for a string, so validate with sample values
+    normalizeWaitParams(fillValue(params, () => 'x') as Record<string, unknown>);
+  }
+  return { action: s.action, params };
+}
+
+/**
+ * Raw save input -> scenario ready to store. Every placeholder used must end
+ * up in params (undeclared ones get an empty description); a declared param
+ * no step uses is an error (probably a typo).
+ */
+export function prepareScenarioForSave(input: unknown): SavedScenario {
+  const parsed = savedScenarioSchema.safeParse(input);
+  if (!parsed.success) {
+    throw invalid(parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; '));
+  }
+  const s = parsed.data;
+  const steps = s.steps.map((st, i) => checkStep(st, i + 1));
+  const used = new Set<string>();
+  placeholdersIn(steps, used);
+  if (s.extract) placeholdersIn(s.extract, used);
+  for (const k of Object.keys(s.params)) {
+    if (!PARAM_NAME.test(k)) throw invalid(`param name "${k}" must match ${PARAM_NAME.source}`);
+    if (!used.has(k)) throw invalid(`param "${k}" is declared but no step uses {{${k}}}`);
+  }
+  const params: Record<string, string> = {};
+  for (const k of [...used].sort()) params[k] = s.params[k] ?? '';
+  return { name: s.name, description: s.description, steps, params, extract: s.extract, savedAt: s.savedAt };
+}
+
+function fillValue(v: unknown, get: (name: string) => string): unknown {
+  if (typeof v === 'string') return v.replace(PLACEHOLDER, (_m, k: string) => get(k));
+  if (Array.isArray(v)) return v.map((x) => fillValue(x, get));
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillValue(x, get)]));
+  }
+  return v;
+}
+
+/** Saved scenario + run values -> concrete steps. Missing values fail before any step runs. */
+export function fillScenario(
+  s: SavedScenario,
+  values: Record<string, string> = {},
+): { steps: ScenarioStep[]; extract?: string } {
+  const missing = Object.keys(s.params).filter((k) => typeof values[k] !== 'string');
+  if (missing.length) {
+    const hint = missing.map((k) => (s.params[k] ? `${k} (${s.params[k]})` : k)).join(', ');
+    throw invalid(`"${s.name}" needs params: ${hint}`);
+  }
+  const unknown = Object.keys(values).filter((k) => !(k in s.params));
+  if (unknown.length) throw invalid(`"${s.name}" has no params ${unknown.join(', ')}`);
+  const get = (k: string): string => values[k] ?? '';
+  return {
+    steps: s.steps.map((st) => ({ action: st.action, params: fillValue(st.params, get) as Record<string, unknown> })),
+    extract: s.extract === undefined ? undefined : (fillValue(s.extract, get) as string),
+  };
+}

@@ -17,6 +17,8 @@ import {
 import { createConnection, type ConnStatus, type SocketLike } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { createCommandQueue, abortableSleep, CancelledError } from './command-queue.js';
+import { createScenarioStore, sha256Hex } from './scenario-store.js';
+import { compilePatterns } from '../content/redact.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -37,7 +39,7 @@ let secretConfig: SecretConfig | null = null;
 const queue = createCommandQueue();
 
 // tab management never runs inside a page — no lane, runs immediately
-const LANELESS_ACTIONS = new Set(['tab_list', 'tab_new', 'tab_select']);
+const LANELESS_ACTIONS = new Set(['tab_list', 'tab_new', 'tab_select', 'scenario_save', 'scenario_list', 'scenario_get', 'scenario_delete']);
 
 /** Lane = the tab the command will act on, resolved when it arrives. */
 async function laneFor(cmd: Command): Promise<string | null> {
@@ -64,6 +66,27 @@ const activity = createActivityLog({
   load: async () => (await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] ?? [],
   save: (entries) => chrome.storage.session.set({ [STORAGE_KEYS.ACTIVITY_LOG]: entries }),
 });
+
+// saved scenarios (R8, D42): storage.local survives browser restarts
+const MAX_SECRET_HASHES = 200;
+const scenarios = createScenarioStore({
+  load: async () => (await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS] ?? {},
+  save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIOS]: all }),
+  wasTypedIntoSecret: async (text) => (await secretHashes()).includes(await sha256Hex(text)),
+  sensitivePatterns: () => compilePatterns(secretConfig),
+});
+
+async function secretHashes(): Promise<string[]> {
+  return (await chrome.storage.session.get(STORAGE_KEYS.SENSITIVE_TYPED))[STORAGE_KEYS.SENSITIVE_TYPED] ?? [];
+}
+
+/** D8: remember (as a hash) what went into a secret field so it can never be saved in a scenario. */
+async function rememberSecretTyped(text: string): Promise<void> {
+  const h = await sha256Hex(text);
+  const list = (await secretHashes()).filter((x) => x !== h);
+  list.push(h);
+  await chrome.storage.session.set({ [STORAGE_KEYS.SENSITIVE_TYPED]: list.slice(-MAX_SECRET_HASHES) });
+}
 
 function setBadge(on: boolean): void {
   chrome.action.setBadgeText({ text: on ? 'ON' : '' });
@@ -121,6 +144,9 @@ async function handleServerMessage(raw: string): Promise<void> {
     const lane = await laneFor(cmd);
     const result = await queue.run(cmd.id, lane, (signal) => routeCommand(cmd, signal));
     response = { id: cmd.id, ok: true, result };
+    if (cmd.action === 'type' && (result as { sensitive?: boolean } | undefined)?.sensitive && typeof cmd.params?.text === 'string') {
+      await rememberSecretTyped(cmd.params.text);
+    }
     if (logId) activity.finish(logId, { ok: true, result });
   } catch (e) {
     const code =
@@ -180,6 +206,14 @@ async function routeCommand(
     }
     case 'screenshot':
       return screenshot(await getPageTabId(p));
+    case 'scenario_save':
+      return scenarios.save(p.scenario, p.overwrite === true);
+    case 'scenario_list':
+      return scenarios.list();
+    case 'scenario_get':
+      return scenarios.get(String(p.name));
+    case 'scenario_delete':
+      return scenarios.remove(String(p.name));
     case 'eval_js':
       return evalJs(await getPageTabId(p), String(p.expression), signal);
     case 'click':
@@ -542,6 +576,14 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
   }
   if (msg?.type === 'activity_clear') {
     activity.clear();
+  }
+  if (msg?.type === 'scenario_delete') {
+    // side panel delete button: same store path as the agent's delete
+    scenarios.remove(String((msg as { name?: unknown }).name)).then(
+      (r) => sendResponse({ ok: true, result: r }),
+      (e: unknown) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return true;
   }
   sendResponse({ received: true });
   return false;

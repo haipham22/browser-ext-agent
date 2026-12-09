@@ -26,6 +26,10 @@ export const ERROR_CODES = {
     'another element covers the target at its click point (overlay/modal/banner) — not performed, safe to retry after dismissing it',
   TYPE_VERIFY_FAILED:
     'text was typed but the field holds a different value afterwards (page rejected/reverted it) — inspect before retrying',
+  SCENARIO_NOT_FOUND: 'no saved scenario with that name — browser_scenario_list shows the saved ones',
+  SCENARIO_EXISTS: 'a scenario with that name is already saved — pick another name or pass overwrite:true (after asking the user)',
+  SCENARIO_SECRET_VALUE:
+    'a typed value would be stored in clear but the field holds secrets (D8) — make that step\'s text a {{param}} placeholder',
   DOMAIN_BLOCKED:
     'domain is blocked by secret config — remove it from blockedDomains to proceed',
   INVALID_URL: 'url must be http(s)',

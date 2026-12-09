@@ -63,7 +63,6 @@ Loop 1 ships AC-1..AC-4. Mọi thứ còn lại nằm ở §5 out-of-scope / DEC
 <!-- This is the most important part of scope-lock. List explicitly the things most likely to get pulled into the build.
      Anything here, if later deemed necessary, goes straight to ROADMAP.md — never into this loop. -->
 
-- Scenario save/list/run tools (planned — ROADMAP R8, D33; ad-hoc `browser_scenario` already ships)
 - Cookie/localStorage/network/history tools (D8 — cần decision + redact riêng)
 - Firefox / Safari support
 - Chrome Web Store listing (v1: load unpacked)
@@ -118,3 +117,4 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 | 2026-12-09 | §7 Login: token mặc định luôn bật (auto) thay vì chỉ khi bind ngoài localhost | D31 — agent ở máy khác gọi MCP qua HTTP cần auth; user chốt mặc định `--token auto` |
 | 2026-12-09 | §5: sidebar Activity log trong extension không còn nằm trong "UI dashboard" out-of-scope | D32 — user cần theo dõi mọi lệnh agent gửi vào browser |
 | 2026-12-09 | §5: scenario line rewritten — ad-hoc `browser_scenario` ships, saved scenarios planned in ROADMAP R8 | D33 — scenarios saved in extension storage after the agent asks the user |
+| 2026-12-09 | §5: scenario save/list/run line removed — saved scenarios ship | D42 — ROADMAP R8 done |

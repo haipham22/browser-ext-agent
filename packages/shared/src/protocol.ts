@@ -20,6 +20,11 @@ export const COMMAND_ACTIONS = [
   'tab_close',
   'console_logs',
   'apply_config',
+  // saved scenarios in extension storage (R8, D42)
+  'scenario_save',
+  'scenario_list',
+  'scenario_get',
+  'scenario_delete',
   // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
   'cancel',
 ] as const;

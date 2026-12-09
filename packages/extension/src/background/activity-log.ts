@@ -34,6 +34,8 @@ export function targetOf(p: Record<string, unknown> | undefined): string {
   if (!p) return '';
   const s = (v: unknown, n = 60) => clip(String(v), n);
   if (p.url) return s(p.url, 100);
+  const scenario = (p.scenario as { name?: unknown } | undefined)?.name ?? (typeof p.name === 'string' ? p.name : undefined);
+  if (scenario != null) return `scenario "${s(scenario, 60)}"`;
   const parts: string[] = [];
   if (p.ref) parts.push(`ref=${s(p.ref, 20)}`);
   if (p.target) parts.push(`target=${s(JSON.stringify(p.target), 80)}`);

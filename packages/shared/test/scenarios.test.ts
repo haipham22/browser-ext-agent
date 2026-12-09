@@ -1,0 +1,87 @@
+import { describe, it, expect } from 'vitest';
+
+import { ExtAgentError, fillScenario, prepareScenarioForSave, typedLiterals } from '../src/index.js';
+
+const code = (fn: () => unknown): string => {
+  try {
+    fn();
+  } catch (e) {
+    return e instanceof ExtAgentError ? e.code : 'OTHER';
+  }
+  return 'OK';
+};
+
+const search = {
+  name: 'shop search',
+  description: 'search the shop',
+  steps: [
+    { action: 'navigate', params: { url: 'https://shop.example/', tabId: 5 } },
+    { action: 'type', params: { target: { role: 'textbox', name: 'Search' }, text: '{{query}}', submit: true } },
+    { action: 'wait_for', params: { text: 'results for {{ query }}' } },
+    { action: 'click', params: { target: { role: 'link', name: '{{item}}', exact: false } } },
+  ],
+  params: { query: 'what to search' },
+};
+
+describe('prepareScenarioForSave (R8)', () => {
+  it('collects placeholders into params, keeps descriptions, strips tab ids', () => {
+    const s = prepareScenarioForSave(search);
+    expect(s.params).toEqual({ item: '', query: 'what to search' });
+    expect(s.steps[0]!.params).toEqual({ url: 'https://shop.example/' });
+  });
+
+  it('rejects refs, unsupported actions, missing targets', () => {
+    const withRef = { ...search, steps: [{ action: 'click', params: { ref: 'e12' } }] };
+    expect(code(() => prepareScenarioForSave(withRef))).toBe('INVALID_PARAMS');
+    expect(code(() => prepareScenarioForSave({ ...search, steps: [{ action: 'tab_select', params: { tabId: 1 } }] }))).toBe('INVALID_PARAMS');
+    expect(code(() => prepareScenarioForSave({ ...search, steps: [{ action: 'click', params: {} }] }))).toBe('INVALID_PARAMS');
+  });
+
+  it('rejects bad names and declared params no step uses', () => {
+    expect(code(() => prepareScenarioForSave({ ...search, name: '../x' }))).toBe('INVALID_PARAMS');
+    expect(code(() => prepareScenarioForSave({ ...search, params: { qurey: 'typo' } }))).toBe('INVALID_PARAMS');
+  });
+
+  it('refuses a literal typed into a secret-looking field, accepts a placeholder there (D8)', () => {
+    const login = (text: string, name = 'Password') => ({
+      name: 'login',
+      steps: [{ action: 'type', params: { target: { role: 'textbox', name }, text } }],
+    });
+    expect(code(() => prepareScenarioForSave(login('hunter2')))).toBe('SCENARIO_SECRET_VALUE');
+    expect(code(() => prepareScenarioForSave(login('123456', 'Mã xác thực OTP')))).toBe('SCENARIO_SECRET_VALUE');
+    expect(code(() => prepareScenarioForSave(login('{{password}}')))).toBe('OK');
+    expect(code(() => prepareScenarioForSave(login('alice', 'Username')))).toBe('OK');
+  });
+
+  it('validates wait_for steps with the shared wait rules', () => {
+    const bad = { name: 'w', steps: [{ action: 'wait_for', params: { state: 'value' } }] };
+    expect(code(() => prepareScenarioForSave(bad))).toBe('INVALID_PARAMS');
+  });
+
+  it('typedLiterals lists only literal type texts', () => {
+    const s = prepareScenarioForSave({
+      name: 'x',
+      steps: [
+        { action: 'type', params: { target: { name: 'A' }, text: 'literal' } },
+        { action: 'type', params: { target: { name: 'B' }, text: 'hi {{who}}' } },
+      ],
+    });
+    expect(typedLiterals(s.steps)).toEqual([{ step: 1, text: 'literal' }]);
+  });
+});
+
+describe('fillScenario (R8)', () => {
+  const s = prepareScenarioForSave(search);
+
+  it('substitutes every placeholder, including inside targets', () => {
+    const { steps } = fillScenario(s, { query: 'laptop', item: 'ThinkPad' });
+    expect(steps[1]!.params.text).toBe('laptop');
+    expect(steps[2]!.params.text).toBe('results for laptop');
+    expect(steps[3]!.params.target).toEqual({ role: 'link', name: 'ThinkPad', exact: false });
+  });
+
+  it('fails before running when a param is missing or unknown', () => {
+    expect(code(() => fillScenario(s, { query: 'x' }))).toBe('INVALID_PARAMS');
+    expect(code(() => fillScenario(s, { query: 'x', item: 'y', extra: 'z' }))).toBe('INVALID_PARAMS');
+  });
+});
