@@ -8,6 +8,7 @@ import {
   type PageCommand,
   type CommandResult,
 } from '../shared/types.js';
+import { createConnection, type ConnStatus, type SocketLike } from './connection.js';
 
 /**
  * Service worker: WS client (dial-out, D3) + router command.
@@ -19,10 +20,7 @@ chrome.storage.session.setAccessLevel({
   accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS',
 });
 
-let ws: WebSocket | null = null;
-let reconnectDelay = 1000;
 let secretConfig: SecretConfig | null = null;
-let backoffTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function getEnabled(): Promise<boolean> {
   // storage.local: enabled choice survives extension reloads (session storage
@@ -35,50 +33,26 @@ function setBadge(on: boolean): void {
   chrome.action.setBadgeText({ text: on ? 'ON' : '' });
 }
 
-async function connect(): Promise<void> {
-  if (await getEnabled() === false) return;
-  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
-
-  const { [STORAGE_KEYS.SERVER_URL]: serverUrl } =
-    await chrome.storage.local.get(STORAGE_KEYS.SERVER_URL);
-  const { [STORAGE_KEYS.EXT_TOKEN]: extToken } =
-    await chrome.storage.local.get(STORAGE_KEYS.EXT_TOKEN);
-  const url = serverUrl || 'ws://localhost:8765';
-
-  try {
-    ws = new WebSocket(`${url}?token=${encodeURIComponent(extToken ?? '')}`);
-  } catch {
-    scheduleReconnect();
-    return;
-  }
-
-  ws.onopen = () => {
-    reconnectDelay = 1000;
-    setBadge(true);
-    chrome.storage.session.set({ [STORAGE_KEYS.CONNECTED]: true });
-    console.info('[bea] connected', url);
-  };
-  ws.onclose = (ev) => {
-    console.info('[bea] closed', ev.code, ev.reason, 'wasClean=', ev.wasClean);
-    ws = null;
-    setBadge(false);
-    chrome.storage.session.set({ [STORAGE_KEYS.CONNECTED]: false });
-    scheduleReconnect();
-  };
-  ws.onmessage = (ev) => void handleServerMessage(String(ev.data));
-  ws.onerror = () => {
-    /* onclose sẽ chạy sau error */
-  };
-}
-
-function scheduleReconnect(): void {
-  if (backoffTimer) return;
-  backoffTimer = setTimeout(() => {
-    backoffTimer = null;
-    void connect();
-  }, reconnectDelay);
-  reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
-}
+const conn = createConnection({
+  createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
+  isEnabled: getEnabled,
+  getEndpoint: async () => {
+    const o = await chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]);
+    return {
+      url: o[STORAGE_KEYS.SERVER_URL] || 'ws://localhost:8765',
+      token: o[STORAGE_KEYS.EXT_TOKEN] ?? '',
+    };
+  },
+  onMessage: (raw) => void handleServerMessage(raw),
+  onStatus: (status: ConnStatus) => {
+    setBadge(status === 'connected');
+    void chrome.storage.session.set({
+      [STORAGE_KEYS.CONNECTED]: status === 'connected',
+      [STORAGE_KEYS.CONN_STATUS]: status,
+    });
+  },
+  log: console,
+});
 
 async function handleServerMessage(raw: string): Promise<void> {
   let cmd: Command;
@@ -112,9 +86,7 @@ async function handleServerMessage(raw: string): Promise<void> {
       },
     };
   }
-  if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify(response));
-  }
+  conn.send(JSON.stringify(response));
 }
 
 class PageError extends Error {
@@ -461,30 +433,32 @@ async function trustedScroll(
 // ---- popup events ----
 chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
   if (msg?.type === 'popup_enabled_changed') {
-    void syncConnection();
+    void syncConnection(true);
   }
   sendResponse({ received: true });
   return false;
 });
 
-async function syncConnection(): Promise<void> {
-  if (await getEnabled()) {
-    reconnectDelay = 1000;
-    void connect();
-  } else {
-    if (backoffTimer) {
-      clearTimeout(backoffTimer);
-      backoffTimer = null;
-    }
-    if (ws) {
-      ws.onclose = null;
-      ws.close();
-      ws = null;
-    }
-    setBadge(false);
-    chrome.storage.session.set({ [STORAGE_KEYS.CONNECTED]: false });
+/**
+ * userGesture=false (SW wake-up): do not auto-reconnect after the last socket
+ * was replaced by another client or rejected for a bad token — that would
+ * restart the kick-each-other loop. The popup toggle (userGesture=true) does.
+ */
+async function syncConnection(userGesture: boolean): Promise<void> {
+  if (!(await getEnabled())) {
+    conn.disconnect();
+    return;
   }
+  if (!userGesture) {
+    const s = await chrome.storage.session.get(STORAGE_KEYS.CONN_STATUS);
+    const last = s[STORAGE_KEYS.CONN_STATUS] as ConnStatus | undefined;
+    if (last === 'replaced' || last === 'unauthorized') {
+      setBadge(false);
+      return;
+    }
+  }
+  await conn.connect();
 }
 
-// worker wake-up: nếu user vẫn bật -> nối lại ngay
-void syncConnection();
+// worker wake-up: reconnect right away if the user still has it enabled
+void syncConnection(false);

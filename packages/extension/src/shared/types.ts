@@ -4,6 +4,8 @@ import type { SecretConfig } from '@haipham22/browser-ext-agent-shared';
 export const STORAGE_KEYS = {
   ENABLED: 'enabled',
   CONNECTED: 'connected',
+  /** session: last ConnStatus ('connected' | 'disconnected' | 'replaced' | 'unauthorized') */
+  CONN_STATUS: 'connStatus',
   SERVER_URL: 'serverUrl',
   EXT_TOKEN: 'extToken',
   SECRET_CONFIG: 'secretConfig',

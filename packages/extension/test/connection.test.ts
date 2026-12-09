@@ -1,0 +1,149 @@
+import { describe, it, expect, vi } from 'vitest';
+
+import {
+  createConnection,
+  CLOSE_REPLACED,
+  CLOSE_BAD_TOKEN,
+  type ConnStatus,
+  type SocketLike,
+} from '../src/background/connection.js';
+
+class FakeSocket implements SocketLike {
+  readyState = 0;
+  onopen: SocketLike['onopen'] = null;
+  onclose: SocketLike['onclose'] = null;
+  onmessage: SocketLike['onmessage'] = null;
+  onerror: SocketLike['onerror'] = null;
+  sent: string[] = [];
+  closed = false;
+  constructor(public url: string) {}
+  send(d: string): void {
+    this.sent.push(d);
+  }
+  close(): void {
+    this.closed = true;
+    this.readyState = 3;
+  }
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+  serverClose(code: number): void {
+    this.readyState = 3;
+    this.onclose?.({ code, reason: '' });
+  }
+}
+
+function setup(enabled = true) {
+  const sockets: FakeSocket[] = [];
+  const statuses: ConnStatus[] = [];
+  const timers: (() => void)[] = [];
+  const warn = vi.fn();
+  const conn = createConnection({
+    createSocket: (url) => {
+      const s = new FakeSocket(url);
+      sockets.push(s);
+      return s;
+    },
+    // real awaits so two connect() calls interleave like in the SW
+    isEnabled: async () => enabled,
+    getEndpoint: async () => ({ url: 'ws://h:1', token: 't k' }),
+    onMessage: () => {},
+    onStatus: (s) => statuses.push(s),
+    log: { info: () => {}, warn },
+    setTimer: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimer: () => {
+      timers.length = 0;
+    },
+  });
+  return { conn, sockets, statuses, timers, warn };
+}
+
+describe('createConnection', () => {
+  it('concurrent connect() calls open exactly one socket', async () => {
+    const { conn, sockets } = setup();
+    await Promise.all([conn.connect(), conn.connect(), conn.connect()]);
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]!.url).toBe('ws://h:1?token=t%20k');
+  });
+
+  it('a stale socket closing does not null the live one nor schedule a reconnect', async () => {
+    const { conn, sockets, timers } = setup();
+    await conn.connect();
+    const first = sockets[0]!;
+    first.open();
+    conn.disconnect();
+    await conn.connect();
+    const second = sockets[1]!;
+    second.open();
+    // late close event of the first socket (handlers were detached, call directly)
+    first.serverClose(1006);
+    expect(conn.socket).toBe(second);
+    expect(timers).toHaveLength(0);
+  });
+
+  it('stale handlers captured before replacement are ignored', async () => {
+    const { conn, sockets, timers } = setup();
+    await conn.connect();
+    const first = sockets[0]!;
+    const staleOnClose = first.onclose!;
+    first.open();
+    first.serverClose(1006); // normal drop -> reconnect scheduled
+    expect(timers).toHaveLength(1);
+    timers.shift()!();
+    await new Promise((r) => setTimeout(r, 0));
+    const second = sockets[1]!;
+    second.open();
+    staleOnClose({ code: 1006, reason: '' });
+    expect(conn.socket).toBe(second);
+    expect(timers).toHaveLength(0);
+  });
+
+  it('close 4000 (replaced) does not reconnect and warns', async () => {
+    const { conn, sockets, statuses, timers, warn } = setup();
+    await conn.connect();
+    sockets[0]!.open();
+    sockets[0]!.serverClose(CLOSE_REPLACED);
+    expect(timers).toHaveLength(0);
+    expect(statuses.at(-1)).toBe('replaced');
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/another client/));
+    expect(conn.socket).toBeNull();
+  });
+
+  it('close 4001 (bad token) does not reconnect', async () => {
+    const { conn, sockets, statuses, timers } = setup();
+    await conn.connect();
+    sockets[0]!.open();
+    sockets[0]!.serverClose(CLOSE_BAD_TOKEN);
+    expect(timers).toHaveLength(0);
+    expect(statuses.at(-1)).toBe('unauthorized');
+  });
+
+  it('disconnect() closes a half-open socket (readyState 0)', async () => {
+    const { conn, sockets } = setup();
+    await conn.connect();
+    expect(sockets[0]!.readyState).toBe(0);
+    conn.disconnect();
+    expect(sockets[0]!.closed).toBe(true);
+    expect(conn.socket).toBeNull();
+  });
+
+  it('disconnect() during an in-flight connect aborts it; a later connect still opens', async () => {
+    const { conn, sockets } = setup();
+    const p = conn.connect();
+    conn.disconnect();
+    const q = conn.connect();
+    await Promise.all([p, q]);
+    expect(sockets).toHaveLength(1);
+    expect(conn.socket).toBe(sockets[0]);
+  });
+
+  it('does nothing when disabled', async () => {
+    const { conn, sockets } = setup(false);
+    await conn.connect();
+    expect(sockets).toHaveLength(0);
+  });
+});

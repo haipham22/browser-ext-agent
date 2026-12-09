@@ -112,12 +112,13 @@ Response di nguoc lai dung duong nay.
 
 | Situation | Handling |
 |---|---|
-| 2 connection extension | Moi nhat thang; cu bi close(4000), pending bi reject (EXTENSION_NOT_CONNECTED) |
+| 2 connection extension | Moi nhat thang; cu bi close(4000), pending bi reject (EXTENSION_NOT_CONNECTED); server log `extension replaced by new connection` (>=3 lan/10s -> 1 canh bao contention). Client bi thay KHONG tu noi lai — popup bao "replaced", user toggle off/on de gianh lai (D30) |
+| Server tra close(4001) sai token | Extension khong noi lai; popup bao token sai (D30) |
 | Command timeout | 30s o server (WsServer timer); extension khong tra loi -> fail sach |
 | Extension mat ket noi giua command | Pending reject EXTENSION_NOT_CONNECTED; tool bao loi cho agent |
 | Ref stale sau navigation | ELEMENT_NOT_FOUND / REF_STALE -> agent snapshot lai |
 | Trang qua dai | Snapshot cat 200 dong + note scroll-re-snapshot (D11) |
-| Worker bi kill (MV3 idle) | WS activity giu worker song; wake-up -> syncConnection tu noi lai (D9) |
+| Worker bi kill (MV3 idle) | WS activity giu worker song; wake-up -> syncConnection tu noi lai (D9), tru khi status cuoi la replaced/unauthorized (D30). Logic socket o `background/connection.ts` (1 connect tai 1 thoi diem, handler bo qua socket cu) |
 
 ## 7. Core flow
 
