@@ -62,7 +62,7 @@ Click the **Browser Ext Agent** icon in the toolbar:
 
 ## 5. Register the MCP server with your agent
 
-Straight from GitHub (no clone needed — a self-contained bundle is committed at `packages/server/bin/mcp.js`):
+Straight from GitHub (no clone needed — npm builds the self-contained bundle `packages/server/bin/mcp.js` on install via the `prepare` script, so the first run takes a few seconds longer):
 
 ```bash
 claude mcp add browser-ext-agent -- npx -y github:haipham22/browser-ext-agent

@@ -2,8 +2,9 @@
 
 Local run artifacts, committed so they are reproducible:
 
-- `Dockerfile` — container image for the MCP server (self-contained
-  `packages/server/bin/mcp.js` + `playwright-core`); run it directly with
+- `Dockerfile` — container image for the MCP server (a builder stage bundles
+  `packages/server/bin/mcp.js` from source, the runtime stage adds
+  `playwright-core`); run it directly with
   `docker run -p 8765:8765` (see `docs/docker-mcp-catalog.md`)
 - `.env` — your filled-in copy of `../.env.example` (never committed)
 
@@ -13,8 +14,8 @@ runtime artifact, not a deployment target.
 ## Three things easy to forget
 
 1. There is no database in this stack — no compose/init.sql applies.
-2. `bin/mcp.js` is committed and baked into the image: run `pnpm -r build`
-   before `docker build`, or you ship a stale bundle.
+2. `bin/mcp.js` is NOT committed (D39): the Dockerfile builds it from the
+   sources in the build context — no `pnpm -r build` needed before `docker build`.
 3. The extension connects to the HOST's published port (default 8765) — only
    one listener can own it; stop any local dev server first.
 

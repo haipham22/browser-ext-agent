@@ -2,6 +2,8 @@
 node_modules/
 dist/
 release/
+# built by `prepare` / `pnpm -r build`, never committed (D39)
+packages/server/bin/
 *.tsbuildinfo
 .mcp.json
 

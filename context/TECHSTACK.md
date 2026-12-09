@@ -66,6 +66,7 @@ node >= 20 (dev: 24.18) · typescript 5.7 · zod 3.24 · ws 8.18 ·
 | `pnpm build` | Typecheck + bundle cả workspace | ✅ |
 | `pnpm test` | vitest across all 3 packages (76 tests) | ✅ |
 | `node packages/server/release/index.js` | Chạy bin đúng như `npx` sẽ chạy | ✅ |
+| `node packages/server/make-bin.mjs` | Bundle `packages/server/bin/mcp.js` (not committed, D39); also run by root `prepare` on `pnpm install` and on `npx github:...` installs | ✅ |
 | `pnpm --filter extension exec node compile.mjs` | Bundle extension → `packages/extension/release/` (load unpacked) | ✅ |
 | `make migrate` | n/a — không DB | — |
 | `make deploy` | `pnpm publish` workspace server (D12) | ☐ khi lên npm |

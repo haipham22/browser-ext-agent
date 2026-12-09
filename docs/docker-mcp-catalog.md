@@ -16,12 +16,11 @@ status of the Docker MCP Toolkit (`docker mcp`) integration.
 ## 1. Build the image
 
 ```bash
-pnpm -r build   # refresh packages/server/bin/mcp.js before building
 docker build -t haipham22/browser-ext-agent:dev -f deployment/local/Dockerfile .
 ```
 
-The image ships the committed self-contained bundle
-`packages/server/bin/mcp.js` plus `playwright-core` (its only esbuild external
+A builder stage bundles `packages/server/bin/mcp.js` from source (the bundle is
+not committed, D39); the runtime image ships that bundle plus `playwright-core` (its only esbuild external
 — the lazy `browser_eval` CDP fallback, D21/D22). The container defaults
 `HOST=0.0.0.0` and runs with `--http`. With no `EXT_TOKEN` the server generates
 a token into `/root/.config/browser-ext-agent/token` (D31) — it changes whenever

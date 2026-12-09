@@ -1,6 +1,20 @@
 # Image for Docker MCP Toolkit / `docker mcp gateway`.
-# Rebuild the bundle first so bin/mcp.js is fresh: `pnpm -r build`
-# (bin/mcp.js is committed; this image does NOT re-build from src).
+# Multi-stage: the builder bundles bin/mcp.js from source (it is not committed,
+# D39); the runtime stage below stays minimal.
+FROM node:22-alpine AS builder
+WORKDIR /src
+RUN npm install -g pnpm@11
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/server/package.json packages/server/
+COPY packages/shared/package.json packages/shared/
+COPY packages/extension/package.json packages/extension/
+# root deps only (esbuild + what the bundle imports); scripts off: `prepare`
+# needs the sources, copied in the next layer
+RUN pnpm install --frozen-lockfile --ignore-scripts --filter browser-ext-agent
+COPY packages/server/src packages/server/src
+COPY packages/server/make-bin.mjs packages/server/
+COPY packages/shared/src packages/shared/src
+RUN node packages/server/make-bin.mjs
 #
 # node:22-alpine + tarball-extracted playwright-core: the bundle is pure JS
 # and playwright-core only connects over CDP to the host's Chrome (it never
@@ -9,7 +23,7 @@
 FROM node:22-alpine
 WORKDIR /app
 
-COPY packages/server/bin/mcp.js /app/mcp.js
+COPY --from=builder /src/packages/server/bin/mcp.js /app/mcp.js
 
 # wget+tar in one RUN so the tarball never lives in its own layer
 RUN wget -qO /tmp/pc.tgz https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz \
