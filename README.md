@@ -15,6 +15,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 - **Token-cheap observations** — the agent sees a compact text outline with stable element refs (`[ref=e12] button "Place order"`), not raw HTML. Screenshots on demand.
 - **Scenario runner** — `browser_scenario` takes a list of steps + a JS `extract` and runs them server-side, returning only the distilled result. One small tool call replaces a dozen snapshot round-trips.
 - **Trusted input** — clicks, wheel scrolls and PageUp/PageDown go through `chrome.debugger` as real (`isTrusted`) events when a site ignores synthetic ones — Shopee's variation picker and lazy-feed sites included.
+- **Active tab by default, background tabs on request** — page commands act on the tab you are looking at. Turn on *Also act in background tabs* in the popup and the agent can work in another tab by `tabId` (focus emulated over `chrome.debugger`, screenshots via CDP) without switching yours.
 - **`browser_eval`** — run JS in a real tab (DOM probes, computed data) via `chrome.debugger`; optional Playwright-over-CDP fallback.
 - **One npm package** — MCP server + WebSocket server ship as a single `npx`-able binary; the extension installs unpacked.
 
@@ -36,7 +37,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_frames` | List frames; pass `frameId` to snapshot / click / type / … to work inside an iframe (cross-origin too) |
 | `browser_scenario_runs` | Journal of recent scenario runs kept in the extension — after a server/browser crash it shows which step was last confirmed (`interrupted` runs are never replayed) |
 | `browser_scenario_save` / `_list` / `_run` / `_delete` | Save a finished flow (after asking you) in the extension's storage and replay it by name with `{{param}}` values; steps use `{role, name}` targets, secrets are never stored |
-| `browser_screenshot` | PNG of the tab (sensitive fields pre-masked) |
+| `browser_screenshot` | PNG of the tab (sensitive fields pre-masked); a background tab too when allowed |
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |
 | `browser_console_logs` | Captured console logs / exceptions per tab |
 

@@ -15,7 +15,8 @@ export const ERROR_CODES = {
   COMMAND_CANCELLED:
     'command was cancelled (server timeout or agent abort) — input already dispatched is NOT undone; inspect the page before repeating it',
   TAB_NOT_FOUND: 'target tab no longer exists',
-  TAB_NOT_ACTIVE: 'command targets a non-active tab — run tab_select first',
+  TAB_NOT_ACTIVE:
+    'command targets a non-active tab — run tab_select first (or the user turns on "Also act in background tabs" in the extension popup)',
   REF_STALE: 'element ref is stale after navigation — take a new snapshot',
   ELEMENT_NOT_FOUND: 'element not found for the given ref/target',
   AMBIGUOUS_TARGET:

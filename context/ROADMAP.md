@@ -22,6 +22,7 @@ last_reviewed: "2026-12-10"
 | R2 | Pre-click checks (visible/enabled/occlusion) + type read-back | D34 |
 | R3 | Richer `wait_for` states, `WAIT_TIMEOUT` | D38 |
 | R4 | Cancellation + per-tab command queue | D35 |
+| R5 | Opt-in background-tab input (focus emulation) + CDP screenshot | D46 |
 | R6 | `press`, `select_option`, `set_checked`, `handle_dialog`, frames | D43 |
 | R7 | Capabilities handshake, `EXTENSION_OUTDATED` | D41 |
 | R8 | Saved scenarios + agent verify guidance | D42 |
@@ -29,10 +30,7 @@ last_reviewed: "2026-12-10"
 
 ## 2. Backlog
 
-### R5 — Background-tab input via focus emulation (revisits D25)
-- [ ] `Emulation.setFocusEmulationEnabled` via `chrome.debugger` so input reaches a non-active tab; screenshot via `Page.captureScreenshot` instead of `captureVisibleTab`.
-- Needs a decision superseding D25 (active-tab safety rule) — keep it opt-in (popup toggle), default stays active-tab only.
-- Ref: upstream `chrome-extension/background.js:97`.
+_Empty — every item from the upstream review has shipped._
 
 ## 3. Not taking from upstream
 

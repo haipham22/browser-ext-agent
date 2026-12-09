@@ -29,6 +29,10 @@
       <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span></label>
       <span>Agent may drive this browser</span>
     </div>
+    <div class="row switch-row" title="Off: the agent acts only on the tab you are looking at. On: it may click/type/screenshot in other tabs (by tabId) — a debugging banner shows while it does.">
+      <label class="switch"><input type="checkbox" id="background-tabs" /><span class="slider"></span></label>
+      <span>Also act in background tabs</span>
+    </div>
     <div class="row">
       <input type="text" id="server-url" placeholder="ws://localhost:8765" />
     </div>

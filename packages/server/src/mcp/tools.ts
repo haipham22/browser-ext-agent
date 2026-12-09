@@ -154,7 +154,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_screenshot',
-    'Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_ACTIVE if tabId is a background tab — select it first (tab_select). Returns an image.',
+    'Screenshot a tab (PNG, sensitive fields are masked) — the active tab by default. A background tabId works only when the user allowed background tabs in the extension popup (else TAB_NOT_ACTIVE — tab_select it first). Returns an image.',
     { tabId: z.number().int().optional() },
     async ({ tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);

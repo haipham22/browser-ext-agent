@@ -17,6 +17,8 @@ export const STORAGE_KEYS = {
   SCENARIO_RUNS: 'scenarioRuns',
   /** session: sha256 of values typed into sensitive fields — never saved in a scenario (D8) */
   SENSITIVE_TYPED: 'sensitiveTyped',
+  /** local: boolean — user allows page commands on background tabs (R5, D46); default off */
+  BACKGROUND_TABS: 'backgroundTabs',
 } as const;
 
 /** One row of the side-panel activity log (D32). */

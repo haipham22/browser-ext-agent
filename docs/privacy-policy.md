@@ -39,11 +39,14 @@ extension and the connection is cut immediately.
 
 - `tabs` — list and switch browser tabs
 - `scripting` — inject page helpers (snapshot, click, type) into the active tab
-- `debugger` — dispatch real `isTrusted` clicks during trusted-click commands
-  (a visible "being debugged" banner appears while attached)
+  (or a background tab, only if you turn that on)
+- `debugger` — dispatch real `isTrusted` clicks during trusted-click commands,
+  and (only with "Also act in background tabs" on) emulate focus / capture
+  screenshots of background tabs (a visible "being debugged" banner appears while attached)
 - `storage` — remember your Enable toggle, server URL and token locally
 - host access to all sites — the tool drives whatever page you open; commands
-  execute only on the active tab
+  execute only on the active tab unless you turn on "Also act in background tabs"
+  in the popup (off by default)
 
 ## Changes
 

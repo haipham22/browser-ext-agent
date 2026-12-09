@@ -44,6 +44,11 @@ async function init(): Promise<void> {
       [STORAGE_KEYS.EXT_TOKEN]: (el('ext-token') as HTMLInputElement).value,
     });
   };
+  // background tabs (R5, D46): opt-in, read by the SW on every page command
+  const bg = el('background-tabs') as HTMLInputElement;
+  bg.checked = (await chrome.storage.local.get(STORAGE_KEYS.BACKGROUND_TABS))[STORAGE_KEYS.BACKGROUND_TABS] === true;
+  bg.addEventListener('change', () => void chrome.storage.local.set({ [STORAGE_KEYS.BACKGROUND_TABS]: bg.checked }));
+
   (el('server-url') as HTMLInputElement).addEventListener('change', save);
   (el('ext-token') as HTMLInputElement).addEventListener('change', save);
 
@@ -87,14 +92,5 @@ el('open-log').addEventListener('click', () => {
 
 // version + build time in the header: proves a reload picked up the new build
 el('title').textContent += ` v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__} · rev ${__BEA_REVISION__}`;
-el('open-log').addEventListener('click', () => {
-  if (windowId == null) return;
-  chrome.sidePanel.open({ windowId }).then(
-    () => window.close(),
-    (e: unknown) => {
-      el('status').textContent = `cannot open activity log: ${e instanceof Error ? e.message : String(e)}`;
-    },
-  );
-});
 
 void init();

@@ -25,6 +25,7 @@ import { compilePatterns } from '../content/redact.js';
 import { createDebuggerPool } from './debugger-pool.js';
 import { createDialogArms } from './dialog-arm.js';
 import { createOpenDialogs } from './open-dialogs.js';
+import { choosePageTab, createFocusEmulation, type PageTabChoice } from './background-tabs.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -83,6 +84,20 @@ chrome.debugger.onDetach.addListener((src) => {
   dialogs.disarm(src.tabId);
 });
 const openDialogs = createOpenDialogs();
+// background-tab input (R5, D46): focus emulation over the shared debugger attach
+const focus = createFocusEmulation(
+  {
+    acquire: (tabId) => debuggers.acquire(tabId),
+    send: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  },
+  (e) => console.error('focus emulation', e),
+);
+// input-like actions get focus emulation in a background tab; read-only ones (snapshot, console,
+// wait_for) run without it so they do not flash the debugging banner
+// not screenshot: a capture taken right after focus emulation flips the tab's visibility sometimes
+// never returns (R5 E2E: 1 of 4), while a plain capture of a hidden tab returned 4 of 4
+const FOCUS_ACTIONS = new Set(['click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'eval_js']);
+const BACKGROUND_CAPTURE_MS = 8_000;
 
 /** Lane = the tab the command will act on, resolved when it arrives. */
 async function laneFor(cmd: Command): Promise<string | null> {
@@ -203,11 +218,11 @@ async function handleServerMessage(raw: string): Promise<void> {
   try {
     const lane = await laneFor(cmd);
     const result = await queue.run(cmd.id, lane, async (signal) => {
-      if (!cmd.run) return routeCommand(cmd, signal);
+      if (!cmd.run) return routeWithFocus(cmd, signal);
       // R9: intent is on disk before the step touches the page
       await runs.intent(cmd.run);
       journaled = true;
-      return routeCommand(cmd, signal);
+      return routeWithFocus(cmd, signal);
     });
     // the step already acted on the page: a journal write failure must not turn it into an error
     if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error('run journal', err));
@@ -238,6 +253,16 @@ class PageError extends Error {
     // content-script messages often already start with the code — don't print it twice
     super(detail.startsWith(code) ? detail : `${code}: ${detail}`);
   }
+}
+
+/** R5 (D46): an input action aimed at an allowed background tab runs with focus emulation. */
+async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise<unknown> {
+  const p = cmd.params ?? {};
+  if (FOCUS_ACTIONS.has(cmd.action) && p.tabId != null) {
+    const choice = await resolvePageTab(p);
+    if (choice.background) return focus.run(choice.tabId, () => routeCommand({ ...cmd, params: p }, signal));
+  }
+  return routeCommand({ ...cmd, params: p }, signal);
 }
 
 /** Route 1 command tới chrome.* hoặc content script. Trả result (không bọc ok). */
@@ -274,7 +299,7 @@ async function routeCommand(
       return { closed: id };
     }
     case 'screenshot':
-      return screenshot(await getPageTabId(p));
+      return screenshot(await resolvePageTab(p));
     case 'scenario_save':
       return scenarios.save(p.scenario, p.overwrite === true);
     case 'scenario_list':
@@ -370,16 +395,28 @@ async function pageCommand(
 }
 
 /**
- * D25: mọi lệnh cấp-trang chỉ chạy trên tab active của window hiện tại.
- * Agent truyền tabId khác active -> lỗi, phải tab_select trước.
- * tab_list vẫn trả tất cả tab (chỉ đọc metadata, không chạy vào trang).
+ * D25: page commands run on the active tab of the current window; a background tabId fails with
+ * TAB_NOT_ACTIVE — unless the user turned on background tabs in the popup (R5, D46).
+ * tab_list still returns every tab (metadata only, nothing runs in the page).
  */
-async function getPageTabId(p: Record<string, unknown>): Promise<number> {
+async function resolvePageTab(p: Record<string, unknown>): Promise<PageTabChoice> {
   const activeId = await getActiveTabId();
-  if (p.tabId != null && p.tabId !== activeId) {
-    throw new PageError('TAB_NOT_ACTIVE', `tab ${p.tabId} is not the active tab — run tab_select first`);
-  }
-  return activeId;
+  const requested = p.tabId;
+  const background = requested != null && requested !== activeId;
+  const allowed = background && (await getAllowBackground());
+  const exists = allowed && typeof requested === 'number' ? await chrome.tabs.get(requested).then(() => true, () => false) : false;
+  const choice = choosePageTab(requested, activeId, allowed, exists);
+  if ('code' in choice) throw new PageError(choice.code, choice.message);
+  return choice;
+}
+
+async function getPageTabId(p: Record<string, unknown>): Promise<number> {
+  return (await resolvePageTab(p)).tabId;
+}
+
+async function getAllowBackground(): Promise<boolean> {
+  const o = await chrome.storage.local.get(STORAGE_KEYS.BACKGROUND_TABS);
+  return o[STORAGE_KEYS.BACKGROUND_TABS] === true;
 }
 
 async function getActiveTabId(): Promise<number> {
@@ -402,9 +439,8 @@ function isBlockedDomain(url: string): boolean {
 
 /** Navigate: đợi load xong (tabs.onUpdated, timeout 15s), trả title+url. */
 async function navigate(url: string, tabId: number | undefined, signal: AbortSignal): Promise<unknown> {
-  if (tabId != null && tabId !== (await getActiveTabId())) {
-    throw new PageError('TAB_NOT_ACTIVE', `tab ${tabId} is not the active tab — run tab_select first`);
-  }
+  // a background tab (when allowed, D46) is navigated in place — never activated
+  if (tabId != null) tabId = await getPageTabId({ tabId });
   let tab: chrome.tabs.Tab;
   if (tabId) {
     tab = await chrome.tabs.update(tabId, { url });
@@ -492,20 +528,57 @@ async function waitNavSettle(tabId: number, signal: AbortSignal): Promise<void> 
 
 /**
  * Screenshot: content script masks sensitive fields BEFORE the capture (D8),
- * then captureVisibleTab, then unmask.
- * D25: tabId đã được getPageTabId kiểm tra = tab active, nên
- * captureVisibleTab(tab.windowId) luôn capture đúng tab (thay guard D18).
+ * then capture, then unmask. The active tab uses captureVisibleTab (the choice
+ * is checked against the active tab, so it captures the right one — D18/D25);
+ * an allowed background tab is captured over CDP `Page.captureScreenshot`
+ * (captureVisibleTab would return the tab the user is looking at — R5, D46).
  */
-async function screenshot(tabId: number): Promise<unknown> {
+async function screenshot(choice: PageTabChoice): Promise<unknown> {
+  const { tabId } = choice;
   const tab = await chrome.tabs.get(tabId);
   await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} });
   try {
+    if (choice.background) return { dataUrl: await captureBackground(tabId) };
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
       format: 'png',
     });
     return { dataUrl };
   } finally {
     await sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} });
+  }
+}
+
+/**
+ * CDP screenshot of a tab that is not on screen (R5, D46). Bounded: a capture that gets no frame
+ * would otherwise hang and hold the tab lane. One retry on a fresh attach — releasing the last hold
+ * detaches, which drops the stuck capture.
+ */
+async function captureBackground(tabId: number): Promise<string> {
+  try {
+    return await captureOnce(tabId);
+  } catch (e) {
+    if (!(e instanceof PageError) || e.code !== 'COMMAND_TIMEOUT') throw e;
+    return captureOnce(tabId);
+  }
+}
+
+async function captureOnce(tabId: number): Promise<string> {
+  const release = await debuggers.acquire(tabId);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const capture = chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'png' });
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new PageError('COMMAND_TIMEOUT', `background tab ${tabId} rendered no frame in ${BACKGROUND_CAPTURE_MS}ms — tab_select it, then screenshot`)),
+        BACKGROUND_CAPTURE_MS,
+      );
+    });
+    const r = (await Promise.race([openDialogs.guard(tabId, capture), timeout])) as { data?: string };
+    if (!r?.data) throw new PageError('COMMAND_TIMEOUT', 'Page.captureScreenshot returned no image');
+    return `data:image/png;base64,${r.data}`;
+  } finally {
+    clearTimeout(timer);
+    release();
   }
 }
 

@@ -131,7 +131,7 @@
   },
   {
     "name": "browser_screenshot",
-    "description": "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_ACTIVE if tabId is a background tab — select it first (tab_select). Returns an image.",
+    "description": "Screenshot a tab (PNG, sensitive fields are masked) — the active tab by default. A background tabId works only when the user allowed background tabs in the extension popup (else TAB_NOT_ACTIVE — tab_select it first). Returns an image.",
     "arguments": [
       {
         "name": "tabId",
