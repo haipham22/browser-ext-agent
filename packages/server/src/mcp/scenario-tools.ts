@@ -1,57 +1,130 @@
+import { randomUUID } from 'node:crypto';
+
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
 import {
+  ERROR_CODES,
   ExtAgentError,
+  UNKNOWN_OUTCOME_CODES,
   fillScenario,
+  type ErrorCode,
+  type RunEndState,
+  type RunRecord,
+  lastConfirmedStep,
   prepareScenarioForSave,
   savedScenarioSchema,
   scenarioStepSchema,
   type ScenarioStep,
 } from '@haipham22/browser-ext-agent-shared';
+import { log } from '../log.js';
 import type { ToolCtx } from './tools.js';
 
 type Scoped = (extra: { signal: AbortSignal }) => ToolCtx;
 
 interface RunOptions {
+  /** saved scenario name; undefined = ad-hoc browser_scenario */
+  name?: string;
   extract?: string;
   tabId?: number;
   stopOnError?: boolean;
   signal: AbortSignal;
 }
 
+/** Error code of a failed send — ExtAgentError, or "CODE: detail" from the peer proxy. */
+function codeOf(e: unknown): ErrorCode | null {
+  if (e instanceof ExtAgentError) return e.code;
+  const msg = e instanceof Error ? e.message : String(e);
+  const head = msg.split(':', 1)[0] ?? '';
+  return head in ERROR_CODES ? (head as ErrorCode) : null;
+}
+
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Opens a run in the extension's journal (R9, D44). null = this extension
+ * predates the journal: the run still happens, just without checkpoints.
+ */
+async function beginRun(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string | null> {
+  const runId = randomUUID();
+  try {
+    await ctx.send('run_begin', { runId, name: o.name ?? null, actions: steps.map((s) => s.action) });
+    return runId;
+  } catch (e) {
+    if (codeOf(e) === 'EXTENSION_OUTDATED') return null;
+    throw e; // not connected etc. — no step could run either
+  }
+}
+
 /**
  * Runs steps one command at a time (browser_scenario and saved scenarios share it).
  * Never retries: a failed step stops the run (stopOnError default) and the agent
- * must inspect the page before running it again (D35).
+ * must inspect the page before running it again (D35). Each step is journaled
+ * in the extension (intent before, result after, R9): a step whose outcome is
+ * unknown (lost connection, deadline, abort) makes the run `interrupted` and
+ * the report names the last confirmed step — nothing is replayed.
  */
 export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string> {
+  const runId = await beginRun(ctx, steps, o);
   const results: Array<{ action: string; ok: boolean; summary: string }> = [];
-  for (const s of steps) {
-    if (o.signal.aborted) break; // agent gave up — don't start the next step
+  let state: RunEndState = 'ok';
+  let reason: string | undefined;
+  for (const [i, s] of steps.entries()) {
+    if (o.signal.aborted) {
+      // agent gave up — don't start the next step
+      state = 'interrupted';
+      reason = 'the agent aborted the call';
+      break;
+    }
     try {
-      const r = await ctx.send(s.action, { ...s.params, tabId: o.tabId });
+      const r = await ctx.send(s.action, { ...s.params, tabId: o.tabId }, runId ? { run: { runId, step: i } } : {});
       const res = r.result as Record<string, unknown> | undefined;
       const summary = s.action === 'snapshot' ? `total=${res?.total ?? '?'}` : JSON.stringify(res ?? {}).slice(0, 200);
       results.push({ action: s.action, ok: true, summary });
     } catch (e) {
-      results.push({ action: s.action, ok: false, summary: e instanceof Error ? e.message : String(e) });
+      results.push({ action: s.action, ok: false, summary: errText(e) });
+      const code = codeOf(e);
+      if (o.signal.aborted || (code && UNKNOWN_OUTCOME_CODES.has(code))) {
+        // the step may or may not have acted on the page — no later step makes sense
+        state = 'interrupted';
+        reason = `step ${i + 1} outcome unknown: ${code ?? 'aborted'}`;
+        break;
+      }
+      state = 'stopped';
+      reason ??= `step ${i + 1} failed: ${code ?? 'error'}`;
       if (o.stopOnError !== false) break;
     }
   }
   let extracted: string | null = null;
-  const allOk = results.length === steps.length && results.every((r) => r.ok);
-  if (o.extract && (allOk || o.stopOnError === false)) {
+  if (o.extract && (state === 'ok' || (state === 'stopped' && o.stopOnError === false))) {
     try {
       const r = await ctx.send('eval_js', { expression: o.extract, tabId: o.tabId });
       extracted = (r.result as { value?: string } | undefined)?.value ?? null;
     } catch (e) {
-      extracted = `EXTRACT_FAILED: ${e instanceof Error ? e.message : String(e)}`;
+      extracted = `EXTRACT_FAILED: ${errText(e)}`;
     }
   }
-  const failed = results.find((r) => !r.ok);
-  const status = failed ? `stopped at step ${results.indexOf(failed) + 1}/${steps.length} — inspect the page before running it again (steps that ran are NOT undone)` : 'ok';
-  return JSON.stringify({ status, results, extracted }, null, 1);
+  if (runId) {
+    try {
+      await ctx.send('run_end', { runId, state, reason });
+    } catch (e) {
+      // expected when the connection is what broke the run; the extension marked it interrupted itself
+      log.warn('run_end not recorded', { runId, error: errText(e) });
+    }
+  }
+  const lastConfirmed = lastConfirmedStep(results.map((r) => ({ action: r.action, state: r.ok ? 'ok' : 'failed' })));
+  const failedAt = results.findIndex((r) => !r.ok) + 1;
+  const status =
+    state === 'ok'
+      ? 'ok'
+      : state === 'interrupted'
+        ? `interrupted — last confirmed step ${lastConfirmed}/${steps.length}; ${reason}. Steps that ran are NOT undone and nothing is replayed: inspect the page (snapshot) before running again`
+        : `stopped at step ${failedAt}/${steps.length} — inspect the page before running it again (steps that ran are NOT undone)`;
+  return JSON.stringify(
+    { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (extension predates R9)', results, extracted },
+    null,
+    1,
+  );
 }
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
@@ -104,7 +177,7 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
 
   server.tool(
     'browser_scenario_run',
-    `Replay a saved scenario by name (see browser_scenario_list). params: a value for every {{param}} the scenario declares (missing -> INVALID_PARAMS before any step runs). Returns per-step summaries + the extract value, like browser_scenario. It runs the steps as saved — verify the outcome (snapshot / wait_for) instead of trusting "ok"; a failed run is NOT undone and NOT retried.`,
+    `Replay a saved scenario by name (see browser_scenario_list). params: a value for every {{param}} the scenario declares (missing -> INVALID_PARAMS before any step runs). Returns per-step summaries + the extract value, like browser_scenario. It runs the steps as saved — verify the outcome (snapshot / wait_for) instead of trusting "ok"; a failed run is NOT undone and NOT retried. status "interrupted" (connection lost / timeout) = the last step's outcome is unknown — inspect the page; if this call itself died, browser_scenario_runs shows how far it got.`,
     {
       name: z.string(),
       params: z.record(z.string(), z.string()).optional(),
@@ -117,7 +190,22 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
       const parsed = savedScenarioSchema.safeParse(r.result);
       if (!parsed.success) throw new ExtAgentError('INVALID_PARAMS', `stored scenario "${name}" is malformed`);
       const { steps, extract } = fillScenario(parsed.data, params);
-      return text(await runSteps(ctx, steps, { extract, tabId, stopOnError, signal: extra.signal }));
+      return text(await runSteps(ctx, steps, { name, extract, tabId, stopOnError, signal: extra.signal }));
+    },
+  );
+
+  server.tool(
+    'browser_scenario_runs',
+    'Journal of the last 20 browser_scenario / browser_scenario_run runs, newest first, kept in the extension (survives a server or browser restart). Each: runId, name (null = ad-hoc), state ok | stopped | interrupted | running, reason, lastConfirmedStep, steps [{action, state pending|intent|ok|failed, error}]. A step in state "intent" was dispatched but its outcome is unknown. Check this when a scenario call died (server restart, lost connection, "interrupted"): look at the page, then continue by hand from the step after lastConfirmedStep only if the page confirms it — never re-run the whole flow blindly.',
+    { runId: z.string().optional() },
+    async ({ runId }, extra) => {
+      const r = await scoped(extra).send('run_list', {});
+      const all = (r.result as RunRecord[] | undefined) ?? [];
+      const view = all
+        .filter((x) => !runId || x.runId === runId)
+        .map((x) => ({ ...x, lastConfirmedStep: lastConfirmedStep(x.steps) }));
+      if (runId && view.length === 0) throw new ExtAgentError('INVALID_PARAMS', `no run ${runId} in the journal`);
+      return text(JSON.stringify(view, null, 1));
     },
   );
 

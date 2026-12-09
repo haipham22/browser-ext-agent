@@ -33,6 +33,8 @@ export const ERROR_CODES = {
     'text was typed but the field holds a different value afterwards (page rejected/reverted it) — inspect before retrying',
   SCENARIO_NOT_FOUND: 'no saved scenario with that name — browser_scenario_list shows the saved ones',
   SCENARIO_EXISTS: 'a scenario with that name is already saved — pick another name or pass overwrite:true (after asking the user)',
+  RUN_INTERRUPTED:
+    'this scenario run was already marked interrupted (connection lost / extension restarted) — its remaining steps are not executed; inspect the page and browser_scenario_runs before running again',
   SCENARIO_SECRET_VALUE:
     'a typed value would be stored in clear but the field holds secrets (D8) — make that step\'s text a {{param}} placeholder',
   DOMAIN_BLOCKED:

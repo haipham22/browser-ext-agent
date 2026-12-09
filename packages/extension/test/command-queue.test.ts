@@ -86,4 +86,29 @@ describe('command queue (R4)', () => {
     expect(q.cancel('nope')).toBe(false);
     expect(q.size()).toBe(0);
   });
+
+  it('cancelAll (socket lost, R9): running command aborted, queued one never runs', async () => {
+    const q = createCommandQueue();
+    let ranB = false;
+    let aborted = false;
+    const a = q.run('a', 'tab:1', (signal) =>
+      new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          resolve();
+        });
+      }),
+    );
+    const b = q.run('b', 'tab:1', async () => {
+      ranB = true;
+    });
+    await new Promise((r) => setTimeout(r, 0)); // let a start
+    expect(q.cancelAll()).toBe(2);
+    await expect(a).rejects.toBeInstanceOf(CancelledError);
+    await expect(b).rejects.toBeInstanceOf(CancelledError);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(aborted).toBe(true);
+    expect(ranB).toBe(false);
+    expect(q.cancelAll()).toBe(0);
+  });
 });

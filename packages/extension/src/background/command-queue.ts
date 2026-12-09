@@ -23,6 +23,8 @@ export type Task<T> = (signal: AbortSignal) => Promise<T>;
 export interface CommandQueue {
   run<T>(id: string, lane: string | null, task: Task<T>): Promise<T>;
   cancel(id: string): boolean;
+  /** cancel every queued/running command; returns how many */
+  cancelAll(): number;
   /** commands queued or running — for tests/diagnostics */
   size(): number;
 }
@@ -77,7 +79,13 @@ export function createCommandQueue(): CommandQueue {
     return true;
   }
 
-  return { run, cancel, size: () => active.size };
+  function cancelAll(): number {
+    let n = 0;
+    for (const id of [...active.keys()]) if (cancel(id)) n++;
+    return n;
+  }
+
+  return { run, cancel, cancelAll, size: () => active.size };
 }
 
 /** Rejects with CancelledError when signal fires; otherwise resolves after ms. */

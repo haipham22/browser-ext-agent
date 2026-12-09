@@ -458,7 +458,7 @@
   },
   {
     "name": "browser_scenario_run",
-    "description": "Replay a saved scenario by name (see browser_scenario_list). params: a value for every {{param}} the scenario declares (missing -> INVALID_PARAMS before any step runs). Returns per-step summaries + the extract value, like browser_scenario. It runs the steps as saved — verify the outcome (snapshot / wait_for) instead of trusting \"ok\"; a failed run is NOT undone and NOT retried.",
+    "description": "Replay a saved scenario by name (see browser_scenario_list). params: a value for every {{param}} the scenario declares (missing -> INVALID_PARAMS before any step runs). Returns per-step summaries + the extract value, like browser_scenario. It runs the steps as saved — verify the outcome (snapshot / wait_for) instead of trusting \"ok\"; a failed run is NOT undone and NOT retried. status \"interrupted\" (connection lost / timeout) = the last step's outcome is unknown — inspect the page; if this call itself died, browser_scenario_runs shows how far it got.",
     "arguments": [
       {
         "name": "name",
@@ -478,6 +478,17 @@
       {
         "name": "stopOnError",
         "type": "boolean",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_scenario_runs",
+    "description": "Journal of the last 20 browser_scenario / browser_scenario_run runs, newest first, kept in the extension (survives a server or browser restart). Each: runId, name (null = ad-hoc), state ok | stopped | interrupted | running, reason, lastConfirmedStep, steps [{action, state pending|intent|ok|failed, error}]. A step in state \"intent\" was dispatched but its outcome is unknown. Check this when a scenario call died (server restart, lost connection, \"interrupted\"): look at the page, then continue by hand from the step after lastConfirmedStep only if the page confirms it — never re-run the whole flow blindly.",
+    "arguments": [
+      {
+        "name": "runId",
+        "type": "string",
         "desc": " (optional)"
       }
     ]

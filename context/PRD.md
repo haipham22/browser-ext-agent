@@ -2,7 +2,7 @@
 type: prd
 tier: T0
 status: DRAFT
-last_reviewed: "2026-11-27"
+last_reviewed: "2026-12-10"
 ---
 
 # PRD — browser-ext-agent
@@ -91,8 +91,8 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 |---|---|
 | Login | Không có — dùng cá nhân; token shared secret luôn bật mặc định (tự gen + lưu, D31), `--token off` chỉ khi localhost |
 | Charging money | Không (v1) |
-| Core data model | Command/Response/SecretConfig/Scenario — ARCHITECTURE §6 |
-| Edge cases | 2 connections, timeout 30s, mất nối giữa command, ref stale — ARCHITECTURE §6 bảng edge cases |
+| Core data model | Command/Response/SecretConfig/Scenario/ScenarioRun (run journal, D44) — ARCHITECTURE §6 |
+| Edge cases | 2 connections, timeout 30s, mất nối giữa command, ref stale, server/SW dies mid-scenario → run `interrupted` + last confirmed step, never replayed (D44) — ARCHITECTURE §6 bảng edge cases |
 | Empty state | Extension tắt → mọi tool trả lỗi kèm hướng dẫn bật (D9) |
 | Error state | Error codes tập trung (shared/errors.ts), tool trả isError + text rõ cho agent |
 | Sample data | n/a — không DB |
@@ -119,3 +119,4 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 | 2026-12-09 | §5: scenario line rewritten — ad-hoc `browser_scenario` ships, saved scenarios planned in ROADMAP R8 | D33 — scenarios saved in extension storage after the agent asks the user |
 | 2026-12-09 | §5: scenario save/list/run line removed — saved scenarios ship | D42 — ROADMAP R8 done |
 | 2026-12-09 | §5: select-option removed from out-of-scope (ships with press/set_checked/dialogs/frames); stale eval_js entry removed (`browser_eval` ships since D22) | D43 — ROADMAP R6 done |
+| 2026-12-10 | §7: Core data model adds ScenarioRun; Edge cases add "server/SW dies mid-scenario" | D44 — ROADMAP R9 done (checkpointed scenario runs) |

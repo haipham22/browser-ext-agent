@@ -7,7 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { loadConfig } from './config.js';
 import { WsServer, type ExtensionEvent } from './ws-server.js';
-import { makeSendCommand } from './bridge.js';
+import { makeSendCommand, type SendOptions } from './bridge.js';
 import { unwrapPeerEnvelope } from './peer-envelope.js';
 import { registerTools, type SendCommand } from './mcp/tools.js';
 import { loadSecretConfig } from './secret-config.js';
@@ -44,7 +44,7 @@ const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 type SendFn = (
   action: string,
   params?: Record<string, unknown>,
-  opts?: { signal?: AbortSignal },
+  opts?: SendOptions,
 ) => Promise<{ result?: unknown }>;
 const transport: { send: SendFn; ws: WsServer | null } = {
   send: (async () => ({}) as { result?: unknown }) as unknown as SendFn,
@@ -127,7 +127,7 @@ function becomeProxy(): Promise<void> {
     transport.send = (action, params = {}, opts = {}) => {
       // unique across proxies: the owner keys its pending map by this id
       const id = `peer-${randomUUID()}`;
-      const { signal } = opts;
+      const { signal, run } = opts;
       if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED'));
       return new Promise<{ result?: unknown }>((resolve, reject) => {
         // owner cancels on the extension side and answers COMMAND_CANCELLED (R4)
@@ -153,7 +153,7 @@ function becomeProxy(): Promise<void> {
           },
           timer,
         });
-        peer.send(JSON.stringify({ id, action, params }));
+        peer.send(JSON.stringify({ id, action, params, ...(run ? { run } : {}) }));
       });
     };
     log.info('proxy mode — another browser-ext-agent owns the port', { forward: `ws://localhost:${cfg.port}` });

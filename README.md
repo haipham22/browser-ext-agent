@@ -34,6 +34,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_select_option` / `browser_set_checked` | Native `<select>` options; checkbox / radio / switch to a state — both read back |
 | `browser_handle_dialog` | Arm the answer to the next alert / confirm / prompt / beforeunload before the action that opens it |
 | `browser_frames` | List frames; pass `frameId` to snapshot / click / type / … to work inside an iframe (cross-origin too) |
+| `browser_scenario_runs` | Journal of recent scenario runs kept in the extension — after a server/browser crash it shows which step was last confirmed (`interrupted` runs are never replayed) |
 | `browser_scenario_save` / `_list` / `_run` / `_delete` | Save a finished flow (after asking you) in the extension's storage and replay it by name with `{{param}}` values; steps use `{role, name}` targets, secrets are never stored |
 | `browser_screenshot` | PNG of the tab (sensitive fields pre-masked) |
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |

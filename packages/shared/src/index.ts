@@ -4,3 +4,4 @@ export * from './wait.js';
 export * from './capabilities.js';
 export * from './scenarios.js';
 export * from './keys.js';
+export * from './runs.js';

@@ -20,6 +20,7 @@ import { createConnection, type ConnStatus, type SocketLike } from './connection
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { createCommandQueue, abortableSleep, CancelledError } from './command-queue.js';
 import { createScenarioStore, sha256Hex } from './scenario-store.js';
+import { createRunJournal } from './run-journal.js';
 import { compilePatterns } from '../content/redact.js';
 import { createDebuggerPool } from './debugger-pool.js';
 import { createDialogArms } from './dialog-arm.js';
@@ -54,6 +55,9 @@ const LANELESS_ACTIONS = new Set([
   'scenario_list',
   'scenario_get',
   'scenario_delete',
+  'run_begin',
+  'run_end',
+  'run_list',
 ]);
 
 // one debugger attach per tab, shared by trusted input, eval_js and armed dialogs (R6)
@@ -115,6 +119,14 @@ const scenarios = createScenarioStore({
   sensitivePatterns: () => compilePatterns(secretConfig),
 });
 
+// checkpointed scenario runs (R9, D44): storage.local so a browser restart mid-run still shows up
+const runs = createRunJournal({
+  load: async () => (await chrome.storage.local.get(STORAGE_KEYS.SCENARIO_RUNS))[STORAGE_KEYS.SCENARIO_RUNS] ?? [],
+  save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIO_RUNS]: all }),
+});
+// this code runs on every SW start: a run still "running" lost its worker (and its socket) mid-step
+void runs.interruptOpen('extension service worker restarted mid-run').catch((e) => console.error('run journal', e));
+
 async function secretHashes(): Promise<string[]> {
   return (await chrome.storage.session.get(STORAGE_KEYS.SENSITIVE_TYPED))[STORAGE_KEYS.SENSITIVE_TYPED] ?? [];
 }
@@ -146,6 +158,14 @@ const conn = createConnection({
   hello: () => JSON.stringify(capabilitiesFrame(__BEA_REVISION__, COMMAND_ACTIONS)),
   onStatus: (status: ConnStatus) => {
     setBadge(status === 'connected');
+    if (status !== 'connected') {
+      // nobody can receive these results any more: stop waits and skip queued commands so an
+      // orphan (e.g. a 25s wait_for of a dead server) does not hold the tab lane, and a step
+      // queued by a dead runner never runs later (R9, D44)
+      queue.cancelAll();
+      // the runner lives in the server: without the socket no step result can reach it
+      void runs.interruptOpen(`connection to the server lost (${status})`).catch((e) => console.error('run journal', e));
+    }
     activity.note(status);
     void chrome.storage.session.set({
       [STORAGE_KEYS.CONNECTED]: status === 'connected',
@@ -179,9 +199,18 @@ async function handleServerMessage(raw: string): Promise<void> {
   }
   let response: { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
   const logId = shouldLog(cmd.action) ? activity.start(cmd) : null;
+  let journaled = false;
   try {
     const lane = await laneFor(cmd);
-    const result = await queue.run(cmd.id, lane, (signal) => routeCommand(cmd, signal));
+    const result = await queue.run(cmd.id, lane, async (signal) => {
+      if (!cmd.run) return routeCommand(cmd, signal);
+      // R9: intent is on disk before the step touches the page
+      await runs.intent(cmd.run);
+      journaled = true;
+      return routeCommand(cmd, signal);
+    });
+    // the step already acted on the page: a journal write failure must not turn it into an error
+    if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error('run journal', err));
     response = { id: cmd.id, ok: true, result };
     if (cmd.action === 'type' && (result as { sensitive?: boolean } | undefined)?.sensitive && typeof cmd.params?.text === 'string') {
       await rememberSecretTyped(cmd.params.text);
@@ -199,6 +228,7 @@ async function handleServerMessage(raw: string): Promise<void> {
       },
     };
     if (logId) activity.finish(logId, { ok: false, error: response.error!.message });
+    if (journaled) await runs.result(cmd.run!, false, code).catch((err) => console.error('run journal', err));
   }
   conn.send(JSON.stringify(response));
 }
@@ -253,6 +283,22 @@ async function routeCommand(
       return scenarios.get(String(p.name));
     case 'scenario_delete':
       return scenarios.remove(String(p.name));
+    case 'run_begin': {
+      const actions = Array.isArray(p.actions) ? p.actions.map(String) : [];
+      if (typeof p.runId !== 'string' || !p.runId || actions.length === 0) {
+        throw new PageError('INVALID_PARAMS', 'run_begin needs runId and actions[]');
+      }
+      return runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
+    }
+    case 'run_end': {
+      const state = p.state;
+      if (state !== 'ok' && state !== 'stopped' && state !== 'interrupted') {
+        throw new PageError('INVALID_PARAMS', 'run_end state must be ok | stopped | interrupted');
+      }
+      return runs.end(String(p.runId), state, typeof p.reason === 'string' ? p.reason : undefined);
+    }
+    case 'run_list':
+      return runs.list();
     case 'eval_js':
       return evalJs(await getPageTabId(p), String(p.expression), signal);
     case 'press':

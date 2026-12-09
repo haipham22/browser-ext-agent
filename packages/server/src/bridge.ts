@@ -6,6 +6,7 @@ import {
   type ErrorCode,
   type CommandAction,
   type AgentResponse,
+  type RunTag,
 } from '@haipham22/browser-ext-agent-shared';
 import type { WsServer } from './ws-server.js';
 
@@ -26,6 +27,8 @@ function toExtError(e: unknown): ExtAgentError {
 export interface SendOptions {
   /** MCP request abort — cancels the command on the extension side (R4) */
   signal?: AbortSignal;
+  /** journal this command as a scenario run step (R9, D44) */
+  run?: RunTag;
 }
 
 export function makeSendCommand(ws: WsServer) {
@@ -37,7 +40,7 @@ export function makeSendCommand(ws: WsServer) {
     if (!ws.isExtensionConnected) {
       return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED'));
     }
-    const { signal } = opts;
+    const { signal, run } = opts;
     if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -45,7 +48,7 @@ export function makeSendCommand(ws: WsServer) {
       signal?.addEventListener('abort', onAbort, { once: true });
       const settle = (): void => signal?.removeEventListener('abort', onAbort);
       ws.dispatch(
-        { id, action, params },
+        { id, action, params, ...(run ? { run } : {}) },
         (r) => {
           settle();
           if (r.ok) {

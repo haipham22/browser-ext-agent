@@ -13,6 +13,8 @@ export const STORAGE_KEYS = {
   ACTIVITY_LOG: 'activityLog',
   /** local: Record<name, SavedScenario> — saved scenarios (R8, D42) */
   SCENARIOS: 'scenarios',
+  /** local: RunRecord[] newest first, last 20 — checkpointed scenario runs (R9, D44) */
+  SCENARIO_RUNS: 'scenarioRuns',
   /** session: sha256 of values typed into sensitive fields — never saved in a scenario (D8) */
   SENSITIVE_TYPED: 'sensitiveTyped',
 } as const;

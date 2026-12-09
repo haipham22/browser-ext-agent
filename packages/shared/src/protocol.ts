@@ -31,16 +31,29 @@ export const COMMAND_ACTIONS = [
   'scenario_list',
   'scenario_get',
   'scenario_delete',
+  // checkpointed scenario runs (R9, D44): journal kept in extension storage
+  'run_begin',
+  'run_end',
+  'run_list',
   // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
   'cancel',
 ] as const;
 
 export type CommandAction = (typeof COMMAND_ACTIONS)[number];
 
+/** Marks a command as step `step` (0-based) of journaled run `runId` (R9, D44). */
+export const runTagSchema = z.object({
+  runId: z.string().min(1),
+  step: z.number().int().min(0),
+});
+export type RunTag = z.infer<typeof runTagSchema>;
+
 export const commandSchema = z.object({
   id: z.string().min(1),
   action: z.enum(COMMAND_ACTIONS),
   params: z.record(z.string(), z.unknown()).default({}),
+  // optional: extensions built before R9 ignore it
+  run: runTagSchema.optional(),
 });
 export type Command = z.infer<typeof commandSchema>;
 

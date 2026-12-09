@@ -2,7 +2,7 @@
 type: roadmap
 tier: T0
 status: ACTIVE
-last_reviewed: "2026-12-09"
+last_reviewed: "2026-12-10"
 ---
 
 # ROADMAP — browser-ext-agent
@@ -16,7 +16,7 @@ last_reviewed: "2026-12-09"
 
 ## 1. Suggested order
 
-~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → ~~R8~~ (done: D42) → ~~R6~~ (done: D43) → R9 → R5.
+~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → ~~R8~~ (done: D42) → ~~R6~~ (done: D43) → ~~R9~~ (done: D44) → R5.
 
 ## 2. Backlog
 
@@ -67,8 +67,8 @@ last_reviewed: "2026-12-09"
 - [x] `browser_scenario_list`, `browser_scenario_run {name, params}` (reuses the existing `browser_scenario` runner path), `browser_scenario_delete`.
 - [x] Side panel (D32) lists saved scenarios with delete; export/import JSON is optional later (not done).
 
-### R9 — Checkpointed scenario runs
-- [ ] Record intent before and result after each scenario step; if the SW/server dies mid-run → state `interrupted`, report the last confirmed step, never auto-replay.
+### R9 — Checkpointed scenario runs — done (D44)
+- [x] Record intent before and result after each scenario step; if the SW/server dies mid-run → state `interrupted`, report the last confirmed step, never auto-replay.
 - Ref: upstream `cli/common/automation.py` (`TaskState`), `chrome-extension/background.js:496`.
 
 ## 3. Not taking from upstream
