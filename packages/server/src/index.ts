@@ -5,12 +5,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { loadConfig } from './config.js';
-import { WsServer } from './ws-server.js';
+import { WsServer, type ExtensionEvent } from './ws-server.js';
 import { makeSendCommand } from './bridge.js';
 import { unwrapPeerEnvelope } from './peer-envelope.js';
 import { registerTools, type SendCommand } from './mcp/tools.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
+import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
 
 function pkgVersion(): string {
   try {
@@ -35,12 +36,32 @@ const transport: { send: SendFn; ws: WsServer | null } = {
   ws: null,
 };
 
-function onExtensionChange(connected: boolean): void {
-  console.error(`[browser-ext-agent] extension ${connected ? 'connected' : 'disconnected'}`);
+const EXTENSION_EVENT_LOG: Record<ExtensionEvent, string> = {
+  connected: 'extension connected',
+  disconnected: 'extension disconnected',
+  replaced: 'extension replaced by new connection',
+  contention:
+    'WARNING: extension connections keep replacing each other — two clients are fighting for the slot (duplicate extension or another Chrome profile with it enabled)',
+};
+
+function onExtensionChange(event: ExtensionEvent): void {
+  console.error(`[browser-ext-agent] ${EXTENSION_EVENT_LOG[event]}`);
 }
 
+/** One McpServer per MCP session: stdio has one, HTTP one per client (D31). */
+function makeMcpServer(): McpServer {
+  const server = new McpServer(
+    { name: 'browser-ext-agent', version: pkgVersion() },
+    { capabilities: { tools: {} } },
+  );
+  registerTools(server, { send: (a, p) => transport.send(a, p), cdpUrl: cfg.cdpUrl });
+  return server;
+}
+
+const mcpHttp = cfg.http ? createMcpHttpHandler({ token: cfg.extToken, makeServer: makeMcpServer }) : undefined;
+
 function becomeOwner(): void {
-  transport.ws = new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange);
+  transport.ws = new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp);
   transport.ws.setSecretConfig(secretConfig);
   transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
 }
@@ -81,6 +102,9 @@ function becomeProxy(): Promise<void> {
       });
     };
     console.error(`[browser-ext-agent] proxy mode → forwarding to ws://localhost:${cfg.port}`);
+    if (cfg.http) {
+      console.error(`[browser-ext-agent] WARNING: port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
+    }
     resolveProxyReady();
   });
   // đóng trước khi open (owner chết) — resolve luôn để main không treo;
@@ -115,11 +139,27 @@ async function wsServerReady(): Promise<void> {
   }
 }
 
-const mcp = new McpServer(
-  { name: 'browser-ext-agent', version: pkgVersion() },
-  { capabilities: { tools: {} } },
-);
-registerTools(mcp, { send: (a, p) => transport.send(a, p), cdpUrl: cfg.cdpUrl });
+/** Tell the user where the token lives and what to paste where (D31). */
+function logToken(): void {
+  const log = (s: string) => console.error(`[browser-ext-agent] ${s}`);
+  if (!cfg.extToken) {
+    log('token: off (localhost only)');
+    return;
+  }
+  const a = cfg.autoToken;
+  if (a && !a.persisted) log(`WARNING: could not write ${a.path} — token changes on every restart`);
+  else if (a) log(`token: ${a.generated ? 'generated and saved to' : 'loaded from'} ${a.path}`);
+  // print the secret only when the user needs to copy it: first generation or HTTP mode
+  if (!a || a.generated || cfg.http) {
+    log(`token: ${cfg.extToken}  (paste into the extension popup)`);
+  }
+  if (cfg.http) {
+    const host = cfg.host === '0.0.0.0' || cfg.host === '::' ? '<this-machine>' : cfg.host;
+    log(
+      `agent on another machine: claude mcp add --transport http browser-ext-agent http://${host}:${cfg.port}${MCP_HTTP_PATH} --header "Authorization: Bearer ${cfg.extToken}"`,
+    );
+  }
+}
 
 // graceful shutdown (CONVENTIONS §6): ngừng nhận mới, đóng resource cuối cùng
 process.on('SIGINT', shutdown);
@@ -132,15 +172,20 @@ function shutdown(): void {
 
 async function main(): Promise<void> {
   becomeOwner();
-  const ready = wsServerReady().then(() =>
-    mcp.connect(new StdioServerTransport()),
-  ).then(() => {
+  await wsServerReady();
+  logToken();
+  if (cfg.http) {
+    // daemon mode: no stdio (stdin is usually closed under Docker/systemd)
     console.error(
-      `[browser-ext-agent] MCP ready (stdio) | WS ws://${cfg.host}:${cfg.port}` +
-        (cfg.extToken ? ' | token: required' : ' | token: none'),
+      `[browser-ext-agent] MCP ready (http) | http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH} | WS ws://${cfg.host}:${cfg.port}`,
     );
-  });
-  await ready;
+    return;
+  }
+  await makeMcpServer().connect(new StdioServerTransport());
+  console.error(
+    `[browser-ext-agent] MCP ready (stdio) | WS ws://${cfg.host}:${cfg.port}` +
+      (cfg.extToken ? ' | token: required' : ' | token: none'),
+  );
 }
 
 main().catch((e) => {

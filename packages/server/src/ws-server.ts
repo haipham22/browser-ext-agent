@@ -1,3 +1,5 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import {
@@ -15,25 +17,42 @@ export interface PendingEntry {
   timer: NodeJS.Timeout;
 }
 
+export type ExtensionEvent = 'connected' | 'disconnected' | 'replaced' | 'contention';
+
+/** Replacements within this window that count as two clients fighting. */
+const CONTENTION_WINDOW_MS = 10_000;
+const CONTENTION_THRESHOLD = 3;
+
 export class WsServer {
   private socket: WebSocket | null = null;
   private pending = new Map<string, PendingEntry>();
   private peers = new Set<WebSocket>();
   private wss: WebSocketServer;
+  private httpServer: Server;
   private currentConfig: SecretConfig | null = null;
   private pingTimer: NodeJS.Timeout;
+  private replaceTimes: number[] = [];
+  private contentionWarned = false;
 
   constructor(
     port: number,
     host: string,
     private extToken?: string,
     private commandTimeoutMs = 30_000,
-    private onExtensionChange: (connected: boolean) => void = () => {},
+    private onExtensionChange: (event: ExtensionEvent) => void = () => {},
+    // plain HTTP requests on the WS port (MCP over HTTP, D31); none -> 404
+    httpHandler?: (req: IncomingMessage, res: ServerResponse) => void,
   ) {
-    this.wss = new WebSocketServer({ host, port });
+    this.httpServer = createServer((req, res) => {
+      if (httpHandler) httpHandler(req, res);
+      else res.writeHead(404).end();
+    });
+    this.wss = new WebSocketServer({ server: this.httpServer });
     // swallow bind errors (EADDRINUSE race during proxy promotion) —
     // waitForListening surfaces them; an unhandled 'error' would crash the process
+    this.httpServer.on('error', () => {});
     this.wss.on('error', () => {});
+    this.httpServer.listen(port, host);
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     // Chrome MV3 stops an SW whose WebSocket sees no JS-visible activity;
     // protocol pings/pongs don't count, so send a real message the extension
@@ -45,7 +64,7 @@ export class WsServer {
         );
       }
     }, 25_000);
-    this.wss.on('close', () => clearInterval(this.pingTimer));
+    this.httpServer.on('close', () => clearInterval(this.pingTimer));
   }
 
   get isExtensionConnected(): boolean {
@@ -54,10 +73,10 @@ export class WsServer {
 
   /** Resolves once the underlying server is listening — clients may connect. */
   waitForListening(): Promise<void> {
-    if (this.wss.address()) return Promise.resolve();
+    if (this.httpServer.listening) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      this.wss.once('listening', resolve);
-      this.wss.once('error', reject);
+      this.httpServer.once('listening', resolve);
+      this.httpServer.once('error', reject);
     });
   }
 
@@ -153,9 +172,13 @@ export class WsServer {
     if (this.socket && this.socket !== ws) {
       this.rejectPending('EXTENSION_NOT_CONNECTED');
       this.socket.close(4000, 'replaced by new connection');
+      this.socket = ws;
+      this.onExtensionChange('replaced');
+      this.trackContention();
+    } else {
+      this.socket = ws;
+      this.onExtensionChange('connected');
     }
-    this.socket = ws;
-    this.onExtensionChange(true);
 
     if (this.currentConfig) {
       ws.send(
@@ -187,13 +210,25 @@ export class WsServer {
       if (this.socket === ws) {
         this.socket = null;
         this.rejectPending('EXTENSION_NOT_CONNECTED');
-        this.onExtensionChange(false);
+        this.onExtensionChange('disconnected');
       }
     });
 
     ws.on('error', () => {
       // close event sẽ chạy sau error -> dọn dẹp ở đó.
     });
+  }
+
+  /** Warn once when sockets keep replacing each other (two clients fighting). */
+  private trackContention(): void {
+    const now = Date.now();
+    this.replaceTimes = this.replaceTimes.filter((t) => now - t < CONTENTION_WINDOW_MS);
+    if (this.replaceTimes.length === 0) this.contentionWarned = false; // quiet period ended
+    this.replaceTimes.push(now);
+    if (!this.contentionWarned && this.replaceTimes.length >= CONTENTION_THRESHOLD) {
+      this.contentionWarned = true;
+      this.onExtensionChange('contention');
+    }
   }
 
   private rejectPending(code: string): void {
@@ -207,7 +242,10 @@ export class WsServer {
   close(): void {
     this.rejectPending('EXTENSION_NOT_CONNECTED');
     if (this.socket) this.socket.close();
+    clearInterval(this.pingTimer);
     this.wss.close();
+    this.httpServer.close();
+    this.httpServer.closeAllConnections();
   }
 }
 

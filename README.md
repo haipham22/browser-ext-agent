@@ -3,7 +3,7 @@
 Let your AI agent drive **your real browser** — via a Chrome extension, only while **you** have it enabled.
 
 ```
-agent ⇄ MCP (stdio) ⇄ server (Node) ⇄ WebSocket ⇄ Chrome extension (MV3) ⇄ web page
+agent ⇄ MCP (stdio, or HTTP for a remote agent) ⇄ server (Node) ⇄ WebSocket ⇄ Chrome extension (MV3) ⇄ web page
 ```
 
 Built for debugging and automation: your agent reads the page, clicks, types, scrolls, screenshots, evaluates JS, and reads console logs — on the browser that already has your sessions, extensions and login state. No headless setup, no re-authentication. Published on npm as [`browser-ext-agent`](https://www.npmjs.com/package/browser-ext-agent).
@@ -52,7 +52,9 @@ pnpm install && pnpm build
 claude mcp add browser-ext-agent -- node /absolute/path/packages/server/dist/index.js
 ```
 
-Server options: `--port`, `--host` (bind non-localhost requires `--token`), or env `PORT` / `HOST` / `EXT_TOKEN` / `SECRET_CONFIG_PATH` / `CDP_URL`.
+Server options: `--port`, `--host`, `--token`, `--http`, or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL`.
+
+**Token** — always on by default. With no `--token`, the server generates one on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own, or `--token off` to disable it (localhost only).
 
 **2. Install the extension**
 
@@ -60,9 +62,25 @@ Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `p
 
 **3. Connect**
 
-Click the extension icon → server URL (default is already right for localhost) → token if the server requires one → **Enable**. The badge shows **ON** while connected. The Enabled flag survives extension reloads (stored in `chrome.storage.local`).
+Click the extension icon → server URL (default is already right for localhost) → paste the token → **Enable**. The badge shows **ON** while connected. The Enabled flag survives extension reloads (stored in `chrome.storage.local`).
 
 Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `browser_console_logs`.
+
+### Agent on another machine (MCP over HTTP)
+
+Run the server next to Chrome with `--http`: MCP is served at `/mcp` on the same port as the extension's WebSocket, and stdio is off.
+
+```bash
+# machine with Chrome
+npx -y browser-ext-agent --http --host 0.0.0.0
+# prints the token and a ready-to-copy "claude mcp add" line
+
+# machine with the agent
+claude mcp add --transport http browser-ext-agent http://<chrome-machine>:8765/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+The extension keeps `ws://localhost:8765` and the same token. `/mcp` requires the bearer token and refuses any request carrying an `Origin` header, so web pages cannot reach it. The token travels in clear text over plain HTTP — on an untrusted network put the port behind TLS (reverse proxy, SSH tunnel, Tailscale).
 
 ## Security model
 

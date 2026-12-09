@@ -18,8 +18,12 @@ RUN wget -qO /tmp/pc.tgz https://registry.npmjs.org/playwright-core/-/playwright
   && rm /tmp/pc.tgz
 
 # 0.0.0.0 is required so the host's Chrome extension can reach the published
-# port — which per D13 makes EXT_TOKEN mandatory at runtime (no default here).
+# port. No EXT_TOKEN -> auto-generated token (D31), new per container unless
+# -e EXT_TOKEN=... or a volume on /root/.config/browser-ext-agent.
 ENV HOST=0.0.0.0 \
     PORT=8765
 
 ENTRYPOINT ["node", "/app/mcp.js"]
+# MCP over HTTP at /mcp on the same port (D31). CMD rather than ENV so that
+# `docker exec -i <ct> node /app/mcp.js` still gets a stdio peer proxy.
+CMD ["--http"]

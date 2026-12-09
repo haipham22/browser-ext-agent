@@ -29,7 +29,7 @@ last_reviewed: "2026-11-27"
 | Language | TypeScript (strict) | 5.7 | 1 ngôn ngữ cho cả 3 tầng — xem DECISIONS D2 |
 | Runtime | Node.js | ≥ 20 (dev trên 24) | MCP SDK + ws chạy Node; `npx` bin |
 | WS server | `ws` | 8.18 | Nhẹ, chuẩn de-facto for Node WS |
-| MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport, `server.tool()` API |
+| MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport + StreamableHTTPServerTransport (`--http`, D31), `server.tool()` API |
 | Validation | zod 3.24 | 3.24 | Protocol schema dùng chung server + extension |
 | Extension target | Chrome MV3 | — | D5 |
 | Bundler | esbuild | 0.21 | Bundle server (1 file) + extension 3 entry |
@@ -78,7 +78,8 @@ Full list in `deployment/.env.example`.
 |---|---|---|---|
 | PORT | WS port (default 8765) | server | No |
 | HOST | Bind address (default localhost) | server | No |
-| EXT_TOKEN | Token extension gửi khi connect; bắt buộc khi HOST ngoài localhost | server + extension | No (local), Yes (remote) |
+| EXT_TOKEN | Shared secret (extension WS + Bearer cho /mcp). Trống/`auto` = tự gen + lưu `~/.config/browser-ext-agent/token`; `off` = tắt (chỉ localhost) — D31 | server + extension | No (auto) |
+| MCP_HTTP | `1`/`true` = phục vụ MCP qua HTTP `/mcp` thay vì stdio (D31) | server | No |
 | SECRET_CONFIG_PATH | Đường dẫn secret-config.json (blockedDomains/sensitivePatterns) | server | No |
 
 ## 7. Change log

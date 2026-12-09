@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { WsServer } from '../src/ws-server.js';
+import { WsServer, type ExtensionEvent } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { unwrapPeerEnvelope } from '../src/peer-envelope.js';
 
@@ -15,9 +15,9 @@ let ws: WsServer;
 let nextPort = PORT;
 let port = PORT;
 
-function startServer(token?: string): WsServer {
+function startServer(token?: string, onEvent?: (e: ExtensionEvent) => void): WsServer {
   port = nextPort++;
-  ws = new WsServer(port, 'localhost', token, 500);
+  ws = new WsServer(port, 'localhost', token, 500, onEvent);
   return ws;
 }
 
@@ -102,5 +102,52 @@ describe('peer proxy', () => {
     expect(unwrapPeerEnvelope(plain)).toBe(plain);
     const err = { id: 'peer-3', ok: false, error: { code: 'TAB_NOT_ACTIVE', message: 'm' } };
     expect(unwrapPeerEnvelope(err)).toBe(err);
+  });
+});
+
+describe('extension socket replacement', () => {
+  it('closes the old socket with 4000, rejects its pending command, logs "replaced", new socket works', async () => {
+    const events: ExtensionEvent[] = [];
+    ws = startServer(undefined, (e) => events.push(e));
+    await ws.waitForListening();
+    const send = makeSendCommand(ws);
+
+    const a = new WebSocket(`ws://localhost:${port}`);
+    await new Promise((r) => a.on('open', r));
+    const aClosed = new Promise<number>((r) => a.on('close', (code) => r(code)));
+    // A never answers: its command stays pending until B replaces it
+    // catch now: the rejection lands while we wait for B to open
+    const pendingOnA = send('snapshot', {}).then(() => null, (e: Error) => e);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const b = new WebSocket(`ws://localhost:${port}`);
+    b.on('message', (data) => {
+      const cmd = JSON.parse(String(data));
+      if (cmd.action === 'tab_list') b.send(JSON.stringify({ id: cmd.id, ok: true, result: { tabs: [] } }));
+    });
+    await new Promise((r) => b.on('open', r));
+
+    expect((await pendingOnA)?.message).toMatch(/not connected/i);
+    expect(await aClosed).toBe(4000);
+    expect(events).toEqual(['connected', 'replaced']);
+    expect(ws.isExtensionConnected).toBe(true);
+    const r = await send('tab_list');
+    expect(r.ok).toBe(true);
+    b.close();
+  });
+
+  it('warns about contention once when clients keep replacing each other', async () => {
+    const events: ExtensionEvent[] = [];
+    ws = startServer(undefined, (e) => events.push(e));
+    await ws.waitForListening();
+    const clients: WebSocket[] = [];
+    for (let i = 0; i < 5; i++) {
+      const c = new WebSocket(`ws://localhost:${port}`);
+      await new Promise((r) => c.on('open', r));
+      clients.push(c);
+    }
+    expect(events.filter((e) => e === 'replaced')).toHaveLength(4);
+    expect(events.filter((e) => e === 'contention')).toHaveLength(1);
+    clients.forEach((c) => c.close());
   });
 });

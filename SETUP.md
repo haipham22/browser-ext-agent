@@ -35,23 +35,27 @@ cd ../..
 node packages/server/dist/index.js
 ```
 
-Expected log: `[browser-ext-agent] MCP ready (stdio) | WS ws://localhost:8765 | token: none`
+Expected log ends with: `[browser-ext-agent] MCP ready (stdio) | WS ws://localhost:8765 | token: required`
+
+The first start generates a token and saves it to `~/.config/browser-ext-agent/token`; later starts reuse it. Show it with `cat ~/.config/browser-ext-agent/token` — you paste it into the extension once.
 
 Different port/bind:
 
 ```bash
 node packages/server/dist/index.js --port 9000              # different port
-node packages/server/dist/index.js --host 0.0.0.0 --token <secret>   # browser on another machine
+node packages/server/dist/index.js --host 0.0.0.0                   # browser on another machine (auto token)
+node packages/server/dist/index.js --host 0.0.0.0 --token <secret>  # ...or choose your own token
+node packages/server/dist/index.js --http --host 0.0.0.0            # agent on another machine: MCP at http://<host>:8765/mcp
 ```
 
-Env equivalents: `PORT`, `HOST`, `EXT_TOKEN` (see `deployment/.env.example`).
+Env equivalents: `PORT`, `HOST`, `EXT_TOKEN`, `MCP_HTTP` (see `deployment/.env.example`). `--token off` disables the token (localhost only).
 
 ## 4. Connect the extension to the server
 
 Click the **Browser Ext Agent** icon in the toolbar:
 
 - **Server URL**: keep the default `ws://localhost:8765` (change it if the server runs on another machine)
-- **Token**: fill in if the server requires one
+- **Token**: paste the server's token (`cat ~/.config/browser-ext-agent/token`)
 - Press **Enable** → badge shows **ON** when connected
 
 > The extension is OFF by default. The agent cannot enable itself — by design, you are the gatekeeper.

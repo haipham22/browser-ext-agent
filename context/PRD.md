@@ -90,7 +90,7 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 
 | Item | Locked |
 |---|---|
-| Login | Không có — dùng cá nhân, token shared secret khi server bind ngoài localhost (D13) |
+| Login | Không có — dùng cá nhân; token shared secret luôn bật mặc định (tự gen + lưu, D31), `--token off` chỉ khi localhost |
 | Charging money | Không (v1) |
 | Core data model | Command/Response/SecretConfig/Scenario — ARCHITECTURE §6 |
 | Edge cases | 2 connections, timeout 30s, mất nối giữa command, ref stale — ARCHITECTURE §6 bảng edge cases |
@@ -115,3 +115,4 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 |---|---|---|
 | 2026-11-27 | Created from template | — |
 | 2026-11-27 | Điền PRD v1 sau lần dựng đầu | Code v1 tồn tại, AC-1 đã smoke test pass |
+| 2026-12-09 | §7 Login: token mặc định luôn bật (auto) thay vì chỉ khi bind ngoài localhost | D31 — agent ở máy khác gọi MCP qua HTTP cần auth; user chốt mặc định `--token auto` |

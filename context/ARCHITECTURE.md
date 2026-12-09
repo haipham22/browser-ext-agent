@@ -58,7 +58,7 @@ last_reviewed: "2026-11-27"
 
 ```
 Agent (Claude Code)
-  | MCP stdio (12 tools)
+  | MCP stdio, or streamable HTTP POST /mcp on the WS port with --http (D31)
   v
 server (1 process Node: WsServer + bridge + MCP)
   | WebSocket ws://host:8765 (dial-out tu extension, D3/D4)
@@ -92,7 +92,7 @@ Response di nguoc lai dung duong nay.
 | Contract | Provider | Consumer | Kind | Loop |
 |---|---|---|---|---|
 | WS protocol (command/response, zod schema trong `packages/shared`) | server | extension | JSON qua WebSocket | 1 |
-| MCP tools (12) | server | agent (Claude Code...) | stdio JSON-RPC | 1 |
+| MCP tools (12) | server | agent (Claude Code...) | stdio JSON-RPC, or streamable HTTP `/mcp` + `Authorization: Bearer <EXT_TOKEN>` (D31) | 1 |
 | chrome.runtime messaging (PageCommand/CommandResult) | service worker | content script | chrome message | 1 |
 
 ## 6. Core data model
@@ -114,6 +114,8 @@ Response di nguoc lai dung duong nay.
 |---|---|
 | 2 connection extension | Moi nhat thang; cu bi close(4000), pending bi reject (EXTENSION_NOT_CONNECTED); server log `extension replaced by new connection` (>=3 lan/10s -> 1 canh bao contention). Client bi thay KHONG tu noi lai — popup bao "replaced", user toggle off/on de gianh lai (D30) |
 | Server tra close(4001) sai token | Extension khong noi lai; popup bao token sai (D30) |
+| `/mcp` thieu/sai Bearer, co header Origin | 401 / 403 — web page khong bao gio goi duoc /mcp (D31) |
+| Process `--http` thua race port (thanh proxy D23) | Log canh bao: /mcp khong phuc vu o process nay |
 | Command timeout | 30s o server (WsServer timer); extension khong tra loi -> fail sach |
 | Extension mat ket noi giua command | Pending reject EXTENSION_NOT_CONNECTED; tool bao loi cho agent |
 | Ref stale sau navigation | ELEMENT_NOT_FOUND / REF_STALE -> agent snapshot lai |
@@ -165,6 +167,7 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 Ground rules:
 - Secret redact chi o content script (D8) — server/agent khong co code path thay ban goc.
 - stdout cua server la kenh MCP stdio — log chi ra stderr.
+- Token mac dinh `auto`: gen 1 lan, luu `~/.config/browser-ext-agent/token` (600), dung chung cho extension WS, peer proxy va /mcp (D31).
 - Ref registry + console buffer song theo trang; navigation lam moi (D10/D11).
 
 Ground rules that never change:

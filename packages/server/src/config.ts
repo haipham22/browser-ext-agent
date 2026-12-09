@@ -2,44 +2,93 @@ import { parseArgs } from 'node:util';
 
 import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
 
+import { resolveAutoToken, type AutoToken } from './token-store.js';
+
 export interface ServerConfig {
   port: number;
   host: string;
   extToken?: string;
   cdpUrl?: string;
+  /** serve MCP over streamable HTTP at /mcp on the WS port, no stdio (D31) */
+  http: boolean;
+  /** set when the token came from the auto token file */
+  autoToken?: AutoToken;
+}
+
+const OPTIONS = {
+  port: { type: 'string', short: 'p' },
+  host: { type: 'string', short: 'H' },
+  token: { type: 'string', short: 't' },
+  cdp: { type: 'string' },
+  http: { type: 'boolean' },
+  help: { type: 'boolean' },
+} as const;
+
+const OPTION_ARGS = new Set(
+  Object.entries(OPTIONS).flatMap(([name, o]) => ['--' + name, ...('short' in o ? ['-' + o.short] : [])]),
+);
+
+/**
+ * `--token` with no value means `--token auto`; parseArgs needs a value for
+ * string options. Only a known option counts as "no value", since a real token
+ * may itself start with '-'.
+ */
+export function normalizeArgs(args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--token=') {
+      out.push('--token=auto');
+      continue;
+    }
+    out.push(a);
+    if (a === '--token' || a === '-t') {
+      const next = args[i + 1];
+      if (next === undefined || OPTION_ARGS.has(next.split('=')[0]!)) out.push('auto');
+    }
+  }
+  return out;
+}
+
+function isLocalHost(host: string): boolean {
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
 }
 
 /**
- * Config: flag CLI thắng env (D12/D13). Mặc định localhost:8765.
- * Mọi giá trị đều có default an toàn — app không bao giờ half-running.
+ * Config: CLI flag wins over env (D12/D13). Default localhost:8765.
+ * Token defaults to `auto` (D31): generated once, persisted, reused.
  */
-export function loadConfig(argv: string[] = process.argv): ServerConfig {
+export function loadConfig(
+  argv: string[] = process.argv,
+  opts: { tokenFile?: string } = {},
+): ServerConfig {
   const { values } = parseArgs({
-    args: argv.slice(2),
-    options: {
-      port: { type: 'string', short: 'p' },
-      host: { type: 'string', short: 'H' },
-      token: { type: 'string', short: 't' },
-      cdp: { type: 'string' },
-      help: { type: 'boolean' },
-    },
+    args: normalizeArgs(argv.slice(2)),
+    options: OPTIONS,
     allowPositionals: false,
   });
 
   const port = Number(values.port ?? process.env.PORT ?? 8765);
-  const lazyHost = values.host ?? process.env.HOST ?? 'localhost';
-  const extToken = values.token ?? process.env.EXT_TOKEN;
+  const host = values.host ?? process.env.HOST ?? 'localhost';
+  const rawToken = values.token ?? process.env.EXT_TOKEN ?? '';
   const cdpUrl = values.cdp ?? process.env.CDP_URL;
+  const http = values.http === true || ['1', 'true'].includes((process.env.MCP_HTTP ?? '').toLowerCase());
 
   if (!Number.isInteger(port) || port <= 0) {
     throw new ExtAgentError('INVALID_PARAMS', `bad port: ${port}`);
   }
-  if (lazyHost !== 'localhost' && lazyHost !== '127.0.0.1' && !extToken) {
-    // Local bind không cần token; bind ra ngoài phải có token (D13).
-    throw new ExtAgentError(
-      'INVALID_PARAMS',
-      `EXT_TOKEN is required when host is ${lazyHost}`,
-    );
+
+  const token = rawToken.trim() || 'auto';
+  if (token === 'off') {
+    // opting out of the token is only safe on a loopback bind (D13)
+    if (!isLocalHost(host)) {
+      throw new ExtAgentError('INVALID_PARAMS', `--token off is only allowed on localhost (host is ${host})`);
+    }
+    return { port, host, extToken: undefined, cdpUrl, http };
   }
-  return { port, host: lazyHost, extToken, cdpUrl };
+  if (token === 'auto') {
+    const autoToken = resolveAutoToken(opts.tokenFile);
+    return { port, host, extToken: autoToken.token, cdpUrl, http, autoToken };
+  }
+  return { port, host, extToken: token, cdpUrl, http };
 }

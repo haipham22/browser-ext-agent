@@ -5,8 +5,8 @@ status of the Docker MCP Toolkit (`docker mcp`) integration.
 
 ## TL;DR
 
-- **Works**: run the container yourself and point your MCP client at it over
-  stdio (§2). The extension reaches it through the published port.
+- **Works**: run the container yourself; it serves MCP over HTTP at
+  `/mcp` on the published port (§2, D31). The extension reaches the same port.
 - **Does not work today**: the `docker mcp gateway` cannot host this server —
   its containers get **no published ports and no env** (verified against
   docker 29.10 / Docker MCP Toolkit, 2026-12-02). The extension needs a
@@ -23,22 +23,29 @@ docker build -t haipham22/browser-ext-agent:dev -f deployment/local/Dockerfile .
 The image ships the committed self-contained bundle
 `packages/server/bin/mcp.js` plus `playwright-core` (its only esbuild external
 — the lazy `browser_eval` CDP fallback, D21/D22). The container defaults
-`HOST=0.0.0.0`, so **`EXT_TOKEN` is mandatory at runtime** (D13).
+`HOST=0.0.0.0` and runs with `--http`. With no `EXT_TOKEN` the server generates
+a token into `/root/.config/browser-ext-agent/token` (D31) — it changes whenever
+the container is recreated, so pass `-e EXT_TOKEN=...` or mount that directory.
 
-## 2. The working path: `docker run` + MCP client over stdio
+## 2. The working path: `docker run` + MCP client over HTTP
 
 ```bash
 docker run -d --name browser-ext-agent \
   -p 8765:8765 -e EXT_TOKEN=<your-token> \
-  -i haipham22/browser-ext-agent:dev
+  haipham22/browser-ext-agent:dev
 ```
 
-Then register it with your MCP client (example: Claude Code):
+Then register it with your MCP client (example: Claude Code) — from this host or
+any machine that can reach the port:
 
 ```bash
-claude mcp add browser-ext-agent -- \
-  docker exec -i browser-ext-agent node /app/mcp.js
+claude mcp add --transport http browser-ext-agent http://localhost:8765/mcp \
+  --header "Authorization: Bearer <your-token>"
 ```
+
+The old stdio path still works (`claude mcp add browser-ext-agent -- docker exec -i
+browser-ext-agent node /app/mcp.js`): that process joins the container's server as
+a peer proxy (D23) and reads the same token file.
 
 Port rule: only one listener can own host port 8765. If a local `npx`/dev
 server is already running, stop it first, or publish another host port
@@ -62,9 +69,10 @@ docker run --rm -i --init --security-opt no-new-privileges --cpus 1 --memory 2Gb
   haipham22/browser-ext-agent:dev
 ```
 
-No `-e` and no `-p`: no env, no published ports. With the image default
-`HOST=0.0.0.0`, the missing `EXT_TOKEN` trips the server's own D13 validation
-and the process exits — the gateway logs `Can't start bea-test: ... initialize: EOF`.
+No `-e` and no `-p`: no env, no published ports. At the time, with the image default
+`HOST=0.0.0.0`, the missing `EXT_TOKEN` tripped the server's own D13 validation
+and the process exited — the gateway logged `Can't start bea-test: ... initialize: EOF`.
+(Since D31 the token is auto-generated, but the port problem below remains.)
 Even with a working secret channel, the extension could never reach the WS
 port inside an unpublished container, so the gateway model cannot serve this
 server as-is. Re-check when docker mcp adds port support to server entries.
