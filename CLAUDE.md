@@ -12,6 +12,7 @@ you touch code:
 | File | Holds |
 | --- | --- |
 | `context/PRD.md` | Product: pain points, audience, acceptance criteria, out-of-scope, metrics |
+| `context/ROADMAP.md` | Backlog R1..Rn (todo after loop 1), suggested order |
 | `context/DECISIONS.md` | Append-only decision log — one row per design decision (`D1`, `D2`, ...) |
 | `context/ARCHITECTURE.md` | Boundaries, module map, core flows |
 | `context/TECHSTACK.md` | Real stack, versions, commands |
