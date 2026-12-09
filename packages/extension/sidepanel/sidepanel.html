@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Agent activity</title>
+    <style>
+      :root { color-scheme: light dark; --muted: #888; --err: #cf222e; --ok: #1a7f37; --line: #8884; }
+      body { font: 12px system-ui, sans-serif; margin: 0; }
+      header { position: sticky; top: 0; background: Canvas; border-bottom: 1px solid var(--line); padding: 8px; display: flex; gap: 6px; align-items: center; z-index: 1; }
+      header h1 { font-size: 13px; margin: 0; flex: 1; white-space: nowrap; }
+      #filter { flex: 2; min-width: 0; padding: 3px 6px; }
+      button { font: inherit; padding: 3px 8px; cursor: pointer; }
+      .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #999; }
+      .dot.on { background: var(--ok); }
+      #count { color: var(--muted); font-weight: normal; }
+      ul { list-style: none; margin: 0; padding: 0; }
+      li.cmd { border-bottom: 1px solid var(--line); padding: 5px 8px; cursor: pointer; }
+      li.cmd:hover { background: #8881; }
+      .row { display: flex; gap: 6px; align-items: baseline; }
+      .time, .ms { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+      .action { font-weight: 600; flex: none; }
+      .target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
+      .st { flex: none; width: 14px; text-align: center; }
+      li.error .action, li.error .st { color: var(--err); }
+      li.ok .st { color: var(--ok); }
+      li.conn { color: var(--muted); text-align: center; padding: 3px 8px; font-size: 11px; border-bottom: 1px dashed var(--line); }
+      pre { margin: 6px 0 2px; padding: 6px; background: #8881; white-space: pre-wrap; word-break: break-all; font-size: 11px; }
+      pre.err { color: var(--err); }
+      .empty { color: var(--muted); padding: 16px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1><span class="dot" id="dot"></span>Agent activity <span id="count"></span></h1>
+      <input type="search" id="filter" placeholder="filter" />
+      <button id="clear" title="Clear the log">Clear</button>
+    </header>
+    <ul id="list"></ul>
+    <div class="empty" id="empty">No agent commands yet.</div>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

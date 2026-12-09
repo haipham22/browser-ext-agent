@@ -1,5 +1,8 @@
 import { STORAGE_KEYS } from '../src/shared/types.js';
 
+/** Injected by compile.mjs (esbuild define): HH:MM:SS of the build. */
+declare const __BUILD_TIME__: string;
+
 const el = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
 
 function render(enabled: boolean, connStatus: string | undefined): void {
@@ -53,5 +56,44 @@ async function init(): Promise<void> {
     render(on, undefined);
   });
 }
+
+// side panel with every agent command (D32). sidePanel.open() must be called
+// synchronously inside the click — any await before it drops the user gesture
+// and Chrome rejects silently — so the window id is fetched up front.
+let windowId: number | undefined;
+void chrome.windows.getCurrent().then((w) => {
+  windowId = w.id;
+});
+
+/** Fallback when the side panel cannot open: same page in a normal tab. */
+function openLogInTab(reason: string): void {
+  console.error('[bea] side panel unavailable:', reason);
+  void chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html') }).then(() => window.close());
+}
+
+el('open-log').addEventListener('click', () => {
+  try {
+    if (!chrome.sidePanel?.open) return openLogInTab('chrome.sidePanel API missing in this browser');
+    if (windowId == null) return openLogInTab('current window not resolved yet');
+    chrome.sidePanel.open({ windowId }).then(
+      () => window.close(),
+      (e: unknown) => openLogInTab(e instanceof Error ? e.message : String(e)),
+    );
+  } catch (e) {
+    openLogInTab(e instanceof Error ? e.message : String(e));
+  }
+});
+
+// version + build time in the header: proves a reload picked up the new build
+el('title').textContent += ` v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__}`;
+el('open-log').addEventListener('click', () => {
+  if (windowId == null) return;
+  chrome.sidePanel.open({ windowId }).then(
+    () => window.close(),
+    (e: unknown) => {
+      el('status').textContent = `cannot open activity log: ${e instanceof Error ? e.message : String(e)}`;
+    },
+  );
+});
 
 void init();

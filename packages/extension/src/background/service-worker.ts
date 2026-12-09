@@ -9,6 +9,7 @@ import {
   type CommandResult,
 } from '../shared/types.js';
 import { createConnection, type ConnStatus, type SocketLike } from './connection.js';
+import { createActivityLog, shouldLog } from './activity-log.js';
 
 /**
  * Service worker: WS client (dial-out, D3) + router command.
@@ -29,6 +30,12 @@ async function getEnabled(): Promise<boolean> {
   return o[STORAGE_KEYS.ENABLED] === true;
 }
 
+// side-panel activity log (D32)
+const activity = createActivityLog({
+  load: async () => (await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] ?? [],
+  save: (entries) => chrome.storage.session.set({ [STORAGE_KEYS.ACTIVITY_LOG]: entries }),
+});
+
 function setBadge(on: boolean): void {
   chrome.action.setBadgeText({ text: on ? 'ON' : '' });
 }
@@ -46,6 +53,7 @@ const conn = createConnection({
   onMessage: (raw) => void handleServerMessage(raw),
   onStatus: (status: ConnStatus) => {
     setBadge(status === 'connected');
+    activity.note(status);
     void chrome.storage.session.set({
       [STORAGE_KEYS.CONNECTED]: status === 'connected',
       [STORAGE_KEYS.CONN_STATUS]: status,
@@ -72,9 +80,11 @@ async function handleServerMessage(raw: string): Promise<void> {
     return;
   }
   let response: { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
+  const logId = shouldLog(cmd.action) ? activity.start(cmd) : null;
   try {
     const result = await routeCommand(cmd);
     response = { id: cmd.id, ok: true, result };
+    if (logId) activity.finish(logId, { ok: true, result });
   } catch (e) {
     const err = e instanceof PageError ? e : null;
     response = {
@@ -85,13 +95,15 @@ async function handleServerMessage(raw: string): Promise<void> {
         message: e instanceof Error ? e.message : String(e),
       },
     };
+    if (logId) activity.finish(logId, { ok: false, error: response.error!.message });
   }
   conn.send(JSON.stringify(response));
 }
 
 class PageError extends Error {
   constructor(public code: string, public detail: string) {
-    super(`${code}: ${detail}`);
+    // content-script messages often already start with the code — don't print it twice
+    super(detail.startsWith(code) ? detail : `${code}: ${detail}`);
   }
 }
 
@@ -131,12 +143,9 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
       return evalJs(await getPageTabId(p), String(p.expression));
     case 'click':
       if (p.trusted === true) return trustedClick(p);
-      // fall through: content-script .click()
-      return (await sendToPage(await getPageTabId(p), {
-        type: 'command',
-        action: cmd.action,
-        params: p,
-      })) as CommandResult;
+      // synthetic content-script .click(): unwrap like every page action —
+      // returning the raw CommandResult swallowed ELEMENT_NOT_FOUND as success
+      return pageCommand(cmd.action, p);
     case 'scroll':
       return trustedScroll(
         await getPageTabId(p),
@@ -144,22 +153,23 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
         p.amount as number | undefined,
         p.method as string | undefined,
       );
-    default: {
-      // các action cấp-trang còn lại -> content script của tab đích
-      // sendToPage trả CommandResult — unwrap trước khi bọc vào WS response
-      const tabId = await getPageTabId(p);
-      const r = (await sendToPage(tabId, {
-        type: 'command',
-        action: cmd.action,
-        params: p,
-      })) as CommandResult;
-      if (!r.ok) throw new PageError(r.error.code, r.error.message);
-      // click/type may start a navigation -> wait for it so the attached
-      // snapshot never reads the old page (D17)
-      if (cmd.action === 'click' || cmd.action === 'type') await waitNavSettle(tabId);
-      return r.result;
-    }
+    default:
+      // remaining page-level actions -> content script of the target tab
+      return pageCommand(cmd.action, p);
   }
+}
+
+/**
+ * Page-level action via the content script. Unwraps the CommandResult: a
+ * failed result THROWS (so the agent and the activity log see the error),
+ * and click/type wait for a navigation they started (D17).
+ */
+async function pageCommand(action: string, p: Record<string, unknown>): Promise<unknown> {
+  const tabId = await getPageTabId(p);
+  const r = (await sendToPage(tabId, { type: 'command', action, params: p })) as CommandResult;
+  if (!r.ok) throw new PageError(r.error.code, r.error.message);
+  if (action === 'click' || action === 'type') await waitNavSettle(tabId);
+  return r.result;
 }
 
 /**
@@ -434,6 +444,9 @@ async function trustedScroll(
 chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
   if (msg?.type === 'popup_enabled_changed') {
     void syncConnection(true);
+  }
+  if (msg?.type === 'activity_clear') {
+    activity.clear();
   }
   sendResponse({ received: true });
   return false;

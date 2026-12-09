@@ -66,6 +66,10 @@ Click the extension icon → server URL (default is already right for localhost)
 
 Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `browser_console_logs`.
 
+### Watch what the agent does (Activity log)
+
+Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored.
+
 ### Agent on another machine (MCP over HTTP)
 
 Run the server next to Chrome with `--http`: MCP is served at `/mcp` on the same port as the extension's WebSocket, and stdio is off.

@@ -18,10 +18,13 @@
       .slider::before { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform 0.15s; }
       .switch input:checked + .slider { background: #1a7f37; }
       .switch input:checked + .slider::before { transform: translateX(18px); }
+      #open-log { margin-top: 10px; width: 100%; padding: 4px; cursor: pointer; }
+      #title { font-size: 14px; }
+      #title::first-line { font-weight: 600; }
     </style>
   </head>
   <body>
-    <h1>Browser Ext Agent</h1>
+    <h1 id="title">Browser Ext Agent</h1>
     <div class="row switch-row">
       <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span></label>
       <span>Agent may drive this browser</span>
@@ -33,6 +36,7 @@
       <input type="password" id="ext-token" placeholder="token (nếu server yêu cầu)" />
     </div>
     <div id="status"><span class="dot off"></span>disabled</div>
+    <button id="open-log" type="button">Activity log — see what the agent does</button>
     <script src="popup.js"></script>
   </body>
 </html>

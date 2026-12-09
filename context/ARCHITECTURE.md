@@ -160,9 +160,10 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 | `packages/shared/src` | protocol zod schema, ERROR_CODES, SecretConfig/Scenario | server + extension | khong import code 2 package kia |
 | `packages/server/src` | index (bin), config, ws-server, bridge, mcp/tools, secret-config | — | khong doi cham DOM/browser API |
 | `packages/server/src/mcp` | 12 tool def, withSnapshot helper | index | khong biet WS ton tai (chi qua bridge) |
-| `packages/extension/src/background` | service worker: WS client, router, navigate/screenshot/tab | — | khong doi cham DOM |
+| `packages/extension/src/background` | service worker: WS client (`connection.ts`), router, navigate/screenshot/tab, activity log (`activity-log.ts`, D32) | — | khong doi cham DOM |
 | `packages/extension/src/content` | snapshot, refs, actions, redact, console-capture, main (dispatcher) | service worker message | khong goi server truc tiep; khong network |
-| `packages/extension/popup` | UI bat/tat + URL server + token | — | khong route command |
+| `packages/extension/popup` | UI bat/tat + URL server + token + nut mo Activity log | — | khong route command |
+| `packages/extension/sidepanel` | Side panel Activity log: doc ring buffer `activityLog` trong storage.session, render live (D32) | storage.session | chi doc; Clear gui message cho SW; khong route command |
 
 Ground rules:
 - Secret redact chi o content script (D8) — server/agent khong co code path thay ban goc.

@@ -4,5 +4,5 @@
     "noEmit": true,
     "types": ["chrome"]
   },
-  "include": ["src", "popup", "test"]
+  "include": ["src", "popup", "sidepanel", "test"]
 }

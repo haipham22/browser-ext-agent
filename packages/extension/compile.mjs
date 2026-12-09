@@ -14,6 +14,8 @@ const common = {
   sourcemap: 'external',
   outdir,
   logLevel: 'info',
+  // shown in the popup header so a reload can be verified at a glance
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toTimeString().slice(0, 8)) },
 };
 
 const entries = [
@@ -21,6 +23,7 @@ const entries = [
   { in: 'src/content/main.ts', out: 'content' },
   { in: 'src/content/console-main.ts', out: 'console-main' },
   { in: 'popup/popup.ts', out: 'popup' },
+  { in: 'sidepanel/sidepanel.ts', out: 'sidepanel' },
 ];
 
 for (const e of entries) {
@@ -28,5 +31,6 @@ for (const e of entries) {
 }
 copyFileSync('public/manifest.json', `${outdir}/manifest.json`);
 copyFileSync('popup/popup.html', `${outdir}/popup.html`);
+copyFileSync('sidepanel/sidepanel.html', `${outdir}/sidepanel.html`);
 cpSync('public/icons', `${outdir}/icons`, { recursive: true });
 console.log('extension compiled to', outdir);

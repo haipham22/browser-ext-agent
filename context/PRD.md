@@ -68,7 +68,7 @@ Loop 1 ships AC-1..AC-4. Mọi thứ còn lại nằm ở §5 out-of-scope / DEC
 - Firefox / Safari support
 - Chrome Web Store listing (v1: load unpacked)
 - eval_js, hover, select-option, file download
-- Auth user, DB, i18n, UI dashboard
+- Auth user, DB, i18n, UI dashboard ngoài extension (sidebar Activity log trong extension là ngoại lệ, D32)
 
 ## 6. Hypothesis + success metric
 
@@ -116,3 +116,4 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 | 2026-11-27 | Created from template | — |
 | 2026-11-27 | Điền PRD v1 sau lần dựng đầu | Code v1 tồn tại, AC-1 đã smoke test pass |
 | 2026-12-09 | §7 Login: token mặc định luôn bật (auto) thay vì chỉ khi bind ngoài localhost | D31 — agent ở máy khác gọi MCP qua HTTP cần auth; user chốt mặc định `--token auto` |
+| 2026-12-09 | §5: sidebar Activity log trong extension không còn nằm trong "UI dashboard" out-of-scope | D32 — user cần theo dõi mọi lệnh agent gửi vào browser |
