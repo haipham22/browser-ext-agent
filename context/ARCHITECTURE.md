@@ -167,7 +167,7 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 
 Ground rules:
 - Secret redact chi o content script (D8) — server/agent khong co code path thay ban goc.
-- stdout cua server la kenh MCP stdio — log chi ra stderr.
+- stdout cua server la kenh MCP stdio — log chi ra stderr qua `src/log.ts` (`HH:MM:SS LEVEL msg k=v`, mau chi khi TTY); banner "paste gi vao dau" o `src/banner.ts`.
 - Token mac dinh `auto`: gen 1 lan, luu `~/.config/browser-ext-agent/token` (600), dung chung cho extension WS, peer proxy va /mcp (D31).
 - Ref registry + console buffer song theo trang; navigation lam moi (D10/D11).
 

@@ -4,6 +4,7 @@ import {
   secretConfigSchema,
   type SecretConfig,
 } from '@haipham22/browser-ext-agent-shared';
+import { log } from './log.js';
 
 export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   blockedDomains: [],
@@ -31,7 +32,7 @@ export function loadSecretConfig(path?: string): SecretConfig {
     };
   } catch (e) {
     // config lỗi -> chạy với default, báo rõ để không im lặng
-    console.error('[browser-ext-agent] secret-config load failed, using defaults:', e instanceof Error ? e.message : e);
+    log.warn('secret-config load failed, using defaults', { error: e instanceof Error ? e.message : String(e) });
     return DEFAULT_SECRET_CONFIG;
   }
 }

@@ -53,7 +53,14 @@ function readJson(req: IncomingMessage): Promise<unknown> {
  * carrying an Origin header is refused (a web page must never reach /mcp —
  * CLI MCP clients never send Origin).
  */
-export function createMcpHttpHandler(opts: { token?: string; makeServer: () => McpServer }): HttpHandler {
+export interface McpHttpOptions {
+  token?: string;
+  makeServer: () => McpServer;
+  /** agent session opened/closed — for the server log */
+  onSession?: (event: 'open' | 'close', info: { id: string; remote?: string }) => void;
+}
+
+export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
   const sessions = new Map<string, StreamableHTTPServerTransport>();
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -84,10 +91,13 @@ export function createMcpHttpHandler(opts: { token?: string; makeServer: () => M
         sessionIdGenerator: randomUUID,
         onsessioninitialized: (id) => {
           sessions.set(id, t);
+          opts.onSession?.('open', { id, remote: req.socket.remoteAddress });
         },
       });
       t.onclose = () => {
-        if (t.sessionId) sessions.delete(t.sessionId);
+        if (!t.sessionId) return;
+        sessions.delete(t.sessionId);
+        opts.onSession?.('close', { id: t.sessionId });
       };
       await opts.makeServer().connect(t);
       return t.handleRequest(req, res, body);

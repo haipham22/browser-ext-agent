@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { ExtAgentError, scenarioStepSchema } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
+import { log } from '../log.js';
 
 export type SendCommand = (
   action: Parameters<ReturnType<typeof import('../bridge.js').makeSendCommand>>[0],
@@ -266,7 +267,7 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
         const res = r.result as { value?: string } | undefined;
         if (res?.value === undefined) {
           // surface the raw envelope — silent "undefined" hides protocol bugs
-          console.error('[browser-ext-agent] eval_js payload:', JSON.stringify(r).slice(0, 400));
+          log.warn('eval_js returned no value', { payload: JSON.stringify(r).slice(0, 400) });
         }
         return { content: [{ type: 'text', text: res?.value ?? `EVAL_PAYLOAD: ${JSON.stringify(r).slice(0, 400)}` }] };
       } catch (e) {

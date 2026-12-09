@@ -12,15 +12,24 @@ import { registerTools, type SendCommand } from './mcp/tools.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
+import { log, printBlock } from './log.js';
+import { buildBanner, lanIPv4s } from './banner.js';
 
+/**
+ * Published package version. The root package.json ships in the npm tarball
+ * (packages/server/package.json does not) and sits 3 levels above both
+ * bin/mcp.js and dist/index.js; the package name guards against a wrong file.
+ */
 function pkgVersion(): string {
-  try {
-    // bundle ra 1 file nằm cạnh package.json -> 'ihpack' trở lên 1 cấp
-    const url = new URL('../package.json', import.meta.url);
-    return JSON.parse(readFileSync(url, 'utf8')).version ?? '0.0.0';
-  } catch {
-    return '0.0.0';
+  for (const rel of ['../../../package.json', '../package.json']) {
+    try {
+      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8')) as { name?: string; version?: string };
+      if (pkg.name === 'browser-ext-agent' && pkg.version) return pkg.version;
+    } catch {
+      // try the next candidate
+    }
   }
+  return '0.0.0';
 }
 
 const cfg = loadConfig();
@@ -36,16 +45,23 @@ const transport: { send: SendFn; ws: WsServer | null } = {
   ws: null,
 };
 
-const EXTENSION_EVENT_LOG: Record<ExtensionEvent, string> = {
-  connected: 'extension connected',
-  disconnected: 'extension disconnected',
-  replaced: 'extension replaced by new connection',
-  contention:
-    'WARNING: extension connections keep replacing each other — two clients are fighting for the slot (duplicate extension or another Chrome profile with it enabled)',
-};
-
 function onExtensionChange(event: ExtensionEvent): void {
-  console.error(`[browser-ext-agent] ${EXTENSION_EVENT_LOG[event]}`);
+  switch (event) {
+    case 'connected':
+      return log.info('extension connected');
+    case 'disconnected':
+      return log.info('extension disconnected');
+    case 'replaced':
+      return log.warn('extension replaced by a new connection');
+    case 'contention':
+      return log.warn(
+        'extension connections keep replacing each other — two clients are fighting for the slot (duplicate extension or another browser profile with it enabled)',
+      );
+    case 'rejected':
+      return log.warn(
+        'extension rejected: wrong token — the popup token must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
+      );
+  }
 }
 
 /** One McpServer per MCP session: stdio has one, HTTP one per client (D31). */
@@ -58,7 +74,16 @@ function makeMcpServer(): McpServer {
   return server;
 }
 
-const mcpHttp = cfg.http ? createMcpHttpHandler({ token: cfg.extToken, makeServer: makeMcpServer }) : undefined;
+const mcpHttp = cfg.http
+  ? createMcpHttpHandler({
+      token: cfg.extToken,
+      makeServer: makeMcpServer,
+      onSession: (event, s) =>
+        event === 'open'
+          ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
+          : log.info('agent disconnected', { session: s.id.slice(0, 8) }),
+    })
+  : undefined;
 
 function becomeOwner(): void {
   transport.ws = new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp);
@@ -101,10 +126,8 @@ function becomeProxy(): Promise<void> {
         peer.send(JSON.stringify({ id, action, params }));
       });
     };
-    console.error(`[browser-ext-agent] proxy mode → forwarding to ws://localhost:${cfg.port}`);
-    if (cfg.http) {
-      console.error(`[browser-ext-agent] WARNING: port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
-    }
+    log.info('proxy mode — another browser-ext-agent owns the port', { forward: `ws://localhost:${cfg.port}` });
+    if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
     resolveProxyReady();
   });
   // đóng trước khi open (owner chết) — resolve luôn để main không treo;
@@ -130,7 +153,10 @@ async function wsServerReady(): Promise<void> {
   if (!ws) return;
   try {
     await ws.waitForListening();
-    console.error(`[browser-ext-agent] owner mode | WS ws://${cfg.host}:${cfg.port}`);
+    log.info('listening', {
+      ws: `ws://${cfg.host}:${cfg.port}`,
+      mcp: cfg.http ? `http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH}` : 'stdio',
+    });
   } catch {
     transport.ws?.close();
     transport.ws = null;
@@ -139,26 +165,33 @@ async function wsServerReady(): Promise<void> {
   }
 }
 
-/** Tell the user where the token lives and what to paste where (D31). */
+/** Token source on one log line; the secret itself goes into the banner. */
 function logToken(): void {
-  const log = (s: string) => console.error(`[browser-ext-agent] ${s}`);
-  if (!cfg.extToken) {
-    log('token: off (localhost only)');
-    return;
-  }
+  if (!cfg.extToken) return log.warn('token off — any local process can drive the browser');
   const a = cfg.autoToken;
-  if (a && !a.persisted) log(`WARNING: could not write ${a.path} — token changes on every restart`);
-  else if (a) log(`token: ${a.generated ? 'generated and saved to' : 'loaded from'} ${a.path}`);
-  // print the secret only when the user needs to copy it: first generation or HTTP mode
-  if (!a || a.generated || cfg.http) {
-    log(`token: ${cfg.extToken}  (paste into the extension popup)`);
-  }
-  if (cfg.http) {
-    const host = cfg.host === '0.0.0.0' || cfg.host === '::' ? '<this-machine>' : cfg.host;
-    log(
-      `agent on another machine: claude mcp add --transport http browser-ext-agent http://${host}:${cfg.port}${MCP_HTTP_PATH} --header "Authorization: Bearer ${cfg.extToken}"`,
-    );
-  }
+  if (!a) return log.info('token from --token / EXT_TOKEN');
+  if (!a.persisted) return log.warn(`could not write ${a.path} — token changes on every restart`);
+  log.info(a.generated ? 'token generated' : 'token loaded', { file: a.path });
+}
+
+/**
+ * The "what to paste where" block: always in HTTP mode; in stdio mode only
+ * when a human started it in a terminal (an MCP client never reads it), or
+ * on first token generation so it is visible in the client's log once.
+ */
+function showBanner(): void {
+  const human = process.stdin.isTTY === true;
+  if (!cfg.http && !human && !cfg.autoToken?.generated) return;
+  printBlock(
+    buildBanner({
+      mode: cfg.http ? 'http' : 'stdio',
+      host: cfg.host,
+      port: cfg.port,
+      token: cfg.extToken,
+      lan: lanIPv4s(),
+      mcpPath: MCP_HTTP_PATH,
+    }),
+  );
 }
 
 // graceful shutdown (CONVENTIONS §6): ngừng nhận mới, đóng resource cuối cùng
@@ -171,24 +204,22 @@ function shutdown(): void {
 }
 
 async function main(): Promise<void> {
+  log.info('starting browser-ext-agent', { version: pkgVersion(), mode: cfg.http ? 'http' : 'stdio' });
   becomeOwner();
   await wsServerReady();
   logToken();
   if (cfg.http) {
     // daemon mode: no stdio (stdin is usually closed under Docker/systemd)
-    console.error(
-      `[browser-ext-agent] MCP ready (http) | http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH} | WS ws://${cfg.host}:${cfg.port}`,
-    );
+    log.info('MCP ready', { transport: 'http' });
+    showBanner();
     return;
   }
   await makeMcpServer().connect(new StdioServerTransport());
-  console.error(
-    `[browser-ext-agent] MCP ready (stdio) | WS ws://${cfg.host}:${cfg.port}` +
-      (cfg.extToken ? ' | token: required' : ' | token: none'),
-  );
+  log.info('MCP ready', { transport: 'stdio' });
+  showBanner();
 }
 
 main().catch((e) => {
-  console.error('[browser-ext-agent] fatal:', e);
+  log.error('fatal', { error: e instanceof Error ? e.message : String(e) });
   process.exit(1);
 });

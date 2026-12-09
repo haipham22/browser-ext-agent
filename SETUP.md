@@ -35,7 +35,7 @@ cd ../..
 node packages/server/dist/index.js
 ```
 
-Expected log ends with: `[browser-ext-agent] MCP ready (stdio) | WS ws://localhost:8765 | token: required`
+Expected log (stderr): timestamped lines such as `07:53:05 INFO  listening ws=ws://localhost:8765 mcp=stdio` and `MCP ready transport=stdio`, then — when started from a terminal or with `--http` — a block listing the Server URL + token for the extension and the `claude mcp add` command for agents (with this machine's LAN IPs when bound to `0.0.0.0`). `extension connected` / `extension rejected: wrong token` / `agent connected` lines follow as clients come and go.
 
 The first start generates a token and saves it to `~/.config/browser-ext-agent/token`; later starts reuse it. Show it with `cat ~/.config/browser-ext-agent/token` — you paste it into the extension once.
 

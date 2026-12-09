@@ -17,7 +17,7 @@ export interface PendingEntry {
   timer: NodeJS.Timeout;
 }
 
-export type ExtensionEvent = 'connected' | 'disconnected' | 'replaced' | 'contention';
+export type ExtensionEvent = 'connected' | 'disconnected' | 'replaced' | 'contention' | 'rejected';
 
 /** Replacements within this window that count as two clients fighting. */
 const CONTENTION_WINDOW_MS = 10_000;
@@ -132,6 +132,7 @@ export class WsServer {
       const url = new URL(req.url ?? '/', 'http://x');
       const token = url.searchParams.get('token');
       if (token !== this.extToken) {
+        this.onExtensionChange('rejected');
         ws.close(4001, 'EXT_TOKEN mismatch');
         return;
       }

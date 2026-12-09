@@ -8505,11 +8505,11 @@ var require_core = __commonJS({
     Ajv2.ValidationError = validation_error_1.default;
     Ajv2.MissingRefError = ref_error_1.default;
     exports.default = Ajv2;
-    function checkOptions(checkOpts, options, msg, log = "error") {
+    function checkOptions(checkOpts, options, msg, log2 = "error") {
       for (const key in checkOpts) {
         const opt = key;
         if (opt in options)
-          this.logger[log](`${msg}: option ${key}. ${checkOpts[opt]}`);
+          this.logger[log2](`${msg}: option ${key}. ${checkOpts[opt]}`);
       }
     }
     function getSchEnv(keyRef) {
@@ -40767,6 +40767,7 @@ var WsServer = class {
       const url2 = new URL(req.url ?? "/", "http://x");
       const token = url2.searchParams.get("token");
       if (token !== this.extToken) {
+        this.onExtensionChange("rejected");
         ws.close(4001, "EXT_TOKEN mismatch");
         return;
       }
@@ -40959,6 +40960,38 @@ async function cdpClose() {
     browser = null;
     connecting = null;
   }
+}
+
+// src/log.ts
+var COLOR = process.stderr.isTTY === true;
+var ANSI = { dim: "\x1B[2m", bold: "\x1B[1m", green: "\x1B[32m", yellow: "\x1B[33m", red: "\x1B[31m", cyan: "\x1B[36m" };
+function paint(c, s) {
+  return COLOR ? `${ANSI[c]}${s}\x1B[0m` : s;
+}
+function hhmmss(d) {
+  return d.toTimeString().slice(0, 8);
+}
+function formatFields(f = {}) {
+  return Object.entries(f).filter(([, v]) => v !== void 0 && v !== null && v !== "").map(([k, v]) => `${k}=${v}`).join(" ");
+}
+function formatLine(level, msg, fields, now = /* @__PURE__ */ new Date()) {
+  const f = formatFields(fields);
+  return `${hhmmss(now)} ${level.padEnd(5)} ${msg}${f ? " " + f : ""}`;
+}
+var LEVEL_COLOR = { INFO: "green", WARN: "yellow", ERROR: "red" };
+function write(level, msg, fields) {
+  const now = /* @__PURE__ */ new Date();
+  const f = formatFields(fields);
+  const line = COLOR ? `${paint("dim", hhmmss(now))} ${paint(LEVEL_COLOR[level], level.padEnd(5))} ${msg}${f ? " " + paint("dim", f) : ""}` : formatLine(level, msg, fields, now);
+  process.stderr.write(line + "\n");
+}
+var log = {
+  info: (msg, fields) => write("INFO", msg, fields),
+  warn: (msg, fields) => write("WARN", msg, fields),
+  error: (msg, fields) => write("ERROR", msg, fields)
+};
+function printBlock(lines) {
+  process.stderr.write("\n" + lines.join("\n") + "\n\n");
 }
 
 // src/mcp/tools.ts
@@ -41185,7 +41218,7 @@ function registerTools(server, ctx) {
         const r = await ctx.send("eval_js", { tabId, expression });
         const res = r.result;
         if (res?.value === void 0) {
-          console.error("[browser-ext-agent] eval_js payload:", JSON.stringify(r).slice(0, 400));
+          log.warn("eval_js returned no value", { payload: JSON.stringify(r).slice(0, 400) });
         }
         return { content: [{ type: "text", text: res?.value ?? `EVAL_PAYLOAD: ${JSON.stringify(r).slice(0, 400)}` }] };
       } catch (e) {
@@ -41224,7 +41257,7 @@ function loadSecretConfig(path) {
       sensitivePatterns: [...DEFAULT_SECRET_CONFIG.sensitivePatterns, ...user.sensitivePatterns]
     };
   } catch (e) {
-    console.error("[browser-ext-agent] secret-config load failed, using defaults:", e instanceof Error ? e.message : e);
+    log.warn("secret-config load failed, using defaults", { error: e instanceof Error ? e.message : String(e) });
     return DEFAULT_SECRET_CONFIG;
   }
 }
@@ -43448,10 +43481,13 @@ function createMcpHttpHandler(opts) {
         sessionIdGenerator: randomUUID2,
         onsessioninitialized: (id) => {
           sessions.set(id, t);
+          opts.onSession?.("open", { id, remote: req.socket.remoteAddress });
         }
       });
       t.onclose = () => {
-        if (t.sessionId) sessions.delete(t.sessionId);
+        if (!t.sessionId) return;
+        sessions.delete(t.sessionId);
+        opts.onSession?.("close", { id: t.sessionId });
       };
       await opts.makeServer().connect(t);
       return t.handleRequest(req, res, body);
@@ -43472,14 +43508,81 @@ function createMcpHttpHandler(opts) {
   };
 }
 
+// src/banner.ts
+import { networkInterfaces } from "node:os";
+function lanIPv4s(ifaces = networkInterfaces()) {
+  const out = [];
+  for (const [iface, addrs] of Object.entries(ifaces)) {
+    for (const a of addrs ?? []) {
+      if (a.family === "IPv4" && !a.internal) out.push({ iface, address: a.address });
+    }
+  }
+  return out;
+}
+var isLoopback = (h) => h === "localhost" || h === "127.0.0.1" || h === "::1";
+var isWildcard = (h) => h === "0.0.0.0" || h === "::";
+function mcpAdd(url2, token) {
+  return `claude mcp add --transport http browser-ext-agent ${url2}` + (token ? ` --header "Authorization: Bearer ${token}"` : "");
+}
+function buildBanner(b) {
+  const L = [];
+  const cmd = (s) => "      " + paint("cyan", s);
+  const tokenLine = b.token ? paint("bold", b.token) : "(none \u2014 token off)";
+  if (b.mode === "stdio") {
+    L.push(`  browser-ext-agent (stdio mode) \u2014 Ctrl+C stops it.`);
+    L.push("");
+    L.push("  This mode speaks MCP on stdin/stdout, so an MCP client normally launches it:");
+    L.push(cmd("claude mcp add browser-ext-agent -- npx -y browser-ext-agent"));
+    L.push("");
+    L.push("  Extension popup (browser on this machine):");
+    L.push(`      Server URL:  ws://localhost:${b.port}`);
+    L.push(`      Token:       ${tokenLine}`);
+    L.push("");
+    L.push("  Agent on another machine? Run instead:  " + paint("cyan", "npx -y browser-ext-agent --http --host 0.0.0.0"));
+    return L;
+  }
+  const remoteHosts = isWildcard(b.host) ? b.lan.map((l) => l.address) : isLoopback(b.host) ? [] : [b.host];
+  const primary = remoteHosts[0];
+  L.push(`  browser-ext-agent is running \u2014 Ctrl+C stops it.`);
+  L.push("");
+  L.push("  1. Extension popup (Chrome/Edge on this machine):");
+  L.push(`      Server URL:  ws://localhost:${b.port}`);
+  L.push(`      Token:       ${tokenLine}`);
+  if (primary) L.push(`      (browser on another machine: ws://${primary}:${b.port})`);
+  L.push("");
+  if (primary) {
+    L.push("  2. Agent on another machine \u2014 run once there, then restart Claude Code:");
+    L.push(cmd(mcpAdd(`http://${primary}:${b.port}${b.mcpPath}`, b.token)));
+    if (remoteHosts.length > 1) {
+      const others = b.lan.slice(1).map((l) => `${l.address} (${l.iface})`).join(", ");
+      L.push(`      This machine has ${remoteHosts.length} LAN IPs \u2014 if the agent cannot reach ${primary} (${b.lan[0].iface}), use: ${others}`);
+    }
+    L.push("");
+    L.push("  3. Agent on this machine:");
+  } else {
+    L.push("  2. Agent on this machine:");
+  }
+  L.push(cmd(mcpAdd(`http://localhost:${b.port}${b.mcpPath}`, b.token)));
+  if (!primary) {
+    L.push("");
+    L.push(`  Only this machine can connect (bound to ${b.host}). For an agent on another machine restart with ${paint("cyan", "--host 0.0.0.0")}.`);
+  } else if (isWildcard(b.host) && remoteHosts.length === 0) {
+    L.push("");
+    L.push("  No LAN IPv4 address found \u2014 other machines may not reach this one.");
+  }
+  return L;
+}
+
 // src/index.ts
 function pkgVersion() {
-  try {
-    const url2 = new URL("../package.json", import.meta.url);
-    return JSON.parse(readFileSync3(url2, "utf8")).version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
+  for (const rel of ["../../../package.json", "../package.json"]) {
+    try {
+      const pkg = JSON.parse(readFileSync3(new URL(rel, import.meta.url), "utf8"));
+      if (pkg.name === "browser-ext-agent" && pkg.version) return pkg.version;
+    } catch {
+    }
   }
+  return "0.0.0";
 }
 var cfg = loadConfig();
 var secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
@@ -43487,14 +43590,23 @@ var transport = {
   send: (async () => ({})),
   ws: null
 };
-var EXTENSION_EVENT_LOG = {
-  connected: "extension connected",
-  disconnected: "extension disconnected",
-  replaced: "extension replaced by new connection",
-  contention: "WARNING: extension connections keep replacing each other \u2014 two clients are fighting for the slot (duplicate extension or another Chrome profile with it enabled)"
-};
 function onExtensionChange(event) {
-  console.error(`[browser-ext-agent] ${EXTENSION_EVENT_LOG[event]}`);
+  switch (event) {
+    case "connected":
+      return log.info("extension connected");
+    case "disconnected":
+      return log.info("extension disconnected");
+    case "replaced":
+      return log.warn("extension replaced by a new connection");
+    case "contention":
+      return log.warn(
+        "extension connections keep replacing each other \u2014 two clients are fighting for the slot (duplicate extension or another browser profile with it enabled)"
+      );
+    case "rejected":
+      return log.warn(
+        "extension rejected: wrong token \u2014 the popup token must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on"
+      );
+  }
 }
 function makeMcpServer() {
   const server = new McpServer(
@@ -43504,7 +43616,11 @@ function makeMcpServer() {
   registerTools(server, { send: (a, p) => transport.send(a, p), cdpUrl: cfg.cdpUrl });
   return server;
 }
-var mcpHttp = cfg.http ? createMcpHttpHandler({ token: cfg.extToken, makeServer: makeMcpServer }) : void 0;
+var mcpHttp = cfg.http ? createMcpHttpHandler({
+  token: cfg.extToken,
+  makeServer: makeMcpServer,
+  onSession: (event, s) => event === "open" ? log.info("agent connected", { via: "http", session: s.id.slice(0, 8), from: s.remote }) : log.info("agent disconnected", { session: s.id.slice(0, 8) })
+}) : void 0;
 function becomeOwner() {
   transport.ws = new WsServer(cfg.port, cfg.host, cfg.extToken, 3e4, onExtensionChange, mcpHttp);
   transport.ws.setSecretConfig(secretConfig);
@@ -43545,10 +43661,8 @@ function becomeProxy() {
         peer.send(JSON.stringify({ id, action, params }));
       });
     };
-    console.error(`[browser-ext-agent] proxy mode \u2192 forwarding to ws://localhost:${cfg.port}`);
-    if (cfg.http) {
-      console.error(`[browser-ext-agent] WARNING: port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
-    }
+    log.info("proxy mode \u2014 another browser-ext-agent owns the port", { forward: `ws://localhost:${cfg.port}` });
+    if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
     resolveProxyReady();
   });
   peer.on("close", () => resolveProxyReady());
@@ -43571,7 +43685,10 @@ async function wsServerReady() {
   if (!ws) return;
   try {
     await ws.waitForListening();
-    console.error(`[browser-ext-agent] owner mode | WS ws://${cfg.host}:${cfg.port}`);
+    log.info("listening", {
+      ws: `ws://${cfg.host}:${cfg.port}`,
+      mcp: cfg.http ? `http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH}` : "stdio"
+    });
   } catch {
     transport.ws?.close();
     transport.ws = null;
@@ -43579,23 +43696,25 @@ async function wsServerReady() {
   }
 }
 function logToken() {
-  const log = (s) => console.error(`[browser-ext-agent] ${s}`);
-  if (!cfg.extToken) {
-    log("token: off (localhost only)");
-    return;
-  }
+  if (!cfg.extToken) return log.warn("token off \u2014 any local process can drive the browser");
   const a = cfg.autoToken;
-  if (a && !a.persisted) log(`WARNING: could not write ${a.path} \u2014 token changes on every restart`);
-  else if (a) log(`token: ${a.generated ? "generated and saved to" : "loaded from"} ${a.path}`);
-  if (!a || a.generated || cfg.http) {
-    log(`token: ${cfg.extToken}  (paste into the extension popup)`);
-  }
-  if (cfg.http) {
-    const host = cfg.host === "0.0.0.0" || cfg.host === "::" ? "<this-machine>" : cfg.host;
-    log(
-      `agent on another machine: claude mcp add --transport http browser-ext-agent http://${host}:${cfg.port}${MCP_HTTP_PATH} --header "Authorization: Bearer ${cfg.extToken}"`
-    );
-  }
+  if (!a) return log.info("token from --token / EXT_TOKEN");
+  if (!a.persisted) return log.warn(`could not write ${a.path} \u2014 token changes on every restart`);
+  log.info(a.generated ? "token generated" : "token loaded", { file: a.path });
+}
+function showBanner() {
+  const human = process.stdin.isTTY === true;
+  if (!cfg.http && !human && !cfg.autoToken?.generated) return;
+  printBlock(
+    buildBanner({
+      mode: cfg.http ? "http" : "stdio",
+      host: cfg.host,
+      port: cfg.port,
+      token: cfg.extToken,
+      lan: lanIPv4s(),
+      mcpPath: MCP_HTTP_PATH
+    })
+  );
 }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
@@ -43605,22 +43724,21 @@ function shutdown() {
   process.exit(0);
 }
 async function main() {
+  log.info("starting browser-ext-agent", { version: pkgVersion(), mode: cfg.http ? "http" : "stdio" });
   becomeOwner();
   await wsServerReady();
   logToken();
   if (cfg.http) {
-    console.error(
-      `[browser-ext-agent] MCP ready (http) | http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH} | WS ws://${cfg.host}:${cfg.port}`
-    );
+    log.info("MCP ready", { transport: "http" });
+    showBanner();
     return;
   }
   await makeMcpServer().connect(new StdioServerTransport());
-  console.error(
-    `[browser-ext-agent] MCP ready (stdio) | WS ws://${cfg.host}:${cfg.port}` + (cfg.extToken ? " | token: required" : " | token: none")
-  );
+  log.info("MCP ready", { transport: "stdio" });
+  showBanner();
 }
 main().catch((e) => {
-  console.error("[browser-ext-agent] fatal:", e);
+  log.error("fatal", { error: e instanceof Error ? e.message : String(e) });
   process.exit(1);
 });
 /*! Bundled license information:
