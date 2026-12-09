@@ -44,8 +44,9 @@ Zero-to-running guide: **[SETUP.md](SETUP.md)**. Quick version:
 # from the npm registry
 claude mcp add browser-ext-agent -- npx -y browser-ext-agent
 
-# or pinned to this GitHub repo
-claude mcp add browser-ext-agent -- npx -y github:haipham22/browser-ext-agent
+# or pinned to this GitHub repo (npm builds the bundle on install; npm >= 12
+# disables git installs by default, hence --allow-git=all)
+claude mcp add browser-ext-agent -- npx -y --allow-git=all github:haipham22/browser-ext-agent
 
 # or from a local clone (while developing)
 pnpm install && pnpm build
