@@ -6,10 +6,12 @@ import {
 import {
   STORAGE_KEYS,
   type PageCommand,
+  type PageCancel,
   type CommandResult,
 } from '../shared/types.js';
 import { createConnection, type ConnStatus, type SocketLike } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
+import { createCommandQueue, abortableSleep, CancelledError } from './command-queue.js';
 
 /**
  * Service worker: WS client (dial-out, D3) + router command.
@@ -22,6 +24,25 @@ chrome.storage.session.setAccessLevel({
 });
 
 let secretConfig: SecretConfig | null = null;
+
+// per-tab serial lanes + cancel (R4)
+const queue = createCommandQueue();
+
+// tab management never runs inside a page — no lane, runs immediately
+const LANELESS_ACTIONS = new Set(['tab_list', 'tab_new', 'tab_select']);
+
+/** Lane = the tab the command will act on, resolved when it arrives. */
+async function laneFor(cmd: Command): Promise<string | null> {
+  const p = cmd.params ?? {};
+  if (LANELESS_ACTIONS.has(cmd.action)) return null;
+  if (cmd.action === 'navigate' && p.tabId == null) return null; // opens a new tab
+  if (typeof p.tabId === 'number') return `tab:${p.tabId}`;
+  try {
+    return `tab:${await getActiveTabId()}`;
+  } catch {
+    return null; // no active tab — the command itself reports NOT_ACTIVATED
+  }
+}
 
 async function getEnabled(): Promise<boolean> {
   // storage.local: enabled choice survives extension reloads (session storage
@@ -79,19 +100,25 @@ async function handleServerMessage(raw: string): Promise<void> {
     }
     return;
   }
+  if (cmd.action === 'cancel') {
+    // server gave up (timeout / agent abort): skip if queued, stop waits if running
+    queue.cancel(String(cmd.params?.id));
+    return;
+  }
   let response: { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
   const logId = shouldLog(cmd.action) ? activity.start(cmd) : null;
   try {
-    const result = await routeCommand(cmd);
+    const lane = await laneFor(cmd);
+    const result = await queue.run(cmd.id, lane, (signal) => routeCommand(cmd, signal));
     response = { id: cmd.id, ok: true, result };
     if (logId) activity.finish(logId, { ok: true, result });
   } catch (e) {
-    const err = e instanceof PageError ? e : null;
+    const code = e instanceof PageError || e instanceof CancelledError ? e.code : 'COMMAND_TIMEOUT';
     response = {
       id: cmd.id,
       ok: false,
       error: {
-        code: err?.code ?? 'COMMAND_TIMEOUT',
+        code,
         message: e instanceof Error ? e.message : String(e),
       },
     };
@@ -108,7 +135,10 @@ class PageError extends Error {
 }
 
 /** Route 1 command tới chrome.* hoặc content script. Trả result (không bọc ok). */
-async function routeCommand(cmd: { action: string; params: Record<string, unknown> }): Promise<unknown> {
+async function routeCommand(
+  cmd: { id: string; action: string; params: Record<string, unknown> },
+  signal: AbortSignal,
+): Promise<unknown> {
   const p = cmd.params;
   switch (cmd.action) {
     case 'navigate': {
@@ -116,7 +146,7 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
       if (isBlockedDomain(url)) {
         throw new PageError('DOMAIN_BLOCKED', url);
       }
-      return navigate(url, p.tabId as number | undefined);
+      return navigate(url, p.tabId as number | undefined, signal);
     }
     case 'tab_list':
       return (await chrome.tabs.query({})).map((t) => ({
@@ -140,22 +170,23 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
     case 'screenshot':
       return screenshot(await getPageTabId(p));
     case 'eval_js':
-      return evalJs(await getPageTabId(p), String(p.expression));
+      return evalJs(await getPageTabId(p), String(p.expression), signal);
     case 'click':
-      if (p.trusted === true) return trustedClick(p);
+      if (p.trusted === true) return trustedClick(p, signal);
       // synthetic content-script .click(): unwrap like every page action —
       // returning the raw CommandResult swallowed ELEMENT_NOT_FOUND as success
-      return pageCommand(cmd.action, p);
+      return pageCommand(cmd.id, cmd.action, p, signal);
     case 'scroll':
       return trustedScroll(
         await getPageTabId(p),
         String(p.direction),
         p.amount as number | undefined,
         p.method as string | undefined,
+        signal,
       );
     default:
       // remaining page-level actions -> content script of the target tab
-      return pageCommand(cmd.action, p);
+      return pageCommand(cmd.id, cmd.action, p, signal);
   }
 }
 
@@ -164,12 +195,26 @@ async function routeCommand(cmd: { action: string; params: Record<string, unknow
  * failed result THROWS (so the agent and the activity log see the error),
  * and click/type wait for a navigation they started (D17).
  */
-async function pageCommand(action: string, p: Record<string, unknown>): Promise<unknown> {
+async function pageCommand(
+  cmdId: string,
+  action: string,
+  p: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<unknown> {
   const tabId = await getPageTabId(p);
-  const r = (await sendToPage(tabId, { type: 'command', action, params: p })) as CommandResult;
-  if (!r.ok) throw new PageError(r.error.code, r.error.message);
-  if (action === 'click' || action === 'type') await waitNavSettle(tabId);
-  return r.result;
+  // a cancelled wait_for must stop inside the page too, not only here
+  const onAbort = (): void => {
+    chrome.tabs.sendMessage(tabId, { type: 'cancel', cmdId } satisfies PageCancel).catch(() => {});
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const r = (await sendToPage(tabId, { type: 'command', action, params: p, cmdId })) as CommandResult;
+    if (!r.ok) throw new PageError(r.error.code, r.error.message);
+    if (action === 'click' || action === 'type') await waitNavSettle(tabId, signal);
+    return r.result;
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 /**
@@ -204,7 +249,7 @@ function isBlockedDomain(url: string): boolean {
 }
 
 /** Navigate: đợi load xong (tabs.onUpdated, timeout 15s), trả title+url. */
-async function navigate(url: string, tabId?: number): Promise<unknown> {
+async function navigate(url: string, tabId: number | undefined, signal: AbortSignal): Promise<unknown> {
   if (tabId != null && tabId !== (await getActiveTabId())) {
     throw new PageError('TAB_NOT_ACTIVE', `tab ${tabId} is not the active tab — run tab_select first`);
   }
@@ -215,23 +260,31 @@ async function navigate(url: string, tabId?: number): Promise<unknown> {
     tab = await chrome.tabs.create({ url, active: true });
   }
   if (!tab.id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
-  await waitTabComplete(tab.id, 15_000);
+  await waitTabComplete(tab.id, 15_000, signal);
   const done = await chrome.tabs.get(tab.id);
   return { tabId: done.id, title: done.title, url: done.url };
 }
 
-function waitTabComplete(id: number, timeoutMs: number): Promise<void> {
+function waitTabComplete(id: number, timeoutMs: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
+      signal.removeEventListener('abort', onAbort);
       resolve(); // đợi lâu quá -> vẫn trả, agent tự snapshot xem tình hình
     }, timeoutMs);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      reject(new PageError('COMMAND_CANCELLED', 'navigation wait cancelled'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
     const listener = (
       tabId: number,
       info: chrome.tabs.TabChangeInfo,
     ) => {
       if (tabId === id && info.status === 'complete') {
         clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
         chrome.tabs.onUpdated.removeListener(listener);
         resolve();
       }
@@ -245,7 +298,7 @@ function waitTabComplete(id: number, timeoutMs: number): Promise<void> {
  * returning, so the auto-attached snapshot never reads the OLD page (D17).
  * No navigation within the 2s grace (plain SPA click) -> return immediately.
  */
-async function waitNavSettle(tabId: number): Promise<void> {
+async function waitNavSettle(tabId: number, signal: AbortSignal): Promise<void> {
   const before = (await chrome.tabs.get(tabId)).url;
   // D17: only the 2s grace looks for a navigation start; the 12s cap bounds the load.
   // (Polling the start until the 12s cap made every plain SPA click take 12s.)
@@ -258,17 +311,17 @@ async function waitNavSettle(tabId: number): Promise<void> {
       navStarted = true;
       break;
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await abortableSleep(100, signal);
   }
   if (!navStarted) return;
   while (Date.now() < deadline) {
     const tab = await chrome.tabs.get(tabId);
     if (tab.status === 'complete') {
       // brief pause for content-script re-injection + first paint
-      await new Promise((r) => setTimeout(r, 300));
+      await abortableSleep(300, signal);
       return;
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await abortableSleep(100, signal);
   }
 }
 
@@ -308,13 +361,16 @@ async function sendToPage(tabId: number, msg: PageCommand): Promise<unknown> {
  * Eval JS trong tab qua chrome.debugger (D22): không cần Chrome chạy với
  * remote-debugging-port. Attach/detach mỗi lần — Chrome hiện banner debug.
  */
-async function evalJs(tabId: number, expression: string): Promise<unknown> {
+async function evalJs(tabId: number, expression: string, signal: AbortSignal): Promise<unknown> {
   const tab = await chrome.tabs.get(tabId);
   if (tab.url && isBlockedDomain(tab.url)) {
     throw new PageError('DOMAIN_BLOCKED', tab.url);
   }
   const target = { tabId };
   await chrome.debugger.attach(target, '1.3');
+  // detaching aborts a pending Runtime.evaluate (e.g. a never-settling promise)
+  const onAbort = (): void => void chrome.debugger.detach(target).catch(() => {});
+  signal.addEventListener('abort', onAbort, { once: true });
   try {
     const r = (await chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
       expression,
@@ -330,6 +386,7 @@ async function evalJs(tabId: number, expression: string): Promise<unknown> {
     const v = r.result?.value;
     return { value: typeof v === 'string' ? v : JSON.stringify(v) ?? 'undefined' };
   } finally {
+    signal.removeEventListener('abort', onAbort);
     await chrome.debugger.detach(target).catch(() => {});
   }
 }
@@ -339,7 +396,7 @@ async function evalJs(tabId: number, expression: string): Promise<unknown> {
  * anti-bot (Shopee variation, captcha-protected flows) bỏ qua .click()
  * tổng hợp từ content script. Lấy toạ độ từ content script rồi dispatch.
  */
-async function trustedClick(p: { ref?: unknown; tabId?: unknown }): Promise<unknown> {
+async function trustedClick(p: { ref?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
   const tabId = await getPageTabId(p as Record<string, unknown>);
   const ref = String(p.ref);
   const target = { tabId };
@@ -354,6 +411,8 @@ async function trustedClick(p: { ref?: unknown; tabId?: unknown }): Promise<unkn
     })) as CommandResult;
     if (!reply.ok) throw new PageError(reply.error.code, reply.error.message);
     const coords = reply.result as { x: number; y: number; tag?: string };
+    // last point where nothing was dispatched yet — cancelled here = not performed
+    if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the click was dispatched');
     await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
       type: 'mouseMoved',
       x: coords.x,
@@ -389,10 +448,12 @@ async function trustedScroll(
   direction: string,
   amount?: number,
   method?: string,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const target = { tabId };
   await chrome.debugger.attach(target, '1.3');
   try {
+    if (signal?.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before scrolling');
     const readY = () =>
       chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
         expression: 'String(scrollY)',

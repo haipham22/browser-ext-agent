@@ -9,10 +9,18 @@ export const ERROR_CODES = {
     'extension is not connected to the server — check server URL in extension popup',
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
   COMMAND_TIMEOUT: 'command timed out on the browser side',
+  COMMAND_CANCELLED:
+    'command was cancelled (server timeout or agent abort) — input already dispatched is NOT undone; inspect the page before repeating it',
   TAB_NOT_FOUND: 'target tab no longer exists',
   TAB_NOT_ACTIVE: 'command targets a non-active tab — run tab_select first',
   REF_STALE: 'element ref is stale after navigation — take a new snapshot',
   ELEMENT_NOT_FOUND: 'element not found for the given ref',
+  ELEMENT_NOT_VISIBLE: 'element is not visible (zero size, hidden or display:none) — not performed, safe to retry',
+  ELEMENT_DISABLED: 'element is disabled or read-only — not performed, safe to retry once it is enabled',
+  ELEMENT_OBSCURED:
+    'another element covers the target at its click point (overlay/modal/banner) — not performed, safe to retry after dismissing it',
+  TYPE_VERIFY_FAILED:
+    'text was typed but the field holds a different value afterwards (page rejected/reverted it) — inspect before retrying',
   DOMAIN_BLOCKED:
     'domain is blocked by secret config — remove it from blockedDomains to proceed',
   INVALID_URL: 'url must be http(s)',

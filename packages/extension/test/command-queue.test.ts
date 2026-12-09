@@ -1,0 +1,89 @@
+import { describe, it, expect } from 'vitest';
+
+import { createCommandQueue, CancelledError } from '../src/background/command-queue.js';
+
+function deferred<T = void>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe('command queue (R4)', () => {
+  it('runs commands on the same lane one after another', async () => {
+    const q = createCommandQueue();
+    const order: string[] = [];
+    const gate = deferred();
+    const a = q.run('a', 'tab:1', async () => {
+      order.push('a:start');
+      await gate.promise;
+      order.push('a:end');
+    });
+    const b = q.run('b', 'tab:1', async () => {
+      order.push('b:start');
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(order).toEqual(['a:start']);
+    gate.resolve();
+    await Promise.all([a, b]);
+    expect(order).toEqual(['a:start', 'a:end', 'b:start']);
+  });
+
+  it('runs different lanes and lane-less commands independently', async () => {
+    const q = createCommandQueue();
+    const gate = deferred();
+    const blocked = q.run('a', 'tab:1', () => gate.promise);
+    await expect(q.run('b', 'tab:2', async () => 'two')).resolves.toBe('two');
+    await expect(q.run('c', null, async () => 'free')).resolves.toBe('free');
+    gate.resolve();
+    await blocked;
+  });
+
+  it('skips a queued command that was cancelled (never runs)', async () => {
+    const q = createCommandQueue();
+    const gate = deferred();
+    let ran = false;
+    const a = q.run('a', 'tab:1', () => gate.promise);
+    const b = q.run('b', 'tab:1', async () => {
+      ran = true;
+    });
+    expect(q.cancel('b')).toBe(true);
+    await expect(b).rejects.toThrow(/before it ran/);
+    gate.resolve();
+    await a;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ran).toBe(false);
+  });
+
+  it('answers a running command at once on cancel, aborts its signal, lane waits for it to settle', async () => {
+    const q = createCommandQueue();
+    const finish = deferred();
+    let sawAbort = false;
+    const order: string[] = [];
+    const a = q.run('a', 'tab:1', async (signal) => {
+      signal.addEventListener('abort', () => (sawAbort = true));
+      await finish.promise;
+      order.push('a:settled');
+    });
+    const b = q.run('b', 'tab:1', async () => {
+      order.push('b:start');
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    q.cancel('a');
+    const err = await a.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CancelledError);
+    expect((err as CancelledError).code).toBe('COMMAND_CANCELLED');
+    expect(sawAbort).toBe(true);
+    expect(order).toEqual([]); // b must not overlap the half-finished a
+    finish.resolve();
+    await b;
+    expect(order).toEqual(['a:settled', 'b:start']);
+  });
+
+  it('a failing command does not block its lane; cancel of unknown id is a no-op', async () => {
+    const q = createCommandQueue();
+    await expect(q.run('a', 'tab:1', async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+    await expect(q.run('b', 'tab:1', async () => 'ok')).resolves.toBe('ok');
+    expect(q.cancel('nope')).toBe(false);
+    expect(q.size()).toBe(0);
+  });
+});

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 
@@ -39,7 +40,11 @@ const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 // process giữ port và nối với extension (owner); các process còn lại chạy
 // proxy mode, forward lệnh qua WS tới owner. Owner chết → một proxy tự lên
 // làm owner, extension tự reconnect lại trong backoff.
-type SendFn = (action: string, params?: Record<string, unknown>) => Promise<{ result?: unknown }>;
+type SendFn = (
+  action: string,
+  params?: Record<string, unknown>,
+  opts?: { signal?: AbortSignal },
+) => Promise<{ result?: unknown }>;
 const transport: { send: SendFn; ws: WsServer | null } = {
   send: (async () => ({}) as { result?: unknown }) as unknown as SendFn,
   ws: null,
@@ -70,7 +75,7 @@ function makeMcpServer(): McpServer {
     { name: 'browser-ext-agent', version: pkgVersion() },
     { capabilities: { tools: {} } },
   );
-  registerTools(server, { send: (a, p) => transport.send(a, p), cdpUrl: cfg.cdpUrl });
+  registerTools(server, { send: (a, p, o) => transport.send(a, p, o), cdpUrl: cfg.cdpUrl });
   return server;
 }
 
@@ -98,7 +103,6 @@ function becomeProxy(): Promise<void> {
   const auth = cfg.extToken ? `&token=${encodeURIComponent(cfg.extToken)}` : '';
   const peer = new WebSocket(`ws://localhost:${cfg.port}?role=peer${auth}`);
   const pending = new Map<string, { resolve: (r: { result?: unknown }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
-  let seq = 0;
   peer.on('message', (data: unknown) => {
     let r: { id?: string; result?: unknown; ok?: boolean; error?: { code: string; message: string } };
     try {
@@ -115,14 +119,35 @@ function becomeProxy(): Promise<void> {
     else entry.reject(new Error(`${inner.error?.code ?? 'COMMAND_TIMEOUT'}: ${inner.error?.message ?? 'peer error'}`));
   });
   peer.on('open', () => {
-    transport.send = (action, params = {}) => {
-      const id = `peer-${++seq}-${Date.now()}`;
+    transport.send = (action, params = {}, opts = {}) => {
+      // unique across proxies: the owner keys its pending map by this id
+      const id = `peer-${randomUUID()}`;
+      const { signal } = opts;
+      if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED'));
       return new Promise<{ result?: unknown }>((resolve, reject) => {
+        // owner cancels on the extension side and answers COMMAND_CANCELLED (R4)
+        const cancel = (): void => {
+          if (peer.readyState === 1) peer.send(JSON.stringify({ id: `cancel-${id}`, action: 'cancel', params: { id } }));
+        };
+        signal?.addEventListener('abort', cancel, { once: true });
+        const settle = (): void => signal?.removeEventListener('abort', cancel);
         const timer = setTimeout(() => {
           pending.delete(id);
+          settle();
+          cancel();
           reject(new Error('COMMAND_TIMEOUT: peer request timed out'));
         }, 30_000);
-        pending.set(id, { resolve, reject, timer });
+        pending.set(id, {
+          resolve: (r) => {
+            settle();
+            resolve(r);
+          },
+          reject: (e) => {
+            settle();
+            reject(e);
+          },
+          timer,
+        });
         peer.send(JSON.stringify({ id, action, params }));
       });
     };

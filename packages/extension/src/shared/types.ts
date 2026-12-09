@@ -33,6 +33,14 @@ export interface PageCommand {
   type: 'command';
   action: string;
   params: Record<string, unknown>;
+  /** server command id — lets a later PageCancel stop this action's waits (R4) */
+  cmdId?: string;
+}
+
+/** SW -> content: stop the waits of a running command (R4). */
+export interface PageCancel {
+  type: 'cancel';
+  cmdId: string;
 }
 
 export type CommandResult =

@@ -64,7 +64,7 @@ node >= 20 (dev: 24.18) · typescript 5.7 · zod 3.24 · ws 8.18 ·
 | `make dev` | `pnpm dev:server` (server + MCP stdio) | ☐ thay bằng lệnh dưới |
 | `pnpm dev:server` | Chạy server (TS trực tiếp, node strip-types) | ✅ |
 | `pnpm build` | Typecheck + bundle cả workspace | ✅ |
-| `pnpm test` | vitest cả 3 package (16 tests) | ✅ |
+| `pnpm test` | vitest across all 3 packages (69 tests) | ✅ |
 | `node packages/server/release/index.js` | Chạy bin đúng như `npx` sẽ chạy | ✅ |
 | `pnpm --filter extension exec node compile.mjs` | Bundle extension → `packages/extension/release/` (load unpacked) | ✅ |
 | `make migrate` | n/a — không DB | — |

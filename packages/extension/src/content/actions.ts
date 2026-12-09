@@ -1,7 +1,9 @@
-import { getRef } from './refs.js';
+import { prepareTarget } from './target.js';
+import { verifyTyped } from './type-verify.js';
 import {
   isSensitiveInput,
   matchesBlockedSelector,
+  redactText,
 } from './redact.js';
 
 const MASK_CLASS = 'bea-blur-secret';
@@ -43,10 +45,9 @@ export function finishScreenshot(): void {
 
 // ---- click / type / scroll / wait_for ----
 
+/** Synthetic click after the R2 pre-checks (visible, enabled, not covered). */
 export function clickByRef(ref: string): unknown {
-  const el = getRef(ref);
-  if (!el) throw new Error('ELEMENT_NOT_FOUND: stale or unknown ref');
-  el.scrollIntoView({ block: 'center' });
+  const { el } = prepareTarget(ref, { checkOcclusion: true });
   if (el instanceof HTMLElement) {
     el.focus();
     el.click();
@@ -56,51 +57,83 @@ export function clickByRef(ref: string): unknown {
   return { clicked: ref };
 }
 
-/** Viewport coords of the ref center — SW dispatches a TRUSTED debugger click there. */
+/** Viewport coords of the ref — SW dispatches a TRUSTED debugger click there. */
 export function clickCoordsByRef(ref: string): unknown {
-  const el = getRef(ref);
-  if (!el) throw new Error('ELEMENT_NOT_FOUND: stale or unknown ref');
-  el.scrollIntoView({ block: 'center' });
-  const r = el.getBoundingClientRect();
-  return {
-    x: Math.round(r.left + r.width / 2),
-    y: Math.round(r.top + r.height / 2),
-    tag: el.tagName.toLowerCase(),
-  };
+  const { el, x, y } = prepareTarget(ref, { checkOcclusion: true });
+  return { x, y, tag: el.tagName.toLowerCase() };
 }
 
-export function typeByRef(
-  ref: string,
-  text: string,
-  submit?: boolean,
-): unknown {
-  const el = getRef(ref);
-  if (!el) throw new Error('ELEMENT_NOT_FOUND: stale or unknown ref');
-  const input = el as HTMLInputElement | HTMLTextAreaElement;
-  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) {
-    throw new Error('ELEMENT_NOT_FOUND: ref is not an editable field');
+/** Outermost contenteditable ancestor — rich editors handle input at their root. */
+function editableRoot(el: Element): HTMLElement | null {
+  if (!(el instanceof HTMLElement) || !el.isContentEditable) return null;
+  let root: HTMLElement = el;
+  while (root.parentElement?.isContentEditable) root = root.parentElement;
+  return root;
+}
+
+// frameworks re-render (and controlled inputs revert) right after the input event
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
+
+export interface TypeGuards {
+  sensitivePatterns: RegExp[];
+  blockedSelectors: string[];
+}
+
+/**
+ * Type into an input/textarea or a contenteditable editor, then read the value
+ * back (R2). A mismatch throws TYPE_VERIFY_FAILED and does not submit.
+ * Read-back values of sensitive fields are never echoed (D8).
+ */
+export async function typeByRef(ref: string, text: string, submit: boolean | undefined, guards: TypeGuards): Promise<unknown> {
+  const { el } = prepareTarget(ref, { forTyping: true });
+  const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+  const editor = isField ? null : editableRoot(el);
+  if (!isField && !editor) throw new Error('ELEMENT_NOT_FOUND: ref is not an editable field');
+
+  let got: string;
+  if (isField) {
+    el.focus();
+    // native setter so React/Vue also see the input event
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    got = el.value;
+  } else {
+    editor!.focus();
+    // select everything first: editors keep their own model, so replace via
+    // the editing command they listen to (beforeinput/input), not textContent
+    const range = document.createRange();
+    range.selectNodeContents(editor!);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    document.execCommand(text ? 'insertText' : 'delete', false, text);
+    await settle();
+    got = editor!.innerText;
   }
-  input.focus();
-  // native setter -> React/Vue cũng nhận được sự kiện input
-  const proto = el instanceof HTMLTextAreaElement
-    ? HTMLTextAreaElement.prototype
-    : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-  setter?.call(input, text);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+
+  const verdict = verifyTyped(text, got, isField ? 'field' : 'editor');
+  const secret =
+    (el instanceof HTMLInputElement && isSensitiveInput(el)) || matchesBlockedSelector(el, guards.blockedSelectors);
+  const shown = (v: string): string => redactText(v.length > 80 ? `${v.slice(0, 80)}…` : v, guards.sensitivePatterns);
+  if (verdict === 'mismatch') {
+    const detail = secret ? `field holds ${got.length} chars, expected ${text.length}` : `field holds "${shown(got)}"`;
+    throw new Error(`TYPE_VERIFY_FAILED: ${detail} — input was dispatched, inspect before retrying`);
+  }
+  const out: Record<string, unknown> = { typed: ref, verified: verdict };
+  if (verdict === 'reformatted' && !secret) out.value = shown(got);
 
   if (submit) {
-    const form = input.form;
+    const form = isField ? el.form : null;
     if (form) {
       form.requestSubmit();
-      return { typed: ref, submitted: true };
+      return { ...out, submitted: true };
     }
-    input.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-    );
-    return { typed: ref, enterSent: true };
+    (editor ?? el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    return { ...out, enterSent: true };
   }
-  return { typed: ref };
+  return out;
 }
 
 export function scrollPage(direction: 'up' | 'down', amount?: number): unknown {
@@ -111,9 +144,10 @@ export function scrollPage(direction: 'up' | 'down', amount?: number): unknown {
 }
 
 export function waitFor(
-  text?: string,
-  selector?: string,
-  timeoutMs = 10_000,
+  text: string | undefined,
+  selector: string | undefined,
+  timeoutMs: number,
+  signal: AbortSignal,
 ): Promise<unknown> {
   const check = (): boolean => {
     if (selector && document.querySelector(selector)) return true;
@@ -126,6 +160,15 @@ export function waitFor(
       return;
     }
     const start = Date.now();
+    // server cancel (R4): stop polling instead of running out the timeout
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearInterval(timer);
+        reject(new Error('COMMAND_CANCELLED: wait_for cancelled'));
+      },
+      { once: true },
+    );
     const timer = setInterval(() => {
       if (check()) {
         clearInterval(timer);

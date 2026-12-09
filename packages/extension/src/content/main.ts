@@ -1,5 +1,5 @@
 import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
-import { STORAGE_KEYS, type PageCommand, type CommandResult } from '../shared/types.js';
+import { STORAGE_KEYS, type PageCommand, type PageCancel, type CommandResult } from '../shared/types.js';
 import { buildSnapshot } from './snapshot.js';
 import {
   clickByRef,
@@ -34,7 +34,10 @@ async function readSessionConfig(): Promise<SecretConfig> {
   return cfg.success ? cfg.data : { blockedDomains: [], blockedSelectors: [], sensitivePatterns: [] };
 }
 
-function handleAction(action: string, p: Record<string, unknown>): unknown {
+// running commands by server id — a PageCancel aborts their waits (R4)
+const running = new Map<string, AbortController>();
+
+function handleAction(action: string, p: Record<string, unknown>, signal: AbortSignal): unknown {
   const config = getConfig();
   const patterns = compilePatterns(config);
   const blocked = config.blockedSelectors;
@@ -50,7 +53,10 @@ function handleAction(action: string, p: Record<string, unknown>): unknown {
     case 'click_coords':
       return clickCoordsByRef(String(p.ref));
     case 'type':
-      return typeByRef(String(p.ref), String(p.text), p.submit as boolean | undefined);
+      return typeByRef(String(p.ref), String(p.text), p.submit as boolean | undefined, {
+        sensitivePatterns: patterns,
+        blockedSelectors: blocked,
+      });
     case 'scroll':
       return scrollPage(p.direction as 'up' | 'down', p.amount as number | undefined);
     case 'wait_for':
@@ -58,6 +64,7 @@ function handleAction(action: string, p: Record<string, unknown>): unknown {
         p.text as string | undefined,
         p.selector as string | undefined,
         (p.timeoutMs as number | undefined) ?? 10_000,
+        signal,
       );
     case 'console_logs':
       return { entries: getLogs({ level: p.level as string | undefined, since: p.since as number | undefined }) };
@@ -72,18 +79,26 @@ function handleAction(action: string, p: Record<string, unknown>): unknown {
 }
 
 chrome.runtime.onMessage.addListener(
-  (msg: PageCommand, _sender, sendResponse) => {
+  (msg: PageCommand | PageCancel, _sender, sendResponse) => {
+    if (msg?.type === 'cancel') {
+      running.get(msg.cmdId)?.abort();
+      return false;
+    }
     if (msg?.type !== 'command') return false;
+    const controller = new AbortController();
+    if (msg.cmdId) running.set(msg.cmdId, controller);
     void (async () => {
       let reply: CommandResult;
       try {
-        const result = handleAction(msg.action, msg.params ?? {});
+        const result = handleAction(msg.action, msg.params ?? {}, controller.signal);
         const r = result instanceof Promise ? await result : result;
         reply = { ok: true, result: r };
       } catch (e) {
         const raw = e instanceof Error ? e.message : String(e);
         const code = raw.split(':')[0] ?? 'COMMAND_TIMEOUT';
         reply = { ok: false, error: { code, message: raw } };
+      } finally {
+        if (msg.cmdId) running.delete(msg.cmdId);
       }
       sendResponse(reply);
     })();

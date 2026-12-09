@@ -8,6 +8,7 @@ import { log } from '../log.js';
 export type SendCommand = (
   action: Parameters<ReturnType<typeof import('../bridge.js').makeSendCommand>>[0],
   params?: Record<string, unknown>,
+  opts?: import('../bridge.js').SendOptions,
 ) => Promise<{ result?: unknown }>;
 
 export interface ToolCtx {
@@ -51,12 +52,18 @@ async function withSnapshot(
   return { content: [{ type: 'text', text: lines.join('\n') }] };
 }
 
-export function registerTools(server: McpServer, ctx: ToolCtx): void {
+/** Per-call ctx: every command of one tool call carries that call's abort signal (R4). */
+function scoped(base: ToolCtx, extra: { signal: AbortSignal }): ToolCtx {
+  return { ...base, send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }) };
+}
+
+export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
   server.tool(
     'browser_navigate',
     'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline.',
     { url: z.string().url(), tabId: z.number().int().optional() },
-    async ({ url, tabId }) => {
+    async ({ url, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('navigate', { url, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     },
@@ -66,7 +73,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
     'browser_snapshot',
     'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type. Long pages are paginated — pass offset from the footer to get the next page.',
     { tabId: z.number().int().optional(), offset: z.number().int().min(0).optional() },
-    async ({ tabId, offset }) => {
+    async ({ tabId, offset }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('snapshot', { tabId, offset });
       const s = (r.result ?? {}) as SnapshotResult;
       const outline = s.outline ?? '(empty page)';
@@ -82,7 +90,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       tabId: z.number().int().optional(),
       trusted: z.boolean().optional(),
     },
-    async ({ ref, tabId, trusted }) => {
+    async ({ ref, tabId, trusted }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('click', { ref, tabId, trusted });
       return withSnapshot(ctx, { tabId }, r.result);
     },
@@ -97,7 +106,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       submit: z.boolean().optional(),
       tabId: z.number().int().optional(),
     },
-    async ({ ref, text, submit, tabId }) => {
+    async ({ ref, text, submit, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('type', { ref, text, submit, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     },
@@ -112,7 +122,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       method: z.enum(['wheel', 'key']).optional(),
       tabId: z.number().int().optional(),
     },
-    async ({ direction, amount, method, tabId }) => {
+    async ({ direction, amount, method, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('scroll', { direction, amount, method, tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
@@ -122,7 +133,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
     'browser_screenshot',
     'Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_ACTIVE if tabId is a background tab — select it first (tab_select). Returns an image.',
     { tabId: z.number().int().optional() },
-    async ({ tabId }) => {
+    async ({ tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('screenshot', { tabId });
       const res = r.result as { dataUrl?: string };
       const base64 = res?.dataUrl?.split(',')[1];
@@ -144,7 +156,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       timeoutMs: z.number().int().optional(),
       tabId: z.number().int().optional(),
     },
-    async ({ text, selector, timeoutMs, tabId }) => {
+    async ({ text, selector, timeoutMs, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('wait_for', { text, selector, timeoutMs, tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
@@ -154,7 +167,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
     'browser_tab_list',
     'List open browser tabs (id, title, url, active).',
     {},
-    async () => {
+    async (_args, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('tab_list', {});
       return { content: [{ type: 'text', text: JSON.stringify(r.result, null, 2) }] };
     },
@@ -164,7 +178,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
     'browser_tab_new',
     'Open a new browser tab, optionally with a URL.',
     { url: z.string().url().optional() },
-    async ({ url }) => {
+    async ({ url }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('tab_new', { url });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
@@ -174,7 +189,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
     'browser_tab_select',
     'Focus a browser tab by id.',
     { tabId: z.number().int() },
-    async ({ tabId }) => {
+    async ({ tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('tab_select', { tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
@@ -184,7 +200,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
     'browser_tab_close',
     'Close a browser tab (defaults to the active tab).',
     { tabId: z.number().int().optional() },
-    async ({ tabId }) => {
+    async ({ tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('tab_close', { tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
@@ -198,7 +215,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       level: z.enum(['log', 'info', 'warn', 'error']).optional(),
       since: z.number().optional(),
     },
-    async ({ tabId, level, since }) => {
+    async ({ tabId, level, since }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('console_logs', { tabId, level, since });
       return { content: [{ type: 'text', text: JSON.stringify(r.result, null, 2) }] };
     },
@@ -213,9 +231,11 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       tabId: z.number().int().optional(),
       stopOnError: z.boolean().optional(),
     },
-    async ({ steps, extract, tabId, stopOnError }) => {
+    async ({ steps, extract, tabId, stopOnError }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const results: Array<{ action: string; ok: boolean; summary: string }> = [];
       for (const s of steps) {
+        if (extra.signal.aborted) break; // agent gave up — don't start the next step
         try {
           const r = await ctx.send(s.action, { ...s.params, tabId });
           const res = r.result as Record<string, unknown> | undefined;
@@ -261,7 +281,8 @@ export function registerTools(server: McpServer, ctx: ToolCtx): void {
       expression: z.string(),
       urlPart: z.string().optional(),
     },
-    async ({ tabId, expression, urlPart }) => {
+    async ({ tabId, expression, urlPart }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       try {
         const r = await ctx.send('eval_js', { tabId, expression });
         const res = r.result as { value?: string } | undefined;

@@ -11095,6 +11095,7 @@ var require_content_type = __commonJS({
 });
 
 // src/index.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { readFileSync as readFileSync3 } from "node:fs";
 
 // ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/wrapper.mjs
@@ -40526,7 +40527,9 @@ var COMMAND_ACTIONS = [
   "tab_select",
   "tab_close",
   "console_logs",
-  "apply_config"
+  "apply_config",
+  // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
+  "cancel"
 ];
 var commandSchema = external_exports.object({
   id: external_exports.string().min(1),
@@ -40559,10 +40562,15 @@ var ERROR_CODES = {
   EXTENSION_NOT_CONNECTED: "extension is not connected to the server \u2014 check server URL in extension popup",
   NOT_ACTIVATED: "extension is enabled but has no active browser session",
   COMMAND_TIMEOUT: "command timed out on the browser side",
+  COMMAND_CANCELLED: "command was cancelled (server timeout or agent abort) \u2014 input already dispatched is NOT undone; inspect the page before repeating it",
   TAB_NOT_FOUND: "target tab no longer exists",
   TAB_NOT_ACTIVE: "command targets a non-active tab \u2014 run tab_select first",
   REF_STALE: "element ref is stale after navigation \u2014 take a new snapshot",
   ELEMENT_NOT_FOUND: "element not found for the given ref",
+  ELEMENT_NOT_VISIBLE: "element is not visible (zero size, hidden or display:none) \u2014 not performed, safe to retry",
+  ELEMENT_DISABLED: "element is disabled or read-only \u2014 not performed, safe to retry once it is enabled",
+  ELEMENT_OBSCURED: "another element covers the target at its click point (overlay/modal/banner) \u2014 not performed, safe to retry after dismissing it",
+  TYPE_VERIFY_FAILED: "text was typed but the field holds a different value afterwards (page rejected/reverted it) \u2014 inspect before retrying",
   DOMAIN_BLOCKED: "domain is blocked by secret config \u2014 remove it from blockedDomains to proceed",
   INVALID_URL: "url must be http(s)",
   INVALID_PARAMS: "invalid command params",
@@ -40757,10 +40765,30 @@ var WsServer = class {
     }
     const timer = setTimeout(() => {
       this.pending.delete(command.id);
+      this.sendCancel(command.id);
       fail(new Error("COMMAND_TIMEOUT"));
     }, this.commandTimeoutMs);
     this.pending.set(command.id, { resolve: reply, reject: fail, timer });
     this.socket.send(JSON.stringify(command));
+  }
+  /**
+   * The caller gave up on a command (MCP request aborted, peer gone): fail it
+   * here and tell the extension to stop waiting / skip it if still queued (R4).
+   * Input the extension already dispatched is not undone, and the server never
+   * retries a command on its own.
+   */
+  cancel(id) {
+    const entry = this.pending.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.pending.delete(id);
+    this.sendCancel(id);
+    entry.reject(new Error("COMMAND_CANCELLED"));
+  }
+  /** Fire-and-forget: the extension never answers a cancel frame. */
+  sendCancel(id) {
+    if (!this.isExtensionConnected) return;
+    this.socket.send(JSON.stringify({ id: `cancel-${id}`, action: "cancel", params: { id } }));
   }
   onConnection(ws, req) {
     if (this.extToken) {
@@ -40773,6 +40801,7 @@ var WsServer = class {
       }
     }
     if ((req.url ?? "").includes("role=peer")) {
+      const inflight = /* @__PURE__ */ new Set();
       ws.on("message", (data) => {
         let parsed;
         try {
@@ -40782,14 +40811,21 @@ var WsServer = class {
         }
         const r = commandSchema.safeParse(parsed);
         if (!r.success) return;
+        if (r.data.action === "cancel") {
+          this.cancel(String(r.data.params.id));
+          return;
+        }
+        inflight.add(r.data.id);
         this.dispatch(
           r.data,
           (response) => {
+            inflight.delete(r.data.id);
             if (ws.readyState === 1) {
               ws.send(JSON.stringify({ ...response, id: r.data.id }));
             }
           },
           (err) => {
+            inflight.delete(r.data.id);
             if (ws.readyState === 1) {
               const code = err.message.split(":")[0] ?? "COMMAND_TIMEOUT";
               ws.send(JSON.stringify({ id: r.data.id, ok: false, error: { code, message: err.message } }));
@@ -40797,7 +40833,10 @@ var WsServer = class {
           }
         );
       });
-      ws.on("close", () => this.peers.delete(ws));
+      ws.on("close", () => {
+        this.peers.delete(ws);
+        for (const id of inflight) this.cancel(id);
+      });
       this.peers.add(ws);
       return;
     }
@@ -40882,15 +40921,21 @@ function toExtError(e) {
   return new ExtAgentError(code);
 }
 function makeSendCommand(ws) {
-  return function sendCommand(action, params = {}) {
+  return function sendCommand(action, params = {}, opts = {}) {
     if (!ws.isExtensionConnected) {
       return Promise.reject(new ExtAgentError("EXTENSION_NOT_CONNECTED"));
     }
+    const { signal } = opts;
+    if (signal?.aborted) return Promise.reject(new ExtAgentError("COMMAND_CANCELLED"));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
+      const onAbort = () => ws.cancel(id);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const settle2 = () => signal?.removeEventListener("abort", onAbort);
       ws.dispatch(
         { id, action, params },
         (r) => {
+          settle2();
           if (r.ok) {
             resolve(r);
           } else {
@@ -40898,7 +40943,10 @@ function makeSendCommand(ws) {
             reject(new ExtAgentError(code, r.error?.message));
           }
         },
-        (e) => reject(toExtError(e))
+        (e) => {
+          settle2();
+          reject(toExtError(e));
+        }
       );
     });
   };
@@ -41016,12 +41064,16 @@ async function withSnapshot(ctx, params, result) {
   }
   return { content: [{ type: "text", text: lines.join("\n") }] };
 }
-function registerTools(server, ctx) {
+function scoped(base, extra) {
+  return { ...base, send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }) };
+}
+function registerTools(server, baseCtx) {
   server.tool(
     "browser_navigate",
     "Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline.",
     { url: external_exports.string().url(), tabId: external_exports.number().int().optional() },
-    async ({ url: url2, tabId }) => {
+    async ({ url: url2, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("navigate", { url: url2, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     }
@@ -41030,7 +41082,8 @@ function registerTools(server, ctx) {
     "browser_snapshot",
     "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type. Long pages are paginated \u2014 pass offset from the footer to get the next page.",
     { tabId: external_exports.number().int().optional(), offset: external_exports.number().int().min(0).optional() },
-    async ({ tabId, offset }) => {
+    async ({ tabId, offset }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("snapshot", { tabId, offset });
       const s = r.result ?? {};
       const outline = s.outline ?? "(empty page)";
@@ -41045,7 +41098,8 @@ function registerTools(server, ctx) {
       tabId: external_exports.number().int().optional(),
       trusted: external_exports.boolean().optional()
     },
-    async ({ ref, tabId, trusted }) => {
+    async ({ ref, tabId, trusted }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("click", { ref, tabId, trusted });
       return withSnapshot(ctx, { tabId }, r.result);
     }
@@ -41059,7 +41113,8 @@ function registerTools(server, ctx) {
       submit: external_exports.boolean().optional(),
       tabId: external_exports.number().int().optional()
     },
-    async ({ ref, text, submit, tabId }) => {
+    async ({ ref, text, submit, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("type", { ref, text, submit, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     }
@@ -41073,7 +41128,8 @@ function registerTools(server, ctx) {
       method: external_exports.enum(["wheel", "key"]).optional(),
       tabId: external_exports.number().int().optional()
     },
-    async ({ direction, amount, method, tabId }) => {
+    async ({ direction, amount, method, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("scroll", { direction, amount, method, tabId });
       return { content: [{ type: "text", text: JSON.stringify(r.result) }] };
     }
@@ -41082,7 +41138,8 @@ function registerTools(server, ctx) {
     "browser_screenshot",
     "Screenshot the current visible tab (PNG, sensitive fields are masked). Errors with TAB_NOT_ACTIVE if tabId is a background tab \u2014 select it first (tab_select). Returns an image.",
     { tabId: external_exports.number().int().optional() },
-    async ({ tabId }) => {
+    async ({ tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("screenshot", { tabId });
       const res = r.result;
       const base643 = res?.dataUrl?.split(",")[1];
@@ -41103,7 +41160,8 @@ function registerTools(server, ctx) {
       timeoutMs: external_exports.number().int().optional(),
       tabId: external_exports.number().int().optional()
     },
-    async ({ text, selector, timeoutMs, tabId }) => {
+    async ({ text, selector, timeoutMs, tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("wait_for", { text, selector, timeoutMs, tabId });
       return { content: [{ type: "text", text: JSON.stringify(r.result) }] };
     }
@@ -41112,7 +41170,8 @@ function registerTools(server, ctx) {
     "browser_tab_list",
     "List open browser tabs (id, title, url, active).",
     {},
-    async () => {
+    async (_args, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("tab_list", {});
       return { content: [{ type: "text", text: JSON.stringify(r.result, null, 2) }] };
     }
@@ -41121,7 +41180,8 @@ function registerTools(server, ctx) {
     "browser_tab_new",
     "Open a new browser tab, optionally with a URL.",
     { url: external_exports.string().url().optional() },
-    async ({ url: url2 }) => {
+    async ({ url: url2 }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("tab_new", { url: url2 });
       return { content: [{ type: "text", text: JSON.stringify(r.result) }] };
     }
@@ -41130,7 +41190,8 @@ function registerTools(server, ctx) {
     "browser_tab_select",
     "Focus a browser tab by id.",
     { tabId: external_exports.number().int() },
-    async ({ tabId }) => {
+    async ({ tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("tab_select", { tabId });
       return { content: [{ type: "text", text: JSON.stringify(r.result) }] };
     }
@@ -41139,7 +41200,8 @@ function registerTools(server, ctx) {
     "browser_tab_close",
     "Close a browser tab (defaults to the active tab).",
     { tabId: external_exports.number().int().optional() },
-    async ({ tabId }) => {
+    async ({ tabId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("tab_close", { tabId });
       return { content: [{ type: "text", text: JSON.stringify(r.result) }] };
     }
@@ -41152,7 +41214,8 @@ function registerTools(server, ctx) {
       level: external_exports.enum(["log", "info", "warn", "error"]).optional(),
       since: external_exports.number().optional()
     },
-    async ({ tabId, level, since }) => {
+    async ({ tabId, level, since }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const r = await ctx.send("console_logs", { tabId, level, since });
       return { content: [{ type: "text", text: JSON.stringify(r.result, null, 2) }] };
     }
@@ -41166,9 +41229,11 @@ function registerTools(server, ctx) {
       tabId: external_exports.number().int().optional(),
       stopOnError: external_exports.boolean().optional()
     },
-    async ({ steps, extract, tabId, stopOnError }) => {
+    async ({ steps, extract, tabId, stopOnError }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       const results = [];
       for (const s of steps) {
+        if (extra.signal.aborted) break;
         try {
           const r = await ctx.send(s.action, { ...s.params, tabId });
           const res = r.result;
@@ -41213,7 +41278,8 @@ function registerTools(server, ctx) {
       expression: external_exports.string(),
       urlPart: external_exports.string().optional()
     },
-    async ({ tabId, expression, urlPart }) => {
+    async ({ tabId, expression, urlPart }, extra) => {
+      const ctx = scoped(baseCtx, extra);
       try {
         const r = await ctx.send("eval_js", { tabId, expression });
         const res = r.result;
@@ -43613,7 +43679,7 @@ function makeMcpServer() {
     { name: "browser-ext-agent", version: pkgVersion() },
     { capabilities: { tools: {} } }
   );
-  registerTools(server, { send: (a, p) => transport.send(a, p), cdpUrl: cfg.cdpUrl });
+  registerTools(server, { send: (a, p, o) => transport.send(a, p, o), cdpUrl: cfg.cdpUrl });
   return server;
 }
 var mcpHttp = cfg.http ? createMcpHttpHandler({
@@ -43633,7 +43699,6 @@ function becomeProxy() {
   const auth = cfg.extToken ? `&token=${encodeURIComponent(cfg.extToken)}` : "";
   const peer = new import_websocket.default(`ws://localhost:${cfg.port}?role=peer${auth}`);
   const pending = /* @__PURE__ */ new Map();
-  let seq = 0;
   peer.on("message", (data) => {
     let r;
     try {
@@ -43650,14 +43715,33 @@ function becomeProxy() {
     else entry.reject(new Error(`${inner.error?.code ?? "COMMAND_TIMEOUT"}: ${inner.error?.message ?? "peer error"}`));
   });
   peer.on("open", () => {
-    transport.send = (action, params = {}) => {
-      const id = `peer-${++seq}-${Date.now()}`;
+    transport.send = (action, params = {}, opts = {}) => {
+      const id = `peer-${randomUUID3()}`;
+      const { signal } = opts;
+      if (signal?.aborted) return Promise.reject(new Error("COMMAND_CANCELLED"));
       return new Promise((resolve, reject) => {
+        const cancel = () => {
+          if (peer.readyState === 1) peer.send(JSON.stringify({ id: `cancel-${id}`, action: "cancel", params: { id } }));
+        };
+        signal?.addEventListener("abort", cancel, { once: true });
+        const settle2 = () => signal?.removeEventListener("abort", cancel);
         const timer = setTimeout(() => {
           pending.delete(id);
+          settle2();
+          cancel();
           reject(new Error("COMMAND_TIMEOUT: peer request timed out"));
         }, 3e4);
-        pending.set(id, { resolve, reject, timer });
+        pending.set(id, {
+          resolve: (r) => {
+            settle2();
+            resolve(r);
+          },
+          reject: (e) => {
+            settle2();
+            reject(e);
+          },
+          timer
+        });
         peer.send(JSON.stringify({ id, action, params }));
       });
     };

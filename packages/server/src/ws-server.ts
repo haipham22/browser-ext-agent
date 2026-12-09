@@ -119,11 +119,34 @@ export class WsServer {
 
     const timer = setTimeout(() => {
       this.pending.delete(command.id);
+      // the extension may still be waiting/queued on it — tell it to stop (R4)
+      this.sendCancel(command.id);
       fail(new Error('COMMAND_TIMEOUT'));
     }, this.commandTimeoutMs);
 
     this.pending.set(command.id, { resolve: reply, reject: fail, timer });
     this.socket!.send(JSON.stringify(command));
+  }
+
+  /**
+   * The caller gave up on a command (MCP request aborted, peer gone): fail it
+   * here and tell the extension to stop waiting / skip it if still queued (R4).
+   * Input the extension already dispatched is not undone, and the server never
+   * retries a command on its own.
+   */
+  cancel(id: string): void {
+    const entry = this.pending.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.pending.delete(id);
+    this.sendCancel(id);
+    entry.reject(new Error('COMMAND_CANCELLED'));
+  }
+
+  /** Fire-and-forget: the extension never answers a cancel frame. */
+  private sendCancel(id: string): void {
+    if (!this.isExtensionConnected) return;
+    this.socket!.send(JSON.stringify({ id: `cancel-${id}`, action: 'cancel', params: { id } }));
   }
 
   private onConnection(ws: WebSocket, req: { url?: string }): void {
@@ -140,6 +163,8 @@ export class WsServer {
     // Peer connections (MCP servers in proxy mode) forward commands to the
     // extension socket — they never take the extension slot.
     if ((req.url ?? '').includes('role=peer')) {
+      // commands this peer is still waiting on — cancelled if the peer goes away
+      const inflight = new Set<string>();
       ws.on('message', (data) => {
         let parsed: unknown;
         try {
@@ -149,15 +174,22 @@ export class WsServer {
         }
         const r = commandSchema.safeParse(parsed);
         if (!r.success) return;
+        if (r.data.action === 'cancel') {
+          this.cancel(String(r.data.params.id));
+          return;
+        }
+        inflight.add(r.data.id);
         this.dispatch(
           r.data,
           (response) => {
+            inflight.delete(r.data.id);
             // dispatch resolves the extension's full {id, ok, result} — forward it as-is under the peer's id, not wrapped again
             if (ws.readyState === 1) {
               ws.send(JSON.stringify({ ...response, id: r.data.id }));
             }
           },
           (err) => {
+            inflight.delete(r.data.id);
             if (ws.readyState === 1) {
               const code = err.message.split(':')[0] ?? 'COMMAND_TIMEOUT';
               ws.send(JSON.stringify({ id: r.data.id, ok: false, error: { code, message: err.message } }));
@@ -165,7 +197,10 @@ export class WsServer {
           },
         );
       });
-      ws.on('close', () => this.peers.delete(ws));
+      ws.on('close', () => {
+        this.peers.delete(ws);
+        for (const id of inflight) this.cancel(id);
+      });
       this.peers.add(ws);
       return;
     }

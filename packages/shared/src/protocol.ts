@@ -17,6 +17,8 @@ export const COMMAND_ACTIONS = [
   'tab_close',
   'console_logs',
   'apply_config',
+  // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
+  'cancel',
 ] as const;
 
 export type CommandAction = (typeof COMMAND_ACTIONS)[number];

@@ -21,19 +21,31 @@ function toExtError(e: unknown): ExtAgentError {
  * Bridge: 1 lệnh agent -> 1 command qua WS -> chờ response (timeout ở WsServer).
  * Extension chưa nối / chưa bật -> lỗi rõ ràng cho agent (D9).
  */
+export interface SendOptions {
+  /** MCP request abort — cancels the command on the extension side (R4) */
+  signal?: AbortSignal;
+}
+
 export function makeSendCommand(ws: WsServer) {
   return function sendCommand(
     action: CommandAction,
     params: Record<string, unknown> = {},
+    opts: SendOptions = {},
   ): Promise<AgentResponse> {
     if (!ws.isExtensionConnected) {
       return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED'));
     }
+    const { signal } = opts;
+    if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
+      const onAbort = (): void => ws.cancel(id);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const settle = (): void => signal?.removeEventListener('abort', onAbort);
       ws.dispatch(
         { id, action, params },
         (r) => {
+          settle();
           if (r.ok) {
             resolve(r);
           } else {
@@ -44,7 +56,10 @@ export function makeSendCommand(ws: WsServer) {
             reject(new ExtAgentError(code, r.error?.message));
           }
         },
-        (e) => reject(toExtError(e)),
+        (e) => {
+          settle();
+          reject(toExtError(e));
+        },
       );
     });
   };

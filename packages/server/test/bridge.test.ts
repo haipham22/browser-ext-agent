@@ -151,3 +151,66 @@ describe('extension socket replacement', () => {
     clients.forEach((c) => c.close());
   });
 });
+
+describe('cancellation (R4)', () => {
+  /** Fake extension that never answers but records every frame it receives. */
+  async function silentExtension(): Promise<{ client: WebSocket; frames: Array<{ id: string; action: string; params: Record<string, unknown> }> }> {
+    const client = new WebSocket(`ws://localhost:${port}`);
+    const frames: Array<{ id: string; action: string; params: Record<string, unknown> }> = [];
+    client.on('message', (d) => frames.push(JSON.parse(String(d))));
+    await new Promise((r) => client.on('open', r));
+    return { client, frames };
+  }
+
+  it('server timeout sends cancel {id} to the extension', async () => {
+    ws = startServer(); // 500ms command timeout
+    await ws.waitForListening();
+    const send = makeSendCommand(ws);
+    const { client, frames } = await silentExtension();
+    await expect(send('wait_for', { text: 'never' })).rejects.toThrow(/timed out/i);
+    await new Promise((r) => setTimeout(r, 30));
+    const cmd = frames.find((f) => f.action === 'wait_for')!;
+    expect(frames.find((f) => f.action === 'cancel')?.params).toEqual({ id: cmd.id });
+    client.close();
+  });
+
+  it('MCP abort signal rejects COMMAND_CANCELLED and sends cancel {id}', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const send = makeSendCommand(ws);
+    const { client, frames } = await silentExtension();
+    const ac = new AbortController();
+    const p = send('wait_for', { text: 'never' }, { signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 20));
+    ac.abort();
+    await expect(p).rejects.toMatchObject({ code: 'COMMAND_CANCELLED' });
+    await new Promise((r) => setTimeout(r, 30));
+    const cmd = frames.find((f) => f.action === 'wait_for')!;
+    expect(frames.filter((f) => f.action === 'cancel').map((f) => f.params.id)).toEqual([cmd.id]);
+    // an already-aborted signal never reaches the extension
+    await expect(send('click', { ref: 'e1' }, { signal: ac.signal })).rejects.toMatchObject({ code: 'COMMAND_CANCELLED' });
+    expect(frames.some((f) => f.action === 'click')).toBe(false);
+    client.close();
+  });
+
+  it('peer cancel frame and peer disconnect cancel the forwarded command', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const { client, frames } = await silentExtension();
+    const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
+    await new Promise((r) => peer.on('open', r));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    peer.send(JSON.stringify({ id: 'peer-a', action: 'wait_for', params: {} }));
+    await new Promise((r) => setTimeout(r, 20));
+    peer.send(JSON.stringify({ id: 'cancel-peer-a', action: 'cancel', params: { id: 'peer-a' } }));
+    expect(await reply).toMatchObject({ id: 'peer-a', ok: false, error: { code: 'COMMAND_CANCELLED' } });
+
+    peer.send(JSON.stringify({ id: 'peer-b', action: 'wait_for', params: {} }));
+    await new Promise((r) => setTimeout(r, 20));
+    peer.close();
+    await new Promise((r) => setTimeout(r, 50));
+    const cancelled = frames.filter((f) => f.action === 'cancel').map((f) => f.params.id);
+    expect(cancelled).toEqual(['peer-a', 'peer-b']);
+    client.close();
+  });
+});
