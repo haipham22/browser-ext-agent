@@ -24,6 +24,11 @@ export const ERROR_CODES = {
   ELEMENT_DISABLED: 'element is disabled or read-only — not performed, safe to retry once it is enabled',
   ELEMENT_OBSCURED:
     'another element covers the target at its click point (overlay/modal/banner) — not performed, safe to retry after dismissing it',
+  STATE_VERIFY_FAILED:
+    'the control was changed but does not hold the requested state afterwards (page reverted it) — inspect before retrying',
+  DIALOG_OPEN:
+    'a JS dialog (alert/confirm/prompt) is open and blocks the page — it opened before browser_handle_dialog was armed, so the user must answer it in the browser; next time arm browser_handle_dialog before the action',
+  FRAME_NOT_FOUND: 'no frame with that frameId in the tab (it navigated or was removed) — call browser_frames again',
   TYPE_VERIFY_FAILED:
     'text was typed but the field holds a different value afterwards (page rejected/reverted it) — inspect before retrying',
   SCENARIO_NOT_FOUND: 'no saved scenario with that name — browser_scenario_list shows the saved ones',

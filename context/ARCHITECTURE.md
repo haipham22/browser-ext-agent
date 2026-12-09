@@ -92,7 +92,7 @@ Response di nguoc lai dung duong nay.
 | Contract | Provider | Consumer | Kind | Loop |
 |---|---|---|---|---|
 | WS protocol (command/response, zod schema trong `packages/shared`) | server | extension | JSON qua WebSocket | 1 |
-| MCP tools (18) | server | agent (Claude Code...) | stdio JSON-RPC, or streamable HTTP `/mcp` + `Authorization: Bearer <EXT_TOKEN>` (D31) | 1 |
+| MCP tools (23) | server | agent (Claude Code...) | stdio JSON-RPC, or streamable HTTP `/mcp` + `Authorization: Bearer <EXT_TOKEN>` (D31) | 1 |
 | chrome.runtime messaging (PageCommand/CommandResult) | service worker | content script | chrome message | 1 |
 
 ## 6. Core data model
@@ -129,6 +129,9 @@ Response di nguoc lai dung duong nay.
 | Target matches several elements | Hidden matches dropped first; still >1 -> `AMBIGUOUS_TARGET` listing candidate refs — never picks one (D37) |
 | Saving a scenario with a secret typed literally | Refused `SCENARIO_SECRET_VALUE`: target name looks secret, value matches sensitivePatterns, or the value was typed into a sensitive field this session (SW keeps SHA-256 hashes only) — it must become a `{{param}}` (D42) |
 | Saved scenario step fails mid-run | Run stops (stopOnError default), reports `stopped at step N/M`, skips `extract`; steps already run are NOT undone and NOT retried (D35/D42) |
+| JS dialog (alert/confirm/prompt/beforeunload) | Armed beforehand with `browser_handle_dialog` -> answered over CDP, the triggering command reports `dialog`. Unarmed -> `dialog-main.ts` announces it before it blocks -> commands on that tab fail at once with `DIALOG_OPEN`; the user must answer it (a late debugger attach cannot) (D43) |
+| Action inside an iframe | `browser_frames` -> frameId; page actions route to that frame (`tabs.sendMessage({frameId})`, content.js injected on demand), same- and cross-origin; trusted clicks top-frame only; unknown frame -> `FRAME_NOT_FOUND` (D43) |
+| Select / checkbox the page reverts | Read back after 50ms -> `STATE_VERIFY_FAILED` (D43) |
 | Trang qua dai | Snapshot cat 200 dong + note scroll-re-snapshot (D11) |
 | Worker bi kill (MV3 idle) | WS activity giu worker song; wake-up -> syncConnection tu noi lai (D9), tru khi status cuoi la replaced/unauthorized (D30). Logic socket o `background/connection.ts` (1 connect tai 1 thoi diem, handler bo qua socket cu) |
 
@@ -169,11 +172,11 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 
 | Directory | Contains | Callable by | Must not do |
 |---|---|---|---|
-| `packages/shared/src` | protocol zod schema, ERROR_CODES, SecretConfig/Scenario, target schema (D37), wait_for param rules (`wait.ts`, D38), capabilities frame + compare (`capabilities.ts`, D41), saved-scenario validate/fill (`scenarios.ts`, D42); `../revision.mjs` (node-only, build time) hashes the extension sources | server + extension | never imports code from the other 2 packages |
+| `packages/shared/src` | protocol zod schema, ERROR_CODES, SecretConfig/Scenario, target schema (D37), wait_for param rules (`wait.ts`, D38), capabilities frame + compare (`capabilities.ts`, D41), saved-scenario validate/fill (`scenarios.ts`, D42), key-combo parser (`keys.ts`, D43); `../revision.mjs` (node-only, build time) hashes the extension sources | server + extension | never imports code from the other 2 packages |
 | `packages/server/src` | index (bin), config, ws-server (+ capabilities check, D41), bridge, mcp/tools, secret-config, revision (local extension-source revision) | — | khong doi cham DOM/browser API |
-| `packages/server/src/mcp` | 18 tool defs, withSnapshot helper; scenario tools + the shared step runner (`scenario-tools.ts`, D42) | index | khong biet WS ton tai (chi qua bridge) |
-| `packages/extension/src/background` | service worker: WS client (`connection.ts`), router, per-tab queue + cancel (`command-queue.ts`, D35), navigate/screenshot/tab, activity log (`activity-log.ts`, D32), saved-scenario store (`scenario-store.ts`, D42) | — | never touches the DOM |
-| `packages/extension/src/content` | snapshot, refs, role/name/visibility shared by snapshot + locator (`a11y.ts`), ref-or-target lookup (`locate.ts`, D37), wait_for states (`wait.ts`, D38), actions, pre-action checks (`target.ts`), type read-back (`type-verify.ts`) (D34), redact, console-capture, main (dispatcher + wait cancellation) | service worker message | never calls the server directly; no network |
+| `packages/server/src/mcp` | 23 tool defs, withSnapshot helper; scenario tools + the shared step runner (`scenario-tools.ts`, D42) | index | khong biet WS ton tai (chi qua bridge) |
+| `packages/extension/src/background` | service worker: WS client (`connection.ts`), router, per-tab queue + cancel (`command-queue.ts`, D35), navigate/screenshot/tab, activity log (`activity-log.ts`, D32), saved-scenario store (`scenario-store.ts`, D42), shared refcounted debugger attach (`debugger-pool.ts`), armed dialog answers (`dialog-arm.ts`), unarmed dialog tracking (`open-dialogs.ts`) (D43) | — | never touches the DOM |
+| `packages/extension/src/content` | snapshot, refs, role/name/visibility shared by snapshot + locator (`a11y.ts`), ref-or-target lookup (`locate.ts`, D37), wait_for states (`wait.ts`, D38), actions, pre-action checks (`target.ts`), type read-back (`type-verify.ts`) (D34), select/checkbox/focus (`controls.ts`), dialog announcements from the MAIN-world `dialog-main.ts` (`dialog-watch.ts`) (D43), redact, console-capture, main (dispatcher + wait cancellation) | service worker message | never calls the server directly; no network |
 | `packages/extension/popup` | UI bat/tat + URL server + token + nut mo Activity log | — | khong route command |
 | `packages/extension/sidepanel` | Side panel Activity log: doc ring buffer `activityLog` trong storage.session, render live (D32); saved scenarios list from storage.local (D42) | storage.session, storage.local | chi doc; Clear / Delete scenario gui message cho SW; khong route command |
 
@@ -216,3 +219,4 @@ Ground rules that never change:
 | 2026-12-09 | Add wait_for states + WAIT_TIMEOUT, shared param validation (D38) | ROADMAP R3 |
 | 2026-12-09 | Add capabilities handshake + EXTENSION_OUTDATED (D41) | ROADMAP R7 |
 | 2026-12-09 | Add saved scenarios: shared validator, server tools + runner, extension store, side panel list (D42) | ROADMAP R8 |
+| 2026-12-09 | Add press / select_option / set_checked / handle_dialog / frames, shared debugger attach, per-frame routing (D43) | ROADMAP R6 |

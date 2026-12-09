@@ -40,6 +40,10 @@ export function targetOf(p: Record<string, unknown> | undefined): string {
   if (p.ref) parts.push(`ref=${s(p.ref, 20)}`);
   if (p.target) parts.push(`target=${s(JSON.stringify(p.target), 80)}`);
   if (p.text != null) parts.push(`"${s(p.text, 40)}"`);
+  if (p.key != null) parts.push(`key ${s(p.key, 30)}`);
+  if (p.option != null) parts.push(`option ${s(JSON.stringify(p.option), 60)}`);
+  if (p.checked != null) parts.push(`checked=${String(p.checked)}`);
+  if (p.frameId != null) parts.push(`frame ${s(p.frameId, 10)}`);
   if (p.expression != null) parts.push(s(p.expression, 80));
   if (p.direction) parts.push(s(p.direction, 10) + (p.amount != null ? ` ${s(p.amount, 10)}` : ''));
   if (p.tabId != null && parts.length === 0) parts.push(`tab ${s(p.tabId, 20)}`);

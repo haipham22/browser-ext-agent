@@ -17,7 +17,7 @@
   },
   {
     "name": "browser_snapshot",
-    "description": "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}). Open shadow DOM is included. Long pages are paginated — pass offset from the footer to get the next page.",
+    "description": "Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}). Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside. Long pages are paginated — pass offset from the footer to get the next page.",
     "arguments": [
       {
         "name": "tabId",
@@ -26,6 +26,11 @@
       },
       {
         "name": "offset",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
         "type": "integer",
         "desc": " (optional)"
       }
@@ -47,6 +52,11 @@
       },
       {
         "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
         "type": "integer",
         "desc": " (optional)"
       },
@@ -83,6 +93,11 @@
       },
       {
         "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
         "type": "integer",
         "desc": " (optional)"
       }
@@ -169,6 +184,145 @@
         "type": "integer",
         "desc": " (optional)"
       },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_press",
+    "description": "Press a key or shortcut as trusted keyboard input: \"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"PageDown\", \"Backspace\", \"F5\", one character (\"a\", \"/\"), or a combo with + (\"Control+a\", \"Meta+Shift+K\", \"Control++\"). Optional ref/target (and frameId) focuses that element first; without one the key goes to whatever has focus. Waits for a navigation the key starts (Enter submitting a form). Returns result + fresh snapshot — confirm the effect.",
+    "arguments": [
+      {
+        "name": "key",
+        "type": "string",
+        "desc": ""
+      },
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_select_option",
+    "description": "Choose option(s) of a native <select>. Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). option = the option's value or its visible label (exact), or an array for a multi-select. Fires input+change and reads the selection back (STATE_VERIFY_FAILED if the page reverts it). A custom dropdown (div/ARIA combobox) is not a <select>: click it open, then click the option. Returns result + fresh snapshot.",
+    "arguments": [
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
+        "name": "option",
+        "desc": ""
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_set_checked",
+    "description": "Set a checkbox, radio or switch (native or ARIA role) to checked:true|false. Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). A <label> target works too. Already in that state -> no click, changed:false. A visually hidden native input is toggled through its visible label. Reads the state back (STATE_VERIFY_FAILED if it did not stick). A radio cannot be unchecked — check another option. Returns result + fresh snapshot.",
+    "arguments": [
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
+        "name": "checked",
+        "type": "boolean",
+        "desc": ""
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_handle_dialog",
+    "description": "Answer the NEXT JS dialog of the tab (alert / confirm / prompt / beforeunload \"leave site?\") — call it BEFORE the click/press/navigation that opens the dialog: a dialog that is already open cannot be answered by the agent. accept:true = OK/Leave, false = Cancel/Stay; promptText = the answer typed into a prompt. One-shot, stays armed for timeoutMs (default 30000, max 120000; a \"debugging this tab\" banner shows meanwhile); disarm:true cancels it. The command that triggered the dialog reports it as dialog:{type, message, accepted}. If an action fails with DIALOG_OPEN, the dialog opened unarmed: ask the user to answer it in the browser.",
+    "arguments": [
+      {
+        "name": "accept",
+        "type": "boolean",
+        "desc": ""
+      },
+      {
+        "name": "promptText",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "timeoutMs",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "disarm",
+        "type": "boolean",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
+    "name": "browser_frames",
+    "description": "List the frames of the active tab: [{frameId, url, title, name}] — frameId 0 is the top page. Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.",
+    "arguments": [
       {
         "name": "tabId",
         "type": "integer",
@@ -263,7 +417,7 @@
   },
   {
     "name": "browser_scenario_save",
-    "description": "Save a flow for later reuse (stored in the user's browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/scroll/snapshot/wait_for/eval_js/tab_new; elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:\"type\", params:{target:{role:\"textbox\", name:\"Search\"}, text:\"{{query}}\"}}; describe each in params {query:\"what to search\"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).",
+    "description": "Save a flow for later reuse (stored in the user's browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/press/select_option/set_checked/scroll/snapshot/wait_for/eval_js/tab_new (top frame only — frameId is rejected); elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:\"type\", params:{target:{role:\"textbox\", name:\"Search\"}, text:\"{{query}}\"}}; describe each in params {query:\"what to search\"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).",
     "arguments": [
       {
         "name": "name",

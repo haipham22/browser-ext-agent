@@ -66,7 +66,7 @@ Loop 1 ships AC-1..AC-4. Mọi thứ còn lại nằm ở §5 out-of-scope / DEC
 - Cookie/localStorage/network/history tools (D8 — cần decision + redact riêng)
 - Firefox / Safari support
 - Chrome Web Store listing (v1: load unpacked)
-- eval_js, hover, select-option, file download
+- Hover, file download
 - Auth user, DB, i18n, UI dashboard ngoài extension (sidebar Activity log trong extension là ngoại lệ, D32)
 
 ## 6. Hypothesis + success metric
@@ -118,3 +118,4 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 | 2026-12-09 | §5: sidebar Activity log trong extension không còn nằm trong "UI dashboard" out-of-scope | D32 — user cần theo dõi mọi lệnh agent gửi vào browser |
 | 2026-12-09 | §5: scenario line rewritten — ad-hoc `browser_scenario` ships, saved scenarios planned in ROADMAP R8 | D33 — scenarios saved in extension storage after the agent asks the user |
 | 2026-12-09 | §5: scenario save/list/run line removed — saved scenarios ship | D42 — ROADMAP R8 done |
+| 2026-12-09 | §5: select-option removed from out-of-scope (ships with press/set_checked/dialogs/frames); stale eval_js entry removed (`browser_eval` ships since D22) | D43 — ROADMAP R6 done |

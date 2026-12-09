@@ -29,6 +29,7 @@ const entries = [
   { in: 'src/background/service-worker.ts', out: 'service-worker' },
   { in: 'src/content/main.ts', out: 'content' },
   { in: 'src/content/console-main.ts', out: 'console-main' },
+  { in: 'src/content/dialog-main.ts', out: 'dialog-main' },
   { in: 'popup/popup.ts', out: 'popup' },
   { in: 'sidepanel/sidepanel.ts', out: 'sidepanel' },
 ];

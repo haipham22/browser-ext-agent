@@ -16,6 +16,8 @@ import {
 } from './console-capture.js';
 import { compilePatterns } from './redact.js';
 import { waitFor } from './wait.js';
+import { focusElement, selectOption, setChecked } from './controls.js';
+import { watchDialogs } from './dialog-watch.js';
 
 /** Content script: nhận command từ SW, chạy trong trang, trả CommandResult. */
 
@@ -57,6 +59,12 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
         sensitivePatterns: patterns,
         blockedSelectors: blocked,
       });
+    case 'focus':
+      return focusElement(p);
+    case 'select_option':
+      return selectOption(p, blocked);
+    case 'set_checked':
+      return setChecked(p);
     case 'scroll':
       return scrollPage(p.direction as 'up' | 'down', p.amount as number | undefined);
     case 'wait_for':
@@ -100,6 +108,8 @@ chrome.runtime.onMessage.addListener(
     return true; // giữ kênh message mở cho sendResponse async
   },
 );
+
+watchDialogs();
 
 // config từ SW (apply_config qua storage.session) -> cache vào window
 chrome.storage.session.get(STORAGE_KEYS.SECRET_CONFIG).then((o) => {

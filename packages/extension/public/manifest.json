@@ -40,7 +40,8 @@
         "https://*/*"
       ],
       "js": [
-        "console-main.js"
+        "console-main.js",
+        "dialog-main.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"

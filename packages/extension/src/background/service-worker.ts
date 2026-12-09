@@ -2,6 +2,7 @@ import {
   COMMAND_ACTIONS,
   ExtAgentError,
   capabilitiesFrame,
+  parseKeyCombo,
   normalizeWaitParams,
   wireMessage,
   secretConfigSchema,
@@ -13,12 +14,16 @@ import {
   type PageCommand,
   type PageCancel,
   type CommandResult,
+  type DialogNotice,
 } from '../shared/types.js';
 import { createConnection, type ConnStatus, type SocketLike } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { createCommandQueue, abortableSleep, CancelledError } from './command-queue.js';
 import { createScenarioStore, sha256Hex } from './scenario-store.js';
 import { compilePatterns } from '../content/redact.js';
+import { createDebuggerPool } from './debugger-pool.js';
+import { createDialogArms } from './dialog-arm.js';
+import { createOpenDialogs } from './open-dialogs.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -39,7 +44,41 @@ let secretConfig: SecretConfig | null = null;
 const queue = createCommandQueue();
 
 // tab management never runs inside a page — no lane, runs immediately
-const LANELESS_ACTIONS = new Set(['tab_list', 'tab_new', 'tab_select', 'scenario_save', 'scenario_list', 'scenario_get', 'scenario_delete']);
+// handle_dialog must not wait behind the command its dialog will block (R6)
+const LANELESS_ACTIONS = new Set([
+  'tab_list',
+  'tab_new',
+  'tab_select',
+  'handle_dialog',
+  'scenario_save',
+  'scenario_list',
+  'scenario_get',
+  'scenario_delete',
+]);
+
+// one debugger attach per tab, shared by trusted input, eval_js and armed dialogs (R6)
+const debuggers = createDebuggerPool({
+  attach: (tabId) => chrome.debugger.attach({ tabId }, '1.3'),
+  detach: (tabId) => chrome.debugger.detach({ tabId }),
+});
+const debuggerEvents = new Set<(tabId: number, method: string, params: unknown) => void>();
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  if (src.tabId != null) for (const fn of debuggerEvents) fn(src.tabId, method, params);
+});
+const dialogs = createDialogArms({
+  acquire: (tabId) => debuggers.acquire(tabId),
+  send: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  onEvent: (fn) => {
+    debuggerEvents.add(fn);
+    return () => debuggerEvents.delete(fn);
+  },
+});
+chrome.debugger.onDetach.addListener((src) => {
+  if (src.tabId == null) return;
+  debuggers.detached(src.tabId);
+  dialogs.disarm(src.tabId);
+});
+const openDialogs = createOpenDialogs();
 
 /** Lane = the tab the command will act on, resolved when it arrives. */
 async function laneFor(cmd: Command): Promise<string | null> {
@@ -216,8 +255,19 @@ async function routeCommand(
       return scenarios.remove(String(p.name));
     case 'eval_js':
       return evalJs(await getPageTabId(p), String(p.expression), signal);
+    case 'press':
+      return press(cmd.id, p, signal);
+    case 'handle_dialog':
+      return armDialog(p);
+    case 'frame_list':
+      return frameList(await getPageTabId(p));
     case 'click':
-      if (p.trusted === true) return trustedClick(p, signal);
+      if (p.trusted === true) {
+        if (p.frameId != null && p.frameId !== 0) {
+          throw new PageError('INVALID_PARAMS', 'trusted clicks work in the top frame only — drop trusted or frameId');
+        }
+        return trustedClick(p, signal);
+      }
       // synthetic content-script .click(): unwrap like every page action —
       // returning the raw CommandResult swallowed ELEMENT_NOT_FOUND as success
       return pageCommand(cmd.id, cmd.action, p, signal);
@@ -259,10 +309,15 @@ async function pageCommand(
   };
   signal.addEventListener('abort', onAbort, { once: true });
   try {
-    const r = (await sendToPage(tabId, { type: 'command', action, params: p, cmdId })) as CommandResult;
+    const started = Date.now();
+    const frameId = typeof p.frameId === 'number' ? p.frameId : 0;
+    const r = (await openDialogs.guard(
+      tabId,
+      sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
+    )) as CommandResult;
     if (!r.ok) throw new PageError(r.error.code, r.error.message);
-    if (action === 'click' || action === 'type') await waitNavSettle(tabId, signal);
-    return r.result;
+    if (action === 'click' || action === 'type' || action === 'set_checked') await waitNavSettle(tabId, signal);
+    return withHandledDialog(tabId, started, r.result);
   } finally {
     signal.removeEventListener('abort', onAbort);
   }
@@ -409,16 +464,94 @@ async function screenshot(tabId: number): Promise<unknown> {
 }
 
 /** Gửi message tới content script; script chưa có -> inject rồi thử lại 1 lần. */
-async function sendToPage(tabId: number, msg: PageCommand): Promise<unknown> {
+async function sendToPage(tabId: number, msg: PageCommand, frameId = 0): Promise<unknown> {
+  // always address ONE frame: once content.js runs in child frames (R6), a
+  // broadcast would be answered by whichever frame replies first
   try {
-    return await chrome.tabs.sendMessage(tabId, msg);
+    return await chrome.tabs.sendMessage(tabId, msg, { frameId });
   } catch {
-    await chrome.scripting.executeScript({
-      files: ['content.js'],
-      target: { tabId },
-    });
-    return chrome.tabs.sendMessage(tabId, msg);
+    try {
+      await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
+      throw e;
+    }
+    return chrome.tabs.sendMessage(tabId, msg, { frameId });
   }
+}
+
+/** Add the dialog an armed browser_handle_dialog answered while this command ran (R6). */
+function withHandledDialog(tabId: number, since: number, result: unknown): unknown {
+  const d = dialogs.takeHandled(tabId, since);
+  if (!d) return result;
+  const dialog = { type: d.type, message: d.message, accepted: d.accepted, ...(d.error ? { error: d.error } : {}) };
+  return result && typeof result === 'object' && !Array.isArray(result) ? { ...result, dialog } : { result, dialog };
+}
+
+/** browser_handle_dialog: arm a one-shot answer for the tab's NEXT dialog (R6). */
+async function armDialog(p: Record<string, unknown>): Promise<unknown> {
+  const tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
+  if (typeof p.accept !== 'boolean') throw new PageError('INVALID_PARAMS', 'pass accept: true|false');
+  if (p.promptText !== undefined && typeof p.promptText !== 'string') throw new PageError('INVALID_PARAMS', 'promptText must be a string');
+  const t = p.timeoutMs ?? 30_000;
+  if (typeof t !== 'number' || !Number.isInteger(t) || t < 1_000 || t > 120_000) {
+    throw new PageError('INVALID_PARAMS', 'timeoutMs must be an integer 1000..120000');
+  }
+  if (p.disarm === true) return { disarmed: dialogs.disarm(tabId) };
+  return dialogs.arm(tabId, { accept: p.accept, promptText: p.promptText as string | undefined }, t);
+}
+
+/** Frames of the tab (R6): frameId 0 = top. Pass frameId to page actions to act inside one. */
+async function frameList(tabId: number): Promise<unknown> {
+  const res = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => ({ url: location.href, title: document.title, name: window.name }),
+  });
+  return res.map((r) => {
+    const f = (r.result ?? {}) as { url?: string; title?: string; name?: string };
+    const blocked = f.url ? isBlockedDomain(f.url) : false;
+    return { frameId: r.frameId, url: f.url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined }) };
+  });
+}
+
+/**
+ * Trusted key press via chrome.debugger (R6): optional focus first (ref/target,
+ * frame-aware), then keyDown/keyUp with modifiers. Waits for a navigation the
+ * key started (Enter submitting a form), like click/type (D17).
+ */
+async function press(cmdId: string, p: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  const tabId = await getPageTabId(p);
+  let k;
+  try {
+    k = parseKeyCombo(String(p.key ?? ''));
+  } catch (e) {
+    throw e instanceof ExtAgentError ? new PageError(e.code, wireMessage(e)) : e;
+  }
+  let focused: unknown;
+  if (p.ref != null || p.target != null) {
+    focused = ((await pageCommand(cmdId, 'focus', p, signal)) as { focused?: string })?.focused;
+  }
+  const started = Date.now();
+  const release = await debuggers.acquire(tabId);
+  try {
+    if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the key was sent (not performed)');
+    const base = {
+      modifiers: k.modifiers,
+      key: k.key,
+      code: k.code,
+      windowsVirtualKeyCode: k.keyCode,
+      nativeVirtualKeyCode: k.keyCode,
+    };
+    const send = (params: Record<string, unknown>): Promise<unknown> =>
+      openDialogs.guard(tabId, chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...base, ...params }));
+    await send(k.text ? { type: 'keyDown', text: k.text, unmodifiedText: k.text } : { type: 'rawKeyDown' });
+    await send({ type: 'keyUp' });
+  } finally {
+    release();
+  }
+  await waitNavSettle(tabId, signal);
+  return withHandledDialog(tabId, started, { pressed: String(p.key), ...(focused ? { focused } : {}) });
 }
 
 /**
@@ -431,16 +564,25 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
     throw new PageError('DOMAIN_BLOCKED', tab.url);
   }
   const target = { tabId };
-  await chrome.debugger.attach(target, '1.3');
-  // detaching aborts a pending Runtime.evaluate (e.g. a never-settling promise)
-  const onAbort = (): void => void chrome.debugger.detach(target).catch(() => {});
+  const started = Date.now();
+  const release = await debuggers.acquire(tabId);
+  // releasing the last hold detaches, which aborts a pending Runtime.evaluate
+  // (e.g. a never-settling promise); the rejection answers the caller at once
+  let onAbort = (): void => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = (): void => {
+      release();
+      reject(new PageError('COMMAND_CANCELLED', 'eval_js cancelled'));
+    };
+  });
   signal.addEventListener('abort', onAbort, { once: true });
   try {
-    const r = (await chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
+    const evaluation = chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
       expression,
       returnByValue: true,
       awaitPromise: true,
-    })) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } };
+    });
+    const r = (await Promise.race([openDialogs.guard(tabId, evaluation), aborted])) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } };
     if (r.exceptionDetails) {
       throw new PageError(
         'EVAL_FAILED',
@@ -448,10 +590,10 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
       );
     }
     const v = r.result?.value;
-    return { value: typeof v === 'string' ? v : JSON.stringify(v) ?? 'undefined' };
+    return withHandledDialog(tabId, started, { value: typeof v === 'string' ? v : JSON.stringify(v) ?? 'undefined' });
   } finally {
     signal.removeEventListener('abort', onAbort);
-    await chrome.debugger.detach(target).catch(() => {});
+    release();
   }
 }
 
@@ -463,9 +605,10 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
 async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
   const tabId = await getPageTabId(p as Record<string, unknown>);
   const target = { tabId };
+  const started = Date.now();
   // attach FIRST: the debugging banner shifts the page — coords measured
   // before attach would be stale by the time the click lands
-  await chrome.debugger.attach(target, '1.3');
+  const release = await debuggers.acquire(tabId);
   let clickedRef = '';
   try {
     const reply = (await sendToPage(tabId, {
@@ -490,17 +633,21 @@ async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknow
       button: 'left',
       clickCount: 1,
     });
-    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
-      x: coords.x,
-      y: coords.y,
-      button: 'left',
-      clickCount: 1,
-    });
+    // the release runs the page's click handler — an unarmed dialog blocks it
+    await openDialogs.guard(
+      tabId,
+      chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: coords.x,
+        y: coords.y,
+        button: 'left',
+        clickCount: 1,
+      }),
+    );
   } finally {
-    await chrome.debugger.detach(target).catch(() => {});
+    release();
   }
-  return { clicked: clickedRef, trusted: true, tag: 'coords-post-attach' };
+  return withHandledDialog(tabId, started, { clicked: clickedRef, trusted: true, tag: 'coords-post-attach' });
 }
 
 /**
@@ -516,7 +663,7 @@ async function trustedScroll(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const target = { tabId };
-  await chrome.debugger.attach(target, '1.3');
+  const release = await debuggers.acquire(tabId);
   try {
     if (signal?.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before scrolling');
     const readY = () =>
@@ -565,7 +712,7 @@ async function trustedScroll(
     const after = Number(((await readY()).result?.value) ?? 0);
     return { scrollY: after, before, method: method ?? 'wheel' };
   } finally {
-    await chrome.debugger.detach(target).catch(() => {});
+    release();
   }
 }
 
@@ -576,6 +723,12 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
   }
   if (msg?.type === 'activity_clear') {
     activity.clear();
+  }
+  if (msg?.type === 'dialog_notice' && _sender.tab?.id != null) {
+    const n = msg as DialogNotice;
+    // an armed tab is answered over CDP — only unarmed dialogs block commands
+    if (n.phase === 'closed') openDialogs.closed(_sender.tab.id);
+    else if (!dialogs.isArmed(_sender.tab.id)) openDialogs.opened(_sender.tab.id, { kind: n.kind, message: n.message });
   }
   if (msg?.type === 'scenario_delete') {
     // side panel delete button: same store path as the agent's delete

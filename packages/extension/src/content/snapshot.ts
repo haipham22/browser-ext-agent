@@ -8,7 +8,7 @@ import { registerRef } from './refs.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template', 'iframe']);
+const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template']);
 // Container trung gian được in ra để agent thấy CÂY (nhóm nào chứa nút nào)
 const STRUCTURAL_TAGS = new Set([
   'nav',
@@ -60,6 +60,19 @@ export function buildSnapshot(
     if (!isVisible(el)) return;
 
     const tag = el.tagName.toLowerCase();
+    if (tag === 'iframe' || tag === 'frame') {
+      // its content lives in another document: point the agent at browser_frames (R6)
+      const f = el as HTMLIFrameElement;
+      const label = oneLine(f.title || f.name || '');
+      let src = f.getAttribute('src') ?? (f.hasAttribute('srcdoc') ? 'srcdoc' : '');
+      try {
+        if (src && src !== 'srcdoc') src = new URL(src, location.href).href.split('?')[0]!;
+      } catch {
+        // relative junk -> keep as written
+      }
+      lines.push('  '.repeat(depth) + `- ${tag}${label ? ` "${label.slice(0, MAX_TEXT)}"` : ''}${src ? ` src=${src.slice(0, MAX_TEXT)}` : ''} (content: browser_frames -> frameId)`);
+      return;
+    }
     const isInteractive = isInteractiveEl(el);
 
     const text = redactText(el.hasAttribute('aria-label')

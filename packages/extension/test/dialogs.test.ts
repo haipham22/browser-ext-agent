@@ -1,0 +1,102 @@
+import { describe, it, expect, vi } from 'vitest';
+
+import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import { createDebuggerPool } from '../src/background/debugger-pool.js';
+import { createDialogArms } from '../src/background/dialog-arm.js';
+import { createOpenDialogs } from '../src/background/open-dialogs.js';
+
+describe('debugger pool (R6)', () => {
+  it('shares one attach per tab and detaches after the last release', async () => {
+    const attach = vi.fn(async () => {});
+    const detach = vi.fn(async () => {});
+    const pool = createDebuggerPool({ attach, detach });
+    const r1 = await pool.acquire(1);
+    const r2 = await pool.acquire(1);
+    expect(attach).toHaveBeenCalledTimes(1);
+    r1();
+    r1(); // double release is a no-op
+    expect(detach).not.toHaveBeenCalled();
+    r2();
+    expect(detach).toHaveBeenCalledTimes(1);
+    await (await pool.acquire(1))();
+    expect(attach).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed attach is not cached', async () => {
+    let fail = true;
+    const pool = createDebuggerPool({ attach: async () => { if (fail) throw new Error('nope'); }, detach: async () => {} });
+    await expect(pool.acquire(1)).rejects.toThrow('nope');
+    fail = false;
+    expect(typeof (await pool.acquire(1))).toBe('function');
+  });
+
+  it('an external detach forgets the attach', async () => {
+    const attach = vi.fn(async () => {});
+    const pool = createDebuggerPool({ attach, detach: async () => {} });
+    await pool.acquire(1);
+    pool.detached(1);
+    await pool.acquire(1);
+    expect(attach).toHaveBeenCalledTimes(2);
+  });
+});
+
+function armSetup() {
+  const sent: Array<[string, unknown]> = [];
+  let listener: ((tabId: number, method: string, params: unknown) => void) | null = null;
+  const release = vi.fn();
+  const arms = createDialogArms({
+    acquire: async () => release,
+    send: async (_t, method, params) => {
+      sent.push([method, params]);
+    },
+    onEvent: (fn) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    },
+    now: () => 100,
+  });
+  return { arms, sent, release, fire: (tabId: number, params: unknown) => listener?.(tabId, 'Page.javascriptDialogOpening', params) };
+}
+
+describe('dialog arms (R6)', () => {
+  it('enables Page, answers the next dialog once, then releases', async () => {
+    const { arms, sent, release, fire } = armSetup();
+    await arms.arm(7, { accept: false, promptText: 'hi' }, 30_000);
+    expect(sent[0]).toEqual(['Page.enable', undefined]);
+    fire(8, { type: 'alert', message: 'other tab' }); // ignored
+    fire(7, { type: 'confirm', message: 'Sure?' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent[1]).toEqual(['Page.handleJavaScriptDialog', { accept: false, promptText: 'hi' }]);
+    expect(arms.isArmed(7)).toBe(false);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(arms.takeHandled(7, 50)).toEqual({ type: 'confirm', message: 'Sure?', accepted: false, at: 100 });
+    expect(arms.takeHandled(7, 50)).toBeUndefined(); // consumed
+  });
+
+  it('times out and disarms', async () => {
+    vi.useFakeTimers();
+    try {
+      const { arms, release } = armSetup();
+      await arms.arm(1, { accept: true }, 1_000);
+      vi.advanceTimersByTime(1_000);
+      expect(arms.isArmed(1)).toBe(false);
+      expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('open dialogs (R6)', () => {
+  it('fails a pending command as soon as an unarmed dialog opens, and new ones at once', async () => {
+    const d = createOpenDialogs();
+    const pending = d.guard(3, new Promise(() => {}));
+    d.opened(3, { kind: 'confirm', message: 'Delete?' });
+    await expect(pending).rejects.toMatchObject({ code: 'DIALOG_OPEN' });
+    await expect(d.guard(3, Promise.resolve(1))).rejects.toBeInstanceOf(ExtAgentError);
+    d.closed(3);
+    await expect(d.guard(3, Promise.resolve(1))).resolves.toBe(1);
+  });
+});

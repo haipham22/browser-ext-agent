@@ -16,7 +16,7 @@ last_reviewed: "2026-12-09"
 
 ## 1. Suggested order
 
-~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → ~~R8~~ (done: D42) → R6 → R9 → R5.
+~~R2 + R4~~ (done: D34, D35) → ~~R1~~ (done: D37) → ~~R3~~ (done: D38) → ~~R7~~ (done: D41) → ~~R8~~ (done: D42) → ~~R6~~ (done: D43) → R9 → R5.
 
 ## 2. Backlog
 
@@ -46,11 +46,11 @@ last_reviewed: "2026-12-09"
 - Needs a decision superseding D25 (active-tab safety rule) — keep it opt-in (popup toggle), default stays active-tab only.
 - Ref: upstream `chrome-extension/background.js:97`.
 
-### R6 — Missing actions
-- [ ] `press` (keys + combos: Enter, Tab, Escape, arrows, Control/Meta+a).
-- [ ] `select_option` (native select), `set_checked` (checkbox/radio).
-- [ ] `handle_dialog` (alert/confirm/prompt/beforeunload) — bypasses the tab queue (R4).
-- [ ] Frames: `frame_selector` (same-origin), `context_id`/`session_id` (cross-origin, via `chrome.debugger`).
+### R6 — Missing actions — done (D43)
+- [x] `press` (keys + combos: Enter, Tab, Escape, arrows, Control/Meta+a).
+- [x] `select_option` (native select), `set_checked` (checkbox/radio).
+- [x] `handle_dialog` (alert/confirm/prompt/beforeunload) — bypasses the tab queue (R4). Armed BEFORE the action (a dialog already open cannot be answered over CDP); unarmed ones fail fast with `DIALOG_OPEN`.
+- [x] Frames — done as `browser_frames` + `frameId` on page actions (same- and cross-origin via `tabs.sendMessage({frameId})`), not `frame_selector`/`context_id` (D43). Trusted clicks stay top-frame only.
 - PRD §5 lists select-option/hover as out-of-scope → two-step PRD sync when this lands.
 
 ### R7 — `capabilities` handshake — done (D41)

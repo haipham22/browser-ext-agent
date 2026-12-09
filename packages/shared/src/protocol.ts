@@ -19,6 +19,12 @@ export const COMMAND_ACTIONS = [
   'tab_select',
   'tab_close',
   'console_logs',
+  // R6: keyboard, form controls, JS dialogs, frames
+  'press',
+  'select_option',
+  'set_checked',
+  'handle_dialog',
+  'frame_list',
   'apply_config',
   // saved scenarios in extension storage (R8, D42)
   'scenario_save',

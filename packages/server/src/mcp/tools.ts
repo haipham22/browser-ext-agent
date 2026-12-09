@@ -6,6 +6,7 @@ import {
   MAX_WAIT_MS,
   WAIT_STATES,
   normalizeWaitParams,
+  parseKeyCombo,
   targetSchema,
 } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
@@ -89,11 +90,11 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.tool(
     'browser_snapshot',
-    'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Open shadow DOM is included. Long pages are paginated — pass offset from the footer to get the next page.',
-    { tabId: z.number().int().optional(), offset: z.number().int().min(0).optional() },
-    async ({ tabId, offset }, extra) => {
+    'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside. Long pages are paginated — pass offset from the footer to get the next page.',
+    { tabId: z.number().int().optional(), offset: z.number().int().min(0).optional(), frameId: z.number().int().min(0).optional(), },
+    async ({ tabId, offset, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('snapshot', { tabId, offset });
+      const r = await ctx.send('snapshot', { tabId, offset, frameId });
       const s = (r.result ?? {}) as SnapshotResult;
       const outline = s.outline ?? '(empty page)';
       return { content: [{ type: 'text', text: outline + snapshotFooter(s) }] };
@@ -107,12 +108,13 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
       ref: z.string().optional(),
       target: targetSchema.optional(),
       tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
       trusted: z.boolean().optional(),
     },
-    async ({ ref, target, tabId, trusted }, extra) => {
+    async ({ ref, target, tabId, frameId, trusted }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('click', { ...elementParams(ref, target), tabId, trusted });
-      return withSnapshot(ctx, { tabId }, r.result);
+      const r = await ctx.send('click', { ...elementParams(ref, target), tabId, frameId, trusted });
+      return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
 
@@ -125,11 +127,12 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
       text: z.string(),
       submit: z.boolean().optional(),
       tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
     },
-    async ({ ref, target, text, submit, tabId }, extra) => {
+    async ({ ref, target, text, submit, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('type', { ...elementParams(ref, target), text, submit, tabId });
-      return withSnapshot(ctx, { tabId }, r.result);
+      const r = await ctx.send('type', { ...elementParams(ref, target), text, submit, tabId, frameId });
+      return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
 
@@ -180,13 +183,93 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
       selector: z.string().optional(),
       timeoutMs: z.number().int().min(0).max(MAX_WAIT_MS).optional(),
       tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
     },
-    async ({ state, ref, target, text, value, url, selector, timeoutMs, tabId }, extra) => {
+    async ({ state, ref, target, text, value, url, selector, timeoutMs, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
       const params = { state, ref, target, text, value, url, selector, timeoutMs };
       normalizeWaitParams(params); // fail fast with INVALID_PARAMS; the extension re-checks (scenario steps)
-      const r = await ctx.send('wait_for', { ...params, tabId });
+      const r = await ctx.send('wait_for', { ...params, tabId, frameId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
+    },
+  );
+
+  server.tool(
+    'browser_press',
+    `Press a key or shortcut as trusted keyboard input: "Enter", "Tab", "Escape", "ArrowDown", "PageDown", "Backspace", "F5", one character ("a", "/"), or a combo with + ("Control+a", "Meta+Shift+K", "Control++"). Optional ref/target (and frameId) focuses that element first; without one the key goes to whatever has focus. Waits for a navigation the key starts (Enter submitting a form). Returns result + fresh snapshot — confirm the effect.`,
+    {
+      key: z.string().min(1),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
+      tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
+    },
+    async ({ key, ref, target, tabId, frameId }, extra) => {
+      parseKeyCombo(key); // fail fast with INVALID_PARAMS
+      if (ref !== undefined && target !== undefined) throw new ExtAgentError('INVALID_PARAMS', 'pass at most one of ref or target');
+      const ctx = scoped(baseCtx, extra);
+      const r = await ctx.send('press', { key, ref, target, tabId, frameId });
+      return withSnapshot(ctx, { tabId, frameId }, r.result);
+    },
+  );
+
+  server.tool(
+    'browser_select_option',
+    `Choose option(s) of a native <select>. ${TARGET_HELP} option = the option's value or its visible label (exact), or an array for a multi-select. Fires input+change and reads the selection back (STATE_VERIFY_FAILED if the page reverts it). A custom dropdown (div/ARIA combobox) is not a <select>: click it open, then click the option. Returns result + fresh snapshot.`,
+    {
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
+      option: z.union([z.string(), z.array(z.string()).min(1)]),
+      tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
+    },
+    async ({ ref, target, option, tabId, frameId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
+      const r = await ctx.send('select_option', { ...elementParams(ref, target), option, tabId, frameId });
+      return withSnapshot(ctx, { tabId, frameId }, r.result);
+    },
+  );
+
+  server.tool(
+    'browser_set_checked',
+    `Set a checkbox, radio or switch (native or ARIA role) to checked:true|false. ${TARGET_HELP} A <label> target works too. Already in that state -> no click, changed:false. A visually hidden native input is toggled through its visible label. Reads the state back (STATE_VERIFY_FAILED if it did not stick). A radio cannot be unchecked — check another option. Returns result + fresh snapshot.`,
+    {
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
+      checked: z.boolean(),
+      tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
+    },
+    async ({ ref, target, checked, tabId, frameId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
+      const r = await ctx.send('set_checked', { ...elementParams(ref, target), checked, tabId, frameId });
+      return withSnapshot(ctx, { tabId, frameId }, r.result);
+    },
+  );
+
+  server.tool(
+    'browser_handle_dialog',
+    'Answer the NEXT JS dialog of the tab (alert / confirm / prompt / beforeunload "leave site?") — call it BEFORE the click/press/navigation that opens the dialog: a dialog that is already open cannot be answered by the agent. accept:true = OK/Leave, false = Cancel/Stay; promptText = the answer typed into a prompt. One-shot, stays armed for timeoutMs (default 30000, max 120000; a "debugging this tab" banner shows meanwhile); disarm:true cancels it. The command that triggered the dialog reports it as dialog:{type, message, accepted}. If an action fails with DIALOG_OPEN, the dialog opened unarmed: ask the user to answer it in the browser.',
+    {
+      accept: z.boolean(),
+      promptText: z.string().optional(),
+      timeoutMs: z.number().int().min(1000).max(120_000).optional(),
+      disarm: z.boolean().optional(),
+      tabId: z.number().int().optional(),
+    },
+    async ({ accept, promptText, timeoutMs, disarm, tabId }, extra) => {
+      const r = await scoped(baseCtx, extra).send('handle_dialog', { accept, promptText, timeoutMs, disarm, tabId });
+      return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
+    },
+  );
+
+  server.tool(
+    'browser_frames',
+    'List the frames of the active tab: [{frameId, url, title, name}] — frameId 0 is the top page. Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.',
+    { tabId: z.number().int().optional() },
+    async ({ tabId }, extra) => {
+      const r = await scoped(baseCtx, extra).send('frame_list', { tabId });
+      return { content: [{ type: 'text', text: JSON.stringify(r.result, null, 1) }] };
     },
   );
 

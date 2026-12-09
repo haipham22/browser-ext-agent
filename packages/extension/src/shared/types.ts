@@ -47,6 +47,14 @@ export interface PageCancel {
   cmdId: string;
 }
 
+/** content -> SW: a JS dialog opened/closed in the page (R6, dialog-main.ts) */
+export interface DialogNotice {
+  type: 'dialog_notice';
+  phase: 'open' | 'closed';
+  kind: 'alert' | 'confirm' | 'prompt';
+  message: string;
+}
+
 export type CommandResult =
   | { ok: true; result: unknown }
   | { ok: false; error: { code: string; message: string } };

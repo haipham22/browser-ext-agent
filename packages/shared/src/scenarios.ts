@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ExtAgentError } from './errors.js';
 import { scenarioStepSchema, targetSchema, type ScenarioStep } from './protocol.js';
 import { normalizeWaitParams } from './wait.js';
+import { parseKeyCombo } from './keys.js';
 
 /**
  * Saved scenarios (ROADMAP R8, D33/D42): a flow the agent finished once, saved
@@ -16,7 +17,19 @@ import { normalizeWaitParams } from './wait.js';
  */
 
 /** Actions a saved scenario may contain — tab ids and screenshots do not replay. */
-export const SCENARIO_ACTIONS = ['navigate', 'click', 'type', 'scroll', 'snapshot', 'wait_for', 'eval_js', 'tab_new'] as const;
+export const SCENARIO_ACTIONS = [
+  'navigate',
+  'click',
+  'type',
+  'press',
+  'select_option',
+  'set_checked',
+  'scroll',
+  'snapshot',
+  'wait_for',
+  'eval_js',
+  'tab_new',
+] as const;
 
 export const SCENARIO_NAME = /^[A-Za-z0-9][\w .-]{0,63}$/;
 const PARAM_NAME = /^[A-Za-z_]\w{0,39}$/;
@@ -92,7 +105,10 @@ function checkStep(s: ScenarioStep, n: number): ScenarioStep {
   if ('ref' in params) {
     throw invalid(`${at}: refs die with their snapshot — use target {role, name} / {text} / {selector} instead`);
   }
-  if (s.action === 'click' || s.action === 'type') {
+  if ('frameId' in params) {
+    throw invalid(`${at}: frame ids change on every page load — saved scenarios act on the top frame only`);
+  }
+  if (s.action === 'click' || s.action === 'type' || s.action === 'select_option' || s.action === 'set_checked') {
     const t = targetSchema.safeParse(params.target);
     if (!t.success) throw invalid(`${at}: needs a target {role, name} / {text} / {selector}`);
   }
@@ -104,6 +120,10 @@ function checkStep(s: ScenarioStep, n: number): ScenarioStep {
         `${at}: target ${targetText(params)} looks like a secret field — make its text a {{param}}`,
       );
     }
+  }
+  if (s.action === 'press') {
+    if (typeof params.key !== 'string') throw invalid(`${at}: needs key`);
+    if (!hasPlaceholder(params.key)) parseKeyCombo(params.key);
   }
   if (s.action === 'navigate' && typeof params.url !== 'string') throw invalid(`${at}: needs url`);
   if (s.action === 'eval_js' && typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
