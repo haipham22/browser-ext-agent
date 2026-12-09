@@ -1,6 +1,13 @@
+---
+title: Privacy Policy
+permalink: /privacy-policy.html
+redirect_from:
+  - /privacy-policy/
+---
+
 # Privacy Policy — Browser Ext Agent
 
-Last updated: 2026-12-01
+Last updated: 2026-12-10
 
 Browser Ext Agent is a developer tool: it connects an AI agent running on your
 own machine to your own browser, so the agent can debug and test web apps while
