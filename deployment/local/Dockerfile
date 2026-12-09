@@ -1,7 +1,7 @@
 # Image for Docker MCP Toolkit / `docker mcp gateway`.
 # Multi-stage: the builder bundles bin/mcp.js from source (it is not committed,
 # D39); the runtime stage below stays minimal.
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /src
 RUN npm install -g pnpm@11
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -16,11 +16,11 @@ COPY packages/server/make-bin.mjs packages/server/
 COPY packages/shared/src packages/shared/src
 RUN node packages/server/make-bin.mjs
 #
-# node:22-alpine + tarball-extracted playwright-core: the bundle is pure JS
+# node:24-alpine (same major as dev + CI) + tarball-extracted playwright-core: the bundle is pure JS
 # and playwright-core only connects over CDP to the host's Chrome (it never
 # launches browsers here), so no glibc, no browsers, no package manager in
 # the image. Pins must be bumped together with packages/server/package.json.
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 
 COPY --from=builder /src/packages/server/bin/mcp.js /app/mcp.js
