@@ -1,6 +1,6 @@
 /**
- * Registry ref -> element. Ref ổn định trong vòng đời trang:
- * cùng element -> cùng ref (element xong -> WeakRef thu hồi).
+ * Registry ref -> element. Refs are stable within the page lifecycle:
+ * same element -> same ref (removed element -> reclaimed by WeakRef).
  */
 const refToEl = new Map<string, WeakRef<Element>>();
 const elToRef = new WeakMap<Element, string>();

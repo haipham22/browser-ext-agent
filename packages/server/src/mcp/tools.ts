@@ -64,14 +64,14 @@ interface SnapshotResult {
   nextOffset?: number | null;
 }
 
-/** Footer pagination — agent tự biết gọi trang kế bằng offset nào. */
+/** Pagination footer — tells the agent which offset to request next. */
 function snapshotFooter(s: SnapshotResult): string {
   if (!s.total || !s.nextOffset) return '';
   const shown = s.nextOffset;
   return `\n\n(page 1-${shown} of ${s.total} entries — next page: browser_snapshot {offset: ${shown}})`;
 }
 
-/** Sau navigate/click/type tự kèm snapshot (D11) — agent có vòng lặp nhìn->hành động. */
+/** Auto-append snapshot after navigate/click/type (D11) — gives agent an observe->act loop. */
 async function withSnapshot(
   ctx: ToolCtx,
   params: Record<string, unknown>,
@@ -81,7 +81,7 @@ async function withSnapshot(
   try {
     snap = await ctx.send('snapshot', params);
   } catch {
-    // snapshot fail (vd ref stale, trang đang navigation) -> vẫn trả kết quả chính
+    // snapshot failed (e.g. stale ref, page navigating) -> still return primary result
   }
   const lines: string[] = [];
   lines.push(typeof result === 'string' ? result : JSON.stringify(result));

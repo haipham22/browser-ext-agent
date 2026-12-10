@@ -52,8 +52,8 @@ async function init(): Promise<void> {
   (el('server-url') as HTMLInputElement).addEventListener('change', save);
   (el('ext-token') as HTMLInputElement).addEventListener('change', save);
 
-  // toggle = gesture duy nhất: bật thì save server-url/token trước khi nối;
-  // sendMessage -> SW syncConnection (storage change riêng không trigger SW)
+  // toggle = single consent gesture: save server-url/token before connecting;
+  // sendMessage -> SW syncConnection (storage change alone does not trigger SW)
   (el('enabled') as HTMLInputElement).addEventListener('change', async (ev) => {
     const on = (ev.target as HTMLInputElement).checked;
     if (on) await save();

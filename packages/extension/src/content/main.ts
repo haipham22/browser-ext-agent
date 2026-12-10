@@ -105,7 +105,7 @@ chrome.runtime.onMessage.addListener(
       }
       sendResponse(reply);
     })();
-    return true; // giữ kênh message mở cho sendResponse async
+    return true; // keep message channel open for async sendResponse
   },
 );
 

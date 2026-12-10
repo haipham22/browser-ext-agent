@@ -148,7 +148,7 @@ export class WsServer {
     return this.currentConfig;
   }
 
-  /** Đặt secret config (nạp từ file config ở server, đẩy xuống extension). */
+  /** Set secret config (loaded from server config file, pushed to extension). */
   setSecretConfig(cfg: SecretConfig): void {
     this.currentConfig = secretConfigSchema.parse(cfg);
     if (this.isExtensionConnected) {
@@ -159,12 +159,12 @@ export class WsServer {
           params: { config: this.currentConfig },
         },
         () => {}, // fire-and-forget
-        () => {}, // ngắt kết nối thì thôi, config sẽ đẩy lại khi connect
+        () => {}, // ignore if disconnected; config will be pushed on next connect
       );
     }
   }
 
-  /** Gửi command tới extension, trả qua callback; reply id = command id. */
+  /** Send command to extension, resolve via callback; reply id = command id. */
   dispatch(
     command: Command,
     reply: (r: AgentResponse) => void,
@@ -179,7 +179,7 @@ export class WsServer {
       fail(new Error(`EXTENSION_OUTDATED: ${issue}`)); // never reaches the page
       return;
     }
-    // Nếu có command cũ cùng id (không nên xảy ra) -> fail sạch.
+    // Fail cleanly if an older command has the same id (should not happen).
     const prev = this.pending.get(command.id);
     if (prev) {
       clearTimeout(prev.timer);
@@ -234,7 +234,7 @@ export class WsServer {
   }
 
   private onConnection(ws: WebSocket, req: { url?: string }): void {
-    // Token check: bắt buộc khi server bind ngoài localhost (D13).
+    // Token check: required when server binds outside localhost (D13).
     const url = new URL(req.url ?? '/', 'http://x');
     if (this.extToken) {
       if (!wsTokenOk(url.searchParams.get('token'), this.extToken)) {
@@ -292,7 +292,7 @@ export class WsServer {
       this.peers.add(ws);
       return;
     }
-    // Connection mới thắng connection cũ (reload extension...).
+    // Newer connection replaces older one (e.g. extension reload).
     if (this.socket && this.socket !== ws) {
       this.rejectPending('EXTENSION_NOT_CONNECTED');
       this.socket.close(4000, 'replaced by new connection');
@@ -320,7 +320,7 @@ export class WsServer {
       try {
         parsed = JSON.parse(String(data));
       } catch {
-        return; // frame rác -> bỏ qua, không kill connection
+        return; // malformed frame -> ignore without killing connection
       }
       const caps = capabilitiesSchema.safeParse(parsed);
       if (caps.success) {
@@ -345,7 +345,7 @@ export class WsServer {
     });
 
     ws.on('error', () => {
-      // close event sẽ chạy sau error -> dọn dẹp ở đó.
+      // close event fires after error -> cleanup happens there.
     });
   }
 

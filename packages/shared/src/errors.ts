@@ -1,6 +1,6 @@
 /**
- * Error codes tập trung — mọi tầng dùng đúng bảng này (CONVENTIONS §5).
- * Client (extension / agent) map code -> message, không tự chế code mới.
+ * Centralized error codes — every layer uses this table (CONVENTIONS §5).
+ * Clients (extension / agent) map code -> message; do not invent new codes.
  */
 export const ERROR_CODES = {
   EXTENSION_NOT_ENABLED:

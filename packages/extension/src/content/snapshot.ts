@@ -10,7 +10,7 @@ import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, 
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template']);
-// Container trung gian được in ra để agent thấy CÂY (nhóm nào chứa nút nào)
+// Intermediate containers are printed so the agent sees the TREE (which group holds which button)
 const STRUCTURAL_TAGS = new Set([
   'nav',
   'header',
@@ -30,7 +30,7 @@ const MAX_TEXT = 80;
 // only interactive/text-bearing nodes print, so depth itself costs no noise.
 const MAX_NODES = 100_000;
 let visited = 0;
-/** Số entry tối đa mỗi trang snapshot — agent lật bằng offset (pagination). */
+/** Max entries per snapshot page — agent paginates via offset. */
 export const SNAPSHOT_PAGE_SIZE = 200;
 
 export interface SnapshotLine {
@@ -86,9 +86,9 @@ export function buildSnapshot(
           .map((n) => n.textContent ?? '')
           .join(' ')), config.sensitivePatterns);
 
-    // element đã in tên -> con cháu chỉ text có thể trùng, nhưng KHÔNG drop
-    // text: big clickable cards có name=textContent mà text con vẫn cần
-    // (tinhte post body mất nếu suppress); chỉ drop khi thật sự không có gì
+    // element already printed a name -> text-only descendants may overlap, but do NOT drop
+    // text: big clickable cards have name=textContent while child text is still needed
+    // (e.g. post body would be lost if suppressed); only drop when truly empty
     if (suppressText && !isInteractive && !STRUCTURAL_TAGS.has(tag) &&
         !TEXT_TAGS.has(tag) && tag !== 'p' && tag !== 'li' && tag !== 'span' &&
         el.children.length === 0 && !text) {
@@ -121,9 +121,9 @@ export function buildSnapshot(
       for (const child of kids) walk(child, depth + 1, !masked && !!name);
       return;
     } else if (STRUCTURAL_TAGS.has(tag)) {
-      // dòng nhóm: agent nhìn thấy phân cấp, form/table còn có ref để type/đọc.
-      // Tên structural CHỈ lấy aria-label — textContent của nav/ul là toàn bộ
-      // nội dung nhóm, in ra là nhiễu.
+      // group line: agent sees hierarchy; form/table also gets a ref for typing/reading.
+      // Structural names use aria-label ONLY — nav/ul textContent is the entire
+      // group's content, which would be noisy if printed.
       const shallow = oneLine(el.getAttribute('aria-label') ?? '');
       if (tag === 'form' || tag === 'table' || tag === 'details') {
         const ref = registerRef(el);
@@ -154,8 +154,8 @@ export function buildSnapshot(
   };
 
   walk(document.body, 0);
-  // pagination theo offset: walk đủ DOM rồi mới cắt — refs ổn định,
-  // agent lấy trang kế tiếp bằng offset (không phụ thuộc scroll position)
+  // offset pagination: walk the full DOM before slicing so refs stay stable,
+  // and the agent fetches the next page by offset (independent of scroll position)
   const total = lines.length;
   const page = lines.slice(offset, offset + limit);
   const nextOffset = offset + limit < total ? offset + limit : null;

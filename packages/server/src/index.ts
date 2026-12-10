@@ -35,10 +35,10 @@ function pkgVersion(): string {
 const cfg = loadConfig();
 const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 
-// Multi-session (D23): nhiều Claude session spawn server cùng lúc — chỉ MỘT
-// process giữ port và nối với extension (owner); các process còn lại chạy
-// proxy mode, forward lệnh qua WS tới owner. Owner chết → một proxy tự lên
-// làm owner, extension tự reconnect lại trong backoff.
+// Multi-session (D23): multiple Claude sessions spawn servers concurrently — only ONE
+// process holds the port and connects to the extension (owner); the rest run in
+// proxy mode, forwarding commands over WS to the owner. If owner dies, a proxy
+// promotes itself to owner and the extension reconnects within backoff.
 type SendFn = (
   action: string,
   params?: Record<string, unknown>,
@@ -156,7 +156,7 @@ async function wsServerReady(): Promise<void> {
   } catch {
     transport.ws?.close();
     transport.ws = null;
-    // serving MCP trước khi peer nối xong = tool call rơi vào bridge chết (race)
+    // serving MCP before peer connects = tool calls hit a dead bridge (race)
     await becomeProxy();
   }
 }
@@ -191,7 +191,7 @@ function showBanner(): void {
   );
 }
 
-// graceful shutdown (CONVENTIONS §6): ngừng nhận mới, đóng resource cuối cùng
+// graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 function shutdown(): void {
