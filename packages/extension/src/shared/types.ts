@@ -1,4 +1,4 @@
-import type { SecretConfig } from '@haipham22/browser-ext-agent-shared';
+import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 
 /** Keys trong chrome.storage — 1 chỗ duy nhất, không rải string magic. */
 export const STORAGE_KEYS = {
@@ -8,6 +8,7 @@ export const STORAGE_KEYS = {
   CONN_STATUS: 'connStatus',
   SERVER_URL: 'serverUrl',
   EXT_TOKEN: 'extToken',
+  /** session (TRUSTED_CONTEXTS only): last secret config the server pushed — reloaded on SW start */
   SECRET_CONFIG: 'secretConfig',
   /** session: ActivityEntry[] ring buffer shown in the side panel (D32) */
   ACTIVITY_LOG: 'activityLog',
@@ -43,6 +44,14 @@ export interface PageCommand {
   params: Record<string, unknown>;
   /** server command id — lets a later PageCancel stop this action's waits (R4) */
   cmdId?: string;
+  /** the SW's current secret config, sent with every command (D49) */
+  config?: SecretConfig;
+}
+
+/** Config a page command runs under (D49). Missing = empty (no server config pushed yet). */
+export function commandConfig(msg: Pick<PageCommand, 'config'>): SecretConfig {
+  const r = secretConfigSchema.safeParse(msg.config ?? {});
+  return r.success ? r.data : secretConfigSchema.parse({});
 }
 
 /** SW -> content: stop the waits of a running command (R4). */

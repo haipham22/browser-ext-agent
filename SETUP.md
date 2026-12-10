@@ -35,7 +35,7 @@ cd ../..
 node packages/server/dist/index.js
 ```
 
-Expected log (stderr): timestamped lines such as `07:53:05 INFO  listening ws=ws://localhost:8765 mcp=stdio` and `MCP ready transport=stdio`, then — when started from a terminal or with `--http` — a block listing the Server URL + token for the extension and the `claude mcp add` command for agents (with this machine's LAN IPs when bound to `0.0.0.0`). `extension connected` / `extension rejected: wrong token` / `agent connected` lines follow as clients come and go.
+Expected log (stderr): timestamped lines such as `07:53:05 INFO  listening ws=ws://localhost:8765 mcp=stdio` and `MCP ready transport=stdio`, then — when started from a terminal or with `--http` — a block listing the Server URL + token for the extension and the `claude mcp add` command for agents (with this machine's LAN IPs when bound to `0.0.0.0`). `extension connected` / `extension rejected: wrong token` / `agent connected` lines follow as clients come and go; `refused a WebSocket from origin …` means a web page tried to connect and was blocked. Bound outside loopback, the server also warns that traffic is unencrypted: use a trusted network, or an SSH tunnel (`ssh -N -L 8765:localhost:8765 <host>`) with the default localhost bind.
 
 The first start generates a token and saves it to `~/.config/browser-ext-agent/token`; later starts reuse it. Show it with `cat ~/.config/browser-ext-agent/token` — you paste it into the extension once.
 

@@ -6,6 +6,7 @@ import {
   normalizeWaitParams,
   wireMessage,
   secretConfigSchema,
+  isBlockedUrl,
   type Command,
   type SecretConfig,
 } from '@haipham22/browser-ext-agent-shared';
@@ -21,11 +22,12 @@ import { createActivityLog, shouldLog } from './activity-log.js';
 import { createCommandQueue, abortableSleep, CancelledError } from './command-queue.js';
 import { createScenarioStore, sha256Hex } from './scenario-store.js';
 import { createRunJournal } from './run-journal.js';
-import { compilePatterns } from '../content/redact.js';
+import { compilePatterns, redactText } from '../content/redact.js';
 import { createDebuggerPool } from './debugger-pool.js';
 import { createDialogArms } from './dialog-arm.js';
 import { createOpenDialogs } from './open-dialogs.js';
 import { choosePageTab, createFocusEmulation, type PageTabChoice } from './background-tabs.js';
+import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabBlocked, tabListView } from './domain-guard.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -35,12 +37,19 @@ declare const __BEA_REVISION__: string;
  * Chỉ nối WS khi user bật trong popup (D9).
  */
 
-// content script đọc được storage.session sau setAccessLevel
-chrome.storage.session.setAccessLevel({
-  accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS',
-});
+// storage.session holds the activity log, secret-field hashes and the secret config:
+// extension pages only — content scripts get the config with each command (A5, D49)
+void chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
 let secretConfig: SecretConfig | null = null;
+// a restarted SW must not run a command with NO blockedDomains before the server re-pushes them
+const configLoaded: Promise<void> = chrome.storage.session.get(STORAGE_KEYS.SECRET_CONFIG).then(
+  (o) => {
+    const parsed = secretConfigSchema.safeParse(o[STORAGE_KEYS.SECRET_CONFIG]);
+    if (!secretConfig && parsed.success) secretConfig = parsed.data;
+  },
+  (e: unknown) => console.error('secret config load', e),
+);
 
 // per-tab serial lanes + cancel (R4)
 const queue = createCommandQueue();
@@ -121,6 +130,8 @@ async function getEnabled(): Promise<boolean> {
 
 // side-panel activity log (D32)
 const activity = createActivityLog({
+  // the side panel shows params/results: same sensitivePatterns as page text (A5)
+  redact: (s) => redactText(s, compilePatterns(secretConfig)),
   load: async () => (await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] ?? [],
   save: (entries) => chrome.storage.session.set({ [STORAGE_KEYS.ACTIVITY_LOG]: entries }),
 });
@@ -198,6 +209,12 @@ async function handleServerMessage(raw: string): Promise<void> {
     return;
   }
   if (cmd.action === 'apply_config') {
+    // only WsServer itself sends these (ids cfg-/ka-); the server already drops them from
+    // tool calls and peers (A2) — this is a second fence, not the only one
+    if (!/^(cfg|ka)-/.test(String(cmd.id))) {
+      console.warn('[bea] apply_config with a foreign id ignored', cmd.id);
+      return;
+    }
     const parsed = secretConfigSchema.safeParse(cmd.params?.config);
     if (parsed.success) {
       secretConfig = parsed.data;
@@ -265,12 +282,23 @@ async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise<unknow
   return routeCommand({ ...cmd, params: p }, signal);
 }
 
+/** A3: the tab a page-touching command will act on must not be on a blocked domain right now. */
+async function guardTab(action: string, p: Record<string, unknown>): Promise<void> {
+  await configLoaded;
+  if (!DOMAIN_GUARDED_ACTIONS.has(action) || !secretConfig?.blockedDomains.length) return;
+  let tabId: number;
+  if (action === 'handle_dialog') tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
+  else tabId = await getPageTabId(p);
+  assertTabAllowed(await chrome.tabs.get(tabId), secretConfig.blockedDomains);
+}
+
 /** Route 1 command tới chrome.* hoặc content script. Trả result (không bọc ok). */
 async function routeCommand(
   cmd: { id: string; action: string; params: Record<string, unknown> },
   signal: AbortSignal,
 ): Promise<unknown> {
   const p = cmd.params;
+  await guardTab(cmd.action, p);
   switch (cmd.action) {
     case 'navigate': {
       const url = String(p.url);
@@ -280,14 +308,14 @@ async function routeCommand(
       return navigate(url, p.tabId as number | undefined, signal);
     }
     case 'tab_list':
-      return (await chrome.tabs.query({})).map((t) => ({
-        id: t.id,
-        title: t.title,
-        url: t.url,
-        active: t.active,
-      }));
-    case 'tab_new':
-      return chrome.tabs.create({ url: p.url as string | undefined, active: true });
+      return tabListView(await chrome.tabs.query({}), blockedDomains());
+    case 'tab_new': {
+      const url = p.url as string | undefined;
+      if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
+      const tab = await chrome.tabs.create({ url, active: true });
+      // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
+      return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
+    }
     case 'tab_select': {
       const id = p.tabId as number;
       await chrome.tabs.update(id, { active: true });
@@ -425,16 +453,12 @@ async function getActiveTabId(): Promise<number> {
   return tab.id;
 }
 
+function blockedDomains(): string[] {
+  return secretConfig?.blockedDomains ?? [];
+}
+
 function isBlockedDomain(url: string): boolean {
-  if (!secretConfig?.blockedDomains.length) return false;
-  try {
-    const host = new URL(url).hostname;
-    return secretConfig.blockedDomains.some(
-      (d) => host === d || host.endsWith(`.${d}`),
-    );
-  } catch {
-    return true; // URL hỏng -> chặn mặc định
-  }
+  return isBlockedUrl(url, blockedDomains());
 }
 
 /** Navigate: đợi load xong (tabs.onUpdated, timeout 15s), trả title+url. */
@@ -450,6 +474,10 @@ async function navigate(url: string, tabId: number | undefined, signal: AbortSig
   if (!tab.id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
   await waitTabComplete(tab.id, 15_000, signal);
   const done = await chrome.tabs.get(tab.id);
+  // A3: the URL checked above may redirect onto a blocked domain — report no title/url then
+  if (tabBlocked(done, blockedDomains())) {
+    throw new PageError('DOMAIN_BLOCKED', `tab ${done.id} ended on a blocked domain after redirects`);
+  }
   return { tabId: done.id, title: done.title, url: done.url };
 }
 
@@ -583,7 +611,9 @@ async function captureOnce(tabId: number): Promise<string> {
 }
 
 /** Gửi message tới content script; script chưa có -> inject rồi thử lại 1 lần. */
-async function sendToPage(tabId: number, msg: PageCommand, frameId = 0): Promise<unknown> {
+async function sendToPage(tabId: number, command: PageCommand, frameId = 0): Promise<unknown> {
+  // the config travels with the command (D49): the page never runs one unconfigured
+  const msg: PageCommand = { ...command, config: secretConfig ?? undefined };
   // always address ONE frame: once content.js runs in child frames (R6), a
   // broadcast would be answered by whichever frame replies first
   try {

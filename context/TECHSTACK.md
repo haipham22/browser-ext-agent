@@ -64,7 +64,7 @@ node >= 20 (dev: 24.18) · typescript 5.7 · zod 3.24 · ws 8.18 ·
 | `make dev` | `pnpm dev:server` (server + MCP stdio) | ☐ thay bằng lệnh dưới |
 | `pnpm dev:server` | Chạy server (TS trực tiếp, node strip-types) | ✅ |
 | `pnpm build` | Typecheck + bundle cả workspace | ✅ |
-| `pnpm test` | vitest across all 3 packages (87 tests) | ✅ |
+| `pnpm test` | vitest across all 3 packages (171 tests) | ✅ |
 | `node packages/server/release/index.js` | Chạy bin đúng như `npx` sẽ chạy | ✅ |
 | `node packages/server/make-bin.mjs` | Bundle `packages/server/bin/mcp.js` (not committed, D39); also run by root `prepare` on `pnpm install` and on `npx github:...` installs | ✅ |
 | `pnpm --filter extension exec node compile.mjs` | Bundle extension → `packages/extension/release/` (load unpacked) | ✅ |

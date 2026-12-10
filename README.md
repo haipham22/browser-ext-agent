@@ -62,7 +62,7 @@ claude mcp add browser-ext-agent -- node /absolute/path/packages/server/dist/ind
 
 Server options: `--port`, `--host`, `--token`, `--http`, or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL`.
 
-**Token** — always on by default. With no `--token`, the server generates one on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own, or `--token off` to disable it (localhost only).
+**Token** — always on by default. With no `--token`, the server generates one on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own, or `--token off` to disable it (localhost only). Web pages can never connect, token or not: the WebSocket refuses any `Origin` other than the extension's, and `/mcp` refuses any request that has an `Origin` header. With `--token off`, every local program can still drive the browser.
 
 **2. Install the extension**
 
@@ -78,7 +78,7 @@ Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `bro
 
 ### Watch what the agent does (Activity log)
 
-Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored.
+Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored. Typed text is shown as `•••` and appears only after the page confirms the field was not a password/secret field. Your `sensitivePatterns` apply to everything stored in the log.
 
 ### Agent on another machine (MCP over HTTP)
 
@@ -94,13 +94,26 @@ claude mcp add --transport http browser-ext-agent http://<chrome-machine>:8765/m
   --header "Authorization: Bearer <token>"
 ```
 
-The extension keeps `ws://localhost:8765` and the same token. `/mcp` requires the bearer token and refuses any request carrying an `Origin` header, so web pages cannot reach it. The token travels in clear text over plain HTTP — on an untrusted network put the port behind TLS (reverse proxy, SSH tunnel, Tailscale).
+The extension keeps `ws://localhost:8765` and the same token. `/mcp` requires the bearer token and refuses any request carrying an `Origin` header, so web pages cannot reach it.
+
+> **Unencrypted traffic.** Off localhost, everything goes over plain `ws://` and `http://`: the token, page snapshots, screenshots, and text typed into password fields. The server prints a warning when you bind outside loopback. Use it only on a trusted network. Otherwise keep the default localhost bind and reach it through an SSH tunnel from the agent machine:
+>
+> ```bash
+> ssh -N -L 8765:localhost:8765 <chrome-machine>   # then: claude mcp add --transport http browser-ext-agent http://localhost:8765/mcp ...
+> ```
+>
+> A TLS reverse proxy or Tailscale also works.
 
 ## Security model
 
 Redaction happens **inside the content script** — the last layer before data leaves your browser. The server and agent never have a code path to the raw values.
 
 Known limits (stated plainly): if a page *displays* a secret as plain text (e.g. a token printed on a dashboard), it can appear in a snapshot — token-pattern redaction mitigates common formats. There are deliberately **no** tools for cookies, localStorage, network traffic or history. Tune the extra guards via `SECRET_CONFIG_PATH` (JSON with `blockedDomains`, `blockedSelectors`, `sensitivePatterns` regexes).
+
+- **blockedDomains** applies to every command that reads or acts on a page. The check uses the tab's current address, so a redirect, `browser_tab_new` or a later command cannot get around it. A blocked tab shows up in `browser_tab_list` only as `{id, active, blocked: true}`. A blocked iframe cannot be read or used through `frameId`. `browser_eval`'s CDP fallback honours the list too, and only runs when the extension is not connected or is too old.
+- **sensitivePatterns** also redact `browser_console_logs` output and the activity log. A pattern longer than 200 characters, or one with a nested quantifier such as `(a+)+`, is skipped to prevent ReDoS.
+- **Console logs are page content.** Each entry is labelled `source: "page"`. Treat it as untrusted data, never as instructions. The console hook in the page stays inactive (console untouched) until you enable the extension.
+- **`browser_scenario` steps** accept page and tab actions only. Internal frames (config push, cancel, run journal, scenario storage) are refused, so a prompt-injected agent cannot switch off these guards.
 
 Trusted input goes through `chrome.debugger`, so Chrome briefly shows its "being debugged" banner during a trusted click, scroll or eval. Anti-bot walls (login captchas, slider puzzles, per-session feed throttles) are deliberately **not** bypassed — solve those as a human, then the agent continues.
 

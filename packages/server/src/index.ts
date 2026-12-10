@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { WebSocket } from 'ws';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -8,13 +6,13 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { loadConfig } from './config.js';
 import { WsServer, type ExtensionEvent } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
-import { unwrapPeerEnvelope } from './peer-envelope.js';
+import { createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl } from './peer-client.js';
 import { registerTools, type SendCommand } from './mcp/tools.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
 import { log, printBlock } from './log.js';
-import { buildBanner, lanIPv4s } from './banner.js';
+import { CLEARTEXT_WARNING, buildBanner, isLoopback, lanIPv4s } from './banner.js';
 import { localExtensionRevision } from './revision.js';
 
 /**
@@ -67,6 +65,8 @@ function onExtensionChange(event: ExtensionEvent, detail?: string): void {
       return log.info(`extension capabilities ok (${detail})`);
     case 'outdated':
       return log.warn(`extension incompatible: ${detail} — tool calls fail with EXTENSION_OUTDATED until then`);
+    case 'forbidden_origin':
+      return log.warn(`refused a WebSocket from origin ${detail} — only the extension (or a local program without Origin) may connect`);
     case 'rejected':
       return log.warn(
         'extension rejected: wrong token — the popup token must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
@@ -80,7 +80,11 @@ function makeMcpServer(): McpServer {
     { name: 'browser-ext-agent', version: pkgVersion() },
     { capabilities: { tools: {} } },
   );
-  registerTools(server, { send: (a, p, o) => transport.send(a, p, o), cdpUrl: cfg.cdpUrl });
+  registerTools(server, {
+    send: (a, p, o) => transport.send(a, p, o),
+    cdpUrl: cfg.cdpUrl,
+    blockedDomains: () => secretConfig.blockedDomains,
+  });
   return server;
 }
 
@@ -101,81 +105,42 @@ function becomeOwner(): void {
   transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
 }
 
+const noOwner: SendFn = () => Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable'));
+// consecutive proxy attempts that never reached an owner (B3)
+let proxyFailures = 0;
+
 function becomeProxy(): Promise<void> {
   transport.ws = null;
-  let resolveProxyReady: () => void = () => {};
-  // peer phải mang token như extension — owner từ chối connection không token khi bind ngoài localhost (D13)
-  const auth = cfg.extToken ? `&token=${encodeURIComponent(cfg.extToken)}` : '';
-  const peer = new WebSocket(`ws://localhost:${cfg.port}?role=peer${auth}`);
-  const pending = new Map<string, { resolve: (r: { result?: unknown }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
-  peer.on('message', (data: unknown) => {
-    let r: { id?: string; result?: unknown; ok?: boolean; error?: { code: string; message: string } };
-    try {
-      r = JSON.parse(String(data));
-    } catch {
-      return;
-    }
-    const entry = r.id ? pending.get(r.id) : undefined;
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    pending.delete(r.id!);
-    const inner = unwrapPeerEnvelope(r);
-    if (inner.ok) entry.resolve({ result: inner.result });
-    else entry.reject(new Error(`${inner.error?.code ?? 'COMMAND_TIMEOUT'}: ${inner.error?.message ?? 'peer error'}`));
+  transport.send = noOwner;
+  const url = peerUrl(cfg.host, cfg.port, cfg.extToken);
+  return new Promise<void>((resolveProxyReady) => {
+    const client = createPeerClient(url, {
+      onOpen: () => {
+        proxyFailures = 0;
+        transport.send = client.send as SendFn;
+        log.info('proxy mode — another browser-ext-agent owns the port', { forward: url.replace(/token=[^&]*/, 'token=***') });
+        if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
+        resolveProxyReady();
+      },
+      onClose: (wasOpen) => {
+        // closed before open — resolve anyway so main does not hang; tool calls fail cleanly meanwhile
+        resolveProxyReady();
+        transport.send = noOwner; // B4: never write into the dead link
+        if (!wasOpen) proxyFailures++;
+        const delay = nextAttemptDelay(proxyFailures, wasOpen);
+        if (delay === null) {
+          log.error(`giving up: port ${cfg.port} is taken but no owner answers at ${ownerDialHost(cfg.host)} after ${proxyFailures} attempts — free the port or fix --host, then restart`);
+          return;
+        }
+        if (!wasOpen) log.warn(`cannot reach the owner server at ${ownerDialHost(cfg.host)}:${cfg.port} — retry in ${delay / 1000}s`);
+        // the owner vanished (or never answered) — try to take the port (the extension reconnects to it)
+        setTimeout(() => {
+          becomeOwner();
+          void wsServerReady();
+        }, delay);
+      },
+    });
   });
-  peer.on('open', () => {
-    transport.send = (action, params = {}, opts = {}) => {
-      // unique across proxies: the owner keys its pending map by this id
-      const id = `peer-${randomUUID()}`;
-      const { signal, run } = opts;
-      if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED'));
-      return new Promise<{ result?: unknown }>((resolve, reject) => {
-        // owner cancels on the extension side and answers COMMAND_CANCELLED (R4)
-        const cancel = (): void => {
-          if (peer.readyState === 1) peer.send(JSON.stringify({ id: `cancel-${id}`, action: 'cancel', params: { id } }));
-        };
-        signal?.addEventListener('abort', cancel, { once: true });
-        const settle = (): void => signal?.removeEventListener('abort', cancel);
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          settle();
-          cancel();
-          reject(new Error('COMMAND_TIMEOUT: peer request timed out'));
-        }, 30_000);
-        pending.set(id, {
-          resolve: (r) => {
-            settle();
-            resolve(r);
-          },
-          reject: (e) => {
-            settle();
-            reject(e);
-          },
-          timer,
-        });
-        peer.send(JSON.stringify({ id, action, params, ...(run ? { run } : {}) }));
-      });
-    };
-    log.info('proxy mode — another browser-ext-agent owns the port', { forward: `ws://localhost:${cfg.port}` });
-    if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
-    resolveProxyReady();
-  });
-  // đóng trước khi open (owner chết) — resolve luôn để main không treo;
-  // close handler ở dưới sẽ tự re-bind owner, tool call tạm thời lỗi sạch
-  peer.on('close', () => resolveProxyReady());
-  const proxyReady = new Promise<void>((resolve) => {
-    resolveProxyReady = resolve;
-  });
-  peer.on('close', () => {
-    // owner biến mất — thử lên làm owner (extension sẽ reconnect về 8765)
-    setTimeout(() => {
-      peer.removeAllListeners();
-      becomeOwner();
-      void wsServerReady();
-    }, 2_000);
-  });
-  peer.on('error', () => {});
-  return proxyReady;
 }
 
 async function wsServerReady(): Promise<void> {
@@ -183,6 +148,7 @@ async function wsServerReady(): Promise<void> {
   if (!ws) return;
   try {
     await ws.waitForListening();
+    proxyFailures = 0;
     log.info('listening', {
       ws: `ws://${cfg.host}:${cfg.port}`,
       mcp: cfg.http ? `http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH}` : 'stdio',
@@ -197,7 +163,8 @@ async function wsServerReady(): Promise<void> {
 
 /** Token source on one log line; the secret itself goes into the banner. */
 function logToken(): void {
-  if (!cfg.extToken) return log.warn('token off — any local process can drive the browser');
+  // web pages cannot (WS Origin check, A1; /mcp refuses Origin) — but any local program can
+  if (!cfg.extToken) return log.warn('token off — any local process (not web pages) can drive the browser');
   const a = cfg.autoToken;
   if (!a) return log.info('token from --token / EXT_TOKEN');
   if (!a.persisted) return log.warn(`could not write ${a.path} — token changes on every restart`);
@@ -242,6 +209,7 @@ async function main(): Promise<void> {
   becomeOwner();
   await wsServerReady();
   logToken();
+  if (!isLoopback(cfg.host)) log.warn(`bound to ${cfg.host} — ${CLEARTEXT_WARNING}`);
   if (cfg.http) {
     // daemon mode: no stdio (stdin is usually closed under Docker/systemd)
     log.info('MCP ready', { transport: 'http' });

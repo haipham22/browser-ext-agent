@@ -1,3 +1,5 @@
+import { SENSITIVE_FIELD } from '@haipham22/browser-ext-agent-shared';
+
 import type { ActivityEntry } from '../shared/types.js';
 
 /**
@@ -18,15 +20,35 @@ export function shouldLog(action: string): boolean {
   return action !== 'apply_config';
 }
 
-function clipDeep(v: unknown, depth = 0): unknown {
-  if (typeof v === 'string') return clip(v);
+const same = (s: string): string => s;
+
+function clipDeep(v: unknown, redact: (s: string) => string, depth = 0): unknown {
+  if (typeof v === 'string') return clip(redact(v));
   if (depth >= 3 || v === null || typeof v !== 'object') return v;
-  if (Array.isArray(v)) return v.slice(0, 20).map((x) => clipDeep(x, depth + 1));
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDeep(x, depth + 1)]));
+  if (Array.isArray(v)) return v.slice(0, 20).map((x) => clipDeep(x, redact, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDeep(x, redact, depth + 1)]));
 }
 
-export function summarizeParams(p: Record<string, unknown> | undefined): Record<string, unknown> {
-  return (clipDeep(p ?? {}) as Record<string, unknown>) ?? {};
+export function summarizeParams(p: Record<string, unknown> | undefined, redact: (s: string) => string = same): Record<string, unknown> {
+  return (clipDeep(p ?? {}, redact) as Record<string, unknown>) ?? {};
+}
+
+export const TYPED_MASK = '•••';
+
+/**
+ * A5: the text of a `type` is stored masked when the row is written — the
+ * command has not yet said whether the field was secret. finish() puts it back
+ * only after the page answered `sensitive` false and the target does not look
+ * secret by name (D49).
+ */
+export function maskTypedText(action: string, p: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (action !== 'type' || p?.text == null) return p;
+  return { ...p, text: TYPED_MASK };
+}
+
+function typedTextMayShow(p: Record<string, unknown>, result: unknown): boolean {
+  if ((result as { sensitive?: unknown } | null | undefined)?.sensitive === true) return false;
+  return !SENSITIVE_FIELD.test(JSON.stringify(p.target ?? '') + String(p.ref ?? ''));
 }
 
 /** One-line "what" for the row: url, ref/target + text, expression, direction, tab. */
@@ -65,6 +87,8 @@ export function summarizeResult(action: string, result: unknown): string {
 }
 
 export interface ActivityLogDeps {
+  /** applied to every stored string (target, params, summary, error) — the user's sensitivePatterns */
+  redact?: (s: string) => string;
   load(): Promise<ActivityEntry[]>;
   save(entries: ActivityEntry[]): unknown;
   now?: () => number;
@@ -83,6 +107,9 @@ export interface ActivityLog {
 export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
   const now = deps.now ?? Date.now;
   const max = deps.max ?? MAX_ENTRIES;
+  const redact = deps.redact ?? same;
+  // unmasked type params, memory only, until the command finishes
+  const typed = new Map<string, Record<string, unknown>>();
   let entries: ActivityEntry[] = [];
   let seq = 0;
   const pending: (() => void)[] = [];
@@ -112,14 +139,16 @@ export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
     start(cmd) {
       const id = `${now()}-${++seq}`;
       const ts = now();
+      const shown = maskTypedText(cmd.action, cmd.params);
+      if (shown !== cmd.params && cmd.params) typed.set(id, cmd.params);
       mutate(() => {
         entries.push({
           id,
           ts,
           kind: 'command',
           action: cmd.action,
-          target: targetOf(cmd.params),
-          params: summarizeParams(cmd.params),
+          target: redact(targetOf(shown)),
+          params: summarizeParams(shown, redact),
           status: 'running',
         });
       });
@@ -127,16 +156,22 @@ export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
     },
     finish(id, outcome) {
       const end = now();
+      const original = typed.get(id);
+      typed.delete(id);
       mutate(() => {
         const e = entries.find((x) => x.id === id);
         if (!e) return;
         e.ms = end - e.ts;
         if (outcome.ok) {
           e.status = 'ok';
-          e.summary = summarizeResult(e.action, outcome.result);
+          e.summary = redact(summarizeResult(e.action, outcome.result));
+          if (original && typedTextMayShow(original, outcome.result)) {
+            e.target = redact(targetOf(original));
+            e.params = summarizeParams(original, redact);
+          }
         } else {
           e.status = 'error';
-          e.error = clip(outcome.error);
+          e.error = clip(redact(outcome.error));
         }
       });
     },

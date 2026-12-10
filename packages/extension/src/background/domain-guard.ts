@@ -1,0 +1,51 @@
+import { ExtAgentError, isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
+
+/**
+ * blockedDomains enforcement in the SW (A3, D49), free of chrome.* for tests.
+ * Every command that reads or acts on a page is checked against the tab's
+ * CURRENT url (and the url it is navigating to) — not only the URL navigate was
+ * given, which redirects, tab_new and later commands used to bypass. Frames: the
+ * content script checks its own location (main.ts), which covers a blocked iframe
+ * addressed by frameId.
+ */
+export const DOMAIN_GUARDED_ACTIONS: ReadonlySet<string> = new Set([
+  'snapshot',
+  'click',
+  'type',
+  'press',
+  'select_option',
+  'set_checked',
+  'scroll',
+  'wait_for',
+  'console_logs',
+  'screenshot',
+  'eval_js',
+  'handle_dialog',
+  'frame_list',
+]);
+
+export interface TabInfo {
+  id?: number;
+  url?: string;
+  pendingUrl?: string;
+  title?: string;
+  active?: boolean;
+}
+
+export function tabBlocked(tab: TabInfo, blockedDomains: readonly string[]): boolean {
+  return isBlockedUrl(tab.url, blockedDomains) || isBlockedUrl(tab.pendingUrl, blockedDomains);
+}
+
+export function assertTabAllowed(tab: TabInfo, blockedDomains: readonly string[]): void {
+  // the error names no url/title: the agent must not learn where a blocked tab is
+  if (tabBlocked(tab, blockedDomains)) throw new ExtAgentError('DOMAIN_BLOCKED', `tab ${tab.id ?? '?'} is on a blocked domain`);
+}
+
+/** tab_list: a blocked tab shows only that it exists (A3). */
+export function tabListView(tabs: TabInfo[], blockedDomains: readonly string[]): Array<Record<string, unknown>> {
+  return tabs.map((t) =>
+    tabBlocked(t, blockedDomains)
+      ? { id: t.id, active: t.active, blocked: true }
+      : { id: t.id, title: t.title, url: t.url, active: t.active },
+  );
+}

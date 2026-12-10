@@ -25,17 +25,20 @@ const common = {
   },
 };
 
+// content scripts are CLASSIC scripts: as esm their minified top-level names became globals —
+// in the MAIN world shared by console-main.js, dialog-main.js AND the page, which collided
+// (console-main called dialog-main's helper). iife keeps every name private.
 const entries = [
   { in: 'src/background/service-worker.ts', out: 'service-worker' },
-  { in: 'src/content/main.ts', out: 'content' },
-  { in: 'src/content/console-main.ts', out: 'console-main' },
-  { in: 'src/content/dialog-main.ts', out: 'dialog-main' },
+  { in: 'src/content/main.ts', out: 'content', format: 'iife' },
+  { in: 'src/content/console-main.ts', out: 'console-main', format: 'iife' },
+  { in: 'src/content/dialog-main.ts', out: 'dialog-main', format: 'iife' },
   { in: 'popup/popup.ts', out: 'popup' },
   { in: 'sidepanel/sidepanel.ts', out: 'sidepanel' },
 ];
 
 for (const e of entries) {
-  await build({ ...common, entryPoints: [{ in: e.in, out: e.out }] });
+  await build({ ...common, ...(e.format ? { format: e.format } : {}), entryPoints: [{ in: e.in, out: e.out }] });
 }
 copyFileSync('public/manifest.json', `${outdir}/manifest.json`);
 copyFileSync('popup/popup.html', `${outdir}/popup.html`);

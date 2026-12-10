@@ -31,12 +31,21 @@ export interface SendOptions {
   run?: RunTag;
 }
 
+/**
+ * Server-internal, fire-and-forget frames (the extension never answers them):
+ * only WsServer itself may send them — never a tool call (A2, B2).
+ */
+export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set(['apply_config', 'cancel']);
+
 export function makeSendCommand(ws: WsServer) {
   return function sendCommand(
     action: CommandAction,
     params: Record<string, unknown> = {},
     opts: SendOptions = {},
   ): Promise<AgentResponse> {
+    if (INTERNAL_ONLY_ACTIONS.has(action)) {
+      return Promise.reject(new ExtAgentError('INVALID_PARAMS', `"${action}" is server-internal`));
+    }
     if (!ws.isExtensionConnected) {
       return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED'));
     }

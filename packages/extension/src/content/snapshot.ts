@@ -4,6 +4,7 @@ import {
   redactText,
   matchesBlockedSelector,
 } from './redact.js';
+import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
@@ -41,6 +42,7 @@ export function buildSnapshot(
   config: {
     sensitivePatterns: RegExp[];
     blockedSelectors: string[];
+    blockedDomains?: string[];
   },
   offset = 0,
   limit = SNAPSHOT_PAGE_SIZE,
@@ -70,6 +72,8 @@ export function buildSnapshot(
       } catch {
         // relative junk -> keep as written
       }
+      // a blocked frame's address is not shown either (A3)
+      if (src && src !== 'srcdoc' && isBlockedUrl(src, config.blockedDomains)) src = '[blocked domain]';
       lines.push('  '.repeat(depth) + `- ${tag}${label ? ` "${label.slice(0, MAX_TEXT)}"` : ''}${src ? ` src=${src.slice(0, MAX_TEXT)}` : ''} (content: browser_frames -> frameId)`);
       return;
     }

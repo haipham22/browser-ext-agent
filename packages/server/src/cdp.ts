@@ -7,7 +7,7 @@
  * bundle (npx-from-git) must boot without it — the CDP fallback is opt-in.
  */
 
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 
 type PWBrowser = import('playwright-core').Browser;
 let browser: PWBrowser | null = null;
@@ -41,11 +41,12 @@ export interface CdpEvalResult {
   value: string;
 }
 
-/** Eval a JS expression in the tab whose URL contains `urlPart`. */
+/** Eval a JS expression in the tab whose URL contains `urlPart`; a blocked domain is refused (A4). */
 export async function cdpEval(
   cdpUrl: string,
   urlPart: string,
   expression: string,
+  blockedDomains: readonly string[] = [],
 ): Promise<CdpEvalResult> {
   let b: import('playwright-core').Browser;
   try {
@@ -60,6 +61,7 @@ export async function cdpEval(
   for (const ctx of contexts) {
     for (const page of ctx.pages()) {
       if (page.url().includes(urlPart)) {
+        if (isBlockedUrl(page.url(), blockedDomains)) throw new ExtAgentError('DOMAIN_BLOCKED', page.url());
         const raw = await page.evaluate(expression);
         return { value: typeof raw === 'string' ? raw : JSON.stringify(raw) };
       }

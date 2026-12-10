@@ -27,7 +27,11 @@ export interface BannerInput {
   mcpPath: string;
 }
 
-const isLoopback = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '::1';
+export const isLoopback = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '::1';
+
+/** A6: plain ws/http off loopback — token, snapshots, screenshots and typed text cross the network in clear. */
+export const CLEARTEXT_WARNING =
+  'traffic is UNENCRYPTED (ws:// + http://): the token, page snapshots, screenshots and typed text — passwords included — cross the network in clear. Use only on a trusted network, or keep the default localhost bind and reach it over an SSH tunnel (ssh -L 8765:localhost:8765 <this-host>).';
 const isWildcard = (h: string) => h === '0.0.0.0' || h === '::';
 
 function mcpAdd(url: string, token?: string): string {
@@ -36,6 +40,15 @@ function mcpAdd(url: string, token?: string): string {
 
 /** "What to paste where" block printed after startup. Pure — tested. */
 export function buildBanner(b: BannerInput): string[] {
+  const L = buildBannerBody(b);
+  if (!isLoopback(b.host)) {
+    L.push('');
+    L.push('  ' + paint('yellow', `WARNING: bound to ${b.host} — ${CLEARTEXT_WARNING}`));
+  }
+  return L;
+}
+
+function buildBannerBody(b: BannerInput): string[] {
   const L: string[] = [];
   const cmd = (s: string) => '      ' + paint('cyan', s);
   const tokenLine = b.token ? paint('bold', b.token) : '(none — token off)';

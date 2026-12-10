@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -32,6 +33,7 @@ export type ExtensionEvent =
   | 'replaced'
   | 'contention'
   | 'rejected'
+  | 'forbidden_origin'
   | 'capabilities'
   | 'outdated';
 
@@ -45,6 +47,26 @@ const defaultServerSide: ServerCapabilities = () => ({
 
 // server-internal frames: never blocked by the compatibility check
 const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel']);
+
+// largest frame the server accepts (screenshots are base64 PNG, a few MB); ws default is 100 MiB
+export const WS_MAX_PAYLOAD = 32 * 1024 * 1024;
+
+/**
+ * A web page must never open the WS (A1): browsers always send Origin, so only
+ * a missing Origin (Node peer, tests) or an extension origin may upgrade.
+ */
+export function wsOriginAllowed(origin: string | undefined): boolean {
+  if (!origin) return true;
+  return /^(chrome|moz)-extension:\/\/[^/]+\/?$/i.test(origin);
+}
+
+/** Constant-time token compare (same as bearerOk in mcp-http.ts). */
+export function wsTokenOk(got: string | null, want: string): boolean {
+  if (got === null) return false;
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 /** Replacements within this window that count as two clients fighting. */
 const CONTENTION_WINDOW_MS = 10_000;
@@ -77,7 +99,19 @@ export class WsServer {
       if (httpHandler) httpHandler(req, res);
       else res.writeHead(404).end();
     });
-    this.wss = new WebSocketServer({ server: this.httpServer });
+    this.wss = new WebSocketServer({
+      server: this.httpServer,
+      maxPayload: WS_MAX_PAYLOAD,
+      // Origin is checked BEFORE the upgrade is accepted (A1); the token check
+      // stays in onConnection so the extension still gets close code 4001 (D30)
+      verifyClient: (info, done) => {
+        if (wsOriginAllowed(info.origin || undefined)) done(true);
+        else {
+          this.onExtensionChange('forbidden_origin', info.origin);
+          done(false, 403, 'Forbidden origin');
+        }
+      },
+    });
     // swallow bind errors (EADDRINUSE race during proxy promotion) —
     // waitForListening surfaces them; an unhandled 'error' would crash the process
     this.httpServer.on('error', () => {});
@@ -201,10 +235,9 @@ export class WsServer {
 
   private onConnection(ws: WebSocket, req: { url?: string }): void {
     // Token check: bắt buộc khi server bind ngoài localhost (D13).
+    const url = new URL(req.url ?? '/', 'http://x');
     if (this.extToken) {
-      const url = new URL(req.url ?? '/', 'http://x');
-      const token = url.searchParams.get('token');
-      if (token !== this.extToken) {
+      if (!wsTokenOk(url.searchParams.get('token'), this.extToken)) {
         this.onExtensionChange('rejected');
         ws.close(4001, 'EXT_TOKEN mismatch');
         return;
@@ -212,7 +245,7 @@ export class WsServer {
     }
     // Peer connections (MCP servers in proxy mode) forward commands to the
     // extension socket — they never take the extension slot.
-    if ((req.url ?? '').includes('role=peer')) {
+    if (url.searchParams.get('role') === 'peer') {
       // commands this peer is still waiting on — cancelled if the peer goes away
       const inflight = new Set<string>();
       ws.on('message', (data) => {
@@ -225,9 +258,14 @@ export class WsServer {
         const r = commandSchema.safeParse(parsed);
         if (!r.success) return;
         if (r.data.action === 'cancel') {
-          this.cancel(String(r.data.params.id));
+          // a peer may only cancel its own in-flight commands (A2)
+          const target = String(r.data.params.id);
+          if (inflight.has(target)) this.cancel(target);
           return;
         }
+        // apply_config is server-internal: a peer must never replace the
+        // extension's secret config (A2); dropped without an answer
+        if (r.data.action === 'apply_config') return;
         inflight.add(r.data.id);
         this.dispatch(
           r.data,

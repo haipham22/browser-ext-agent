@@ -32,7 +32,7 @@ interface RunOptions {
 }
 
 /** Error code of a failed send — ExtAgentError, or "CODE: detail" from the peer proxy. */
-function codeOf(e: unknown): ErrorCode | null {
+export function codeOf(e: unknown): ErrorCode | null {
   if (e instanceof ExtAgentError) return e.code;
   const msg = e instanceof Error ? e.message : String(e);
   const head = msg.split(':', 1)[0] ?? '';
@@ -77,7 +77,10 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
       break;
     }
     try {
-      const r = await ctx.send(s.action, { ...s.params, tabId: o.tabId }, runId ? { run: { runId, step: i } } : {});
+      // a step's own tabId (tab_select {tabId: 5}) wins over the run-wide one (B1)
+      const tabId = (s.params.tabId as number | undefined) ?? o.tabId;
+      const params = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
+      const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});
       const res = r.result as Record<string, unknown> | undefined;
       const summary = s.action === 'snapshot' ? `total=${res?.total ?? '?'}` : JSON.stringify(res ?? {}).slice(0, 200);
       results.push({ action: s.action, ok: true, summary });
@@ -98,7 +101,7 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
   let extracted: string | null = null;
   if (o.extract && (state === 'ok' || (state === 'stopped' && o.stopOnError === false))) {
     try {
-      const r = await ctx.send('eval_js', { expression: o.extract, tabId: o.tabId });
+      const r = await ctx.send('eval_js', o.tabId === undefined ? { expression: o.extract } : { expression: o.extract, tabId: o.tabId });
       extracted = (r.result as { value?: string } | undefined)?.value ?? null;
     } catch (e) {
       extracted = `EXTRACT_FAILED: ${errText(e)}`;

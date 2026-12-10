@@ -72,9 +72,36 @@ export const secretConfigSchema = z.object({
 });
 export type SecretConfig = z.infer<typeof secretConfigSchema>;
 
+/**
+ * Actions a scenario step may use (A2): page/tab actions only. Server-internal
+ * frames (apply_config, cancel), the run journal (run_*) and scenario storage
+ * (scenario_*) are refused — an agent (possibly prompt-injected) must not turn
+ * off blockedDomains/redaction, forge journal entries or skip the save prompt.
+ */
+export const SCENARIO_STEP_ACTIONS = [
+  'navigate',
+  'click',
+  'type',
+  'press',
+  'select_option',
+  'set_checked',
+  'scroll',
+  'snapshot',
+  'screenshot',
+  'wait_for',
+  'eval_js',
+  'tab_list',
+  'tab_new',
+  'tab_select',
+  'tab_close',
+  'console_logs',
+  'handle_dialog',
+  'frame_list',
+] as const satisfies readonly CommandAction[];
+
 /** Scenario (v2, D7): list step cung shape voi 1 command. */
 export const scenarioStepSchema = z.object({
-  action: z.enum(COMMAND_ACTIONS),
+  action: z.enum(SCENARIO_STEP_ACTIONS),
   params: z.record(z.string(), z.unknown()).default({}),
 });
 export type ScenarioStep = z.infer<typeof scenarioStepSchema>;

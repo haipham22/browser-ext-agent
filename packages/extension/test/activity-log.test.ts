@@ -10,11 +10,11 @@ import {
 } from '../src/background/activity-log.js';
 import type { ActivityEntry } from '../src/shared/types.js';
 
-function setup(initial: ActivityEntry[] = [], max?: number) {
+function setup(initial: ActivityEntry[] = [], max?: number, redact?: (s: string) => string) {
   let t = 1000;
   const saves: ActivityEntry[][] = [];
   const save = vi.fn((e: ActivityEntry[]) => saves.push(e));
-  const log = createActivityLog({ load: async () => initial, save, now: () => t, max });
+  const log = createActivityLog({ load: async () => initial, save, now: () => t, max, redact });
   return { log, save, saves, tick: (ms: number) => (t += ms), last: () => saves.at(-1) ?? [] };
 }
 
@@ -108,5 +108,42 @@ describe('summaries', () => {
   it('apply_config (keepalive) is not logged', () => {
     expect(shouldLog('apply_config')).toBe(false);
     expect(shouldLog('click')).toBe(true);
+  });
+});
+
+describe('typed text and secrets in the log (A5)', () => {
+  it('type text is masked while running, shown once the field proved non-secret', async () => {
+    const { log, last } = setup();
+    const id = log.start({ action: 'type', params: { target: { role: 'textbox', name: 'Search' }, text: 'shoes' } });
+    await log.flush();
+    expect(JSON.stringify(last()[0])).not.toContain('shoes');
+    log.finish(id, { ok: true, result: { typed: 'e1', verified: 'exact' } });
+    await log.flush();
+    expect(last()[0]!.params!.text).toBe('shoes');
+    expect(last()[0]!.target).toContain('"shoes"');
+  });
+
+  it('stays masked when the page says sensitive, the target looks secret, or the command failed', async () => {
+    const { log, last } = setup();
+    const a = log.start({ action: 'type', params: { ref: 'e2', text: 'hunter2' } });
+    log.finish(a, { ok: true, result: { typed: 'e2', sensitive: true } });
+    const b = log.start({ action: 'type', params: { target: { role: 'textbox', name: 'Mật khẩu' }, text: 'hunter3' } });
+    log.finish(b, { ok: true, result: { typed: 'e3' } });
+    const c = log.start({ action: 'type', params: { ref: 'e4', text: 'hunter4' } });
+    log.finish(c, { ok: false, error: 'TYPE_VERIFY_FAILED: x' });
+    await log.flush();
+    const all = JSON.stringify(last());
+    for (const s of ['hunter2', 'hunter3', 'hunter4']) expect(all).not.toContain(s);
+  });
+
+  it('sensitivePatterns apply to target, params, summary and error', async () => {
+    const red = (s: string) => s.replace(/sk-[a-z]{6,}/g, '[REDACTED]');
+    const { log, last } = setup([], undefined, red);
+    const id = log.start({ action: 'eval_js', params: { expression: 'use("sk-abcdefgh")' } });
+    log.finish(id, { ok: true, result: { value: 'sk-zyxwvuts' } });
+    const id2 = log.start({ action: 'navigate', params: { url: 'https://x.test/?k=sk-qwertyui' } });
+    log.finish(id2, { ok: false, error: 'EVAL_FAILED: sk-asdfghjk' });
+    await log.flush();
+    expect(JSON.stringify(last())).not.toMatch(/sk-[a-z]{6,}/);
   });
 });

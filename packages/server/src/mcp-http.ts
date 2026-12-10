@@ -55,13 +55,51 @@ function readJson(req: IncomingMessage): Promise<unknown> {
  */
 export interface McpHttpOptions {
   token?: string;
+  /** a session with no request for this long is closed (B5); default 30 min */
+  idleMs?: number;
+  /** open sessions cap — an initialize beyond it gets 503 (B5); default 32 */
+  maxSessions?: number;
+  now?: () => number;
   makeServer: () => McpServer;
   /** agent session opened/closed — for the server log */
   onSession?: (event: 'open' | 'close', info: { id: string; remote?: string }) => void;
 }
 
+export const DEFAULT_IDLE_MS = 30 * 60_000;
+export const DEFAULT_MAX_SESSIONS = 32;
+
 export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
-  const sessions = new Map<string, StreamableHTTPServerTransport>();
+  const idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
+  const maxSessions = opts.maxSessions ?? DEFAULT_MAX_SESSIONS;
+  const now = opts.now ?? Date.now;
+  // B5: sessions used to live forever — a client that never sent DELETE leaked one McpServer each
+  // active = requests still open (an SSE stream counts) — such a session is never idle
+  const sessions = new Map<string, { t: StreamableHTTPServerTransport; last: number; active: number }>();
+
+  function sweep(): void {
+    const cutoff = now() - idleMs;
+    for (const [id, s] of sessions) {
+      if (s.active > 0 || s.last >= cutoff) continue;
+      sessions.delete(id);
+      // close() fires onclose, which logs the session as closed
+      void s.t.close().catch(() => {});
+    }
+  }
+  // lazy sweep on every request + a slow timer for an idle server; unref'd so it never holds the process
+  setInterval(sweep, Math.min(idleMs, 60_000)).unref();
+
+  /** Looks the session up and marks it busy until this response ends. */
+  function session(id: string, res: ServerResponse): StreamableHTTPServerTransport | undefined {
+    const s = sessions.get(id);
+    if (!s) return undefined;
+    s.active++;
+    s.last = now();
+    res.once('close', () => {
+      s.active--;
+      s.last = now();
+    });
+    return s.t;
+  }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -71,6 +109,7 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
       return rpcError(res, 401, 'missing or invalid bearer token', { 'www-authenticate': 'Bearer' });
     }
 
+    sweep();
     const sid = req.headers['mcp-session-id'];
     const sessionId = Array.isArray(sid) ? sid[0] : sid;
 
@@ -82,15 +121,18 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
         return rpcError(res, 400, 'invalid JSON body');
       }
       if (sessionId) {
-        const t = sessions.get(sessionId);
+        const t = session(sessionId, res);
         if (!t) return rpcError(res, 404, 'unknown session');
         return t.handleRequest(req, res, body);
       }
       if (!isInitializeRequest(body)) return rpcError(res, 400, 'no session: send initialize first');
+      if (sessions.size >= maxSessions) {
+        return rpcError(res, 503, `too many open MCP sessions (${maxSessions}) — close one or wait for idle ones to expire`, { 'retry-after': '60' });
+      }
       const t: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
         sessionIdGenerator: randomUUID,
         onsessioninitialized: (id) => {
-          sessions.set(id, t);
+          sessions.set(id, { t, last: now(), active: 0 });
           opts.onSession?.('open', { id, remote: req.socket.remoteAddress });
         },
       });
@@ -105,7 +147,7 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
 
     if (req.method === 'GET' || req.method === 'DELETE') {
       if (!sessionId) return rpcError(res, 400, 'missing mcp-session-id');
-      const t = sessions.get(sessionId);
+      const t = session(sessionId, res);
       if (!t) return rpcError(res, 404, 'unknown session');
       return t.handleRequest(req, res);
     }
