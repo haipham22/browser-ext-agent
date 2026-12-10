@@ -21,8 +21,8 @@ function toExtError(e: unknown): ExtAgentError {
 }
 
 /**
- * Bridge: 1 lệnh agent -> 1 command qua WS -> chờ response (timeout ở WsServer).
- * Extension chưa nối / chưa bật -> lỗi rõ ràng cho agent (D9).
+ * Bridge: 1 agent call -> 1 WS command -> await response (timeout in WsServer).
+ * Extension disconnected / disabled -> clear error for agent (D9).
  */
 export interface SendOptions {
   /** MCP request abort — cancels the command on the extension side (R4) */

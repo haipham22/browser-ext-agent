@@ -10,7 +10,7 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   blockedDomains: [],
   blockedSelectors: [],
   sensitivePatterns: [
-    // token phổ biến: OpenAI/Anthropic-style sk-, Bearer, AWS, Google API, JWT
+    // common tokens: OpenAI/Anthropic-style sk-, Bearer, AWS, Google API, JWT
     'sk-[A-Za-z0-9_-]{20,}',
     'Bearer\\s+[A-Za-z0-9._-]{15,}',
     'AKIA[0-9A-Z]{16}',
@@ -19,7 +19,7 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   ],
 };
 
-/** Nạp secret-config.json nếu có; không có -> dùng default (không die). */
+/** Load secret-config.json if present; otherwise use defaults (never crash). */
 export function loadSecretConfig(path?: string): SecretConfig {
   if (!path) return DEFAULT_SECRET_CONFIG;
   try {
@@ -31,7 +31,7 @@ export function loadSecretConfig(path?: string): SecretConfig {
       sensitivePatterns: [...DEFAULT_SECRET_CONFIG.sensitivePatterns, ...user.sensitivePatterns],
     };
   } catch (e) {
-    // config lỗi -> chạy với default, báo rõ để không im lặng
+    // invalid config -> fall back to defaults and warn clearly instead of failing silently
     log.warn('secret-config load failed, using defaults', { error: e instanceof Error ? e.message : String(e) });
     return DEFAULT_SECRET_CONFIG;
   }

@@ -34,7 +34,7 @@ declare const __BEA_REVISION__: string;
 
 /**
  * Service worker: WS client (dial-out, D3) + router command.
- * Chỉ nối WS khi user bật trong popup (D9).
+ * Only connects WS when enabled by user in popup (D9).
  */
 
 // storage.session holds the activity log, secret-field hashes and the secret config:
@@ -292,7 +292,7 @@ async function guardTab(action: string, p: Record<string, unknown>): Promise<voi
   assertTabAllowed(await chrome.tabs.get(tabId), secretConfig.blockedDomains);
 }
 
-/** Route 1 command tới chrome.* hoặc content script. Trả result (không bọc ok). */
+/** Route 1 command to chrome.* or content script. Returns result (unwrapped). */
 async function routeCommand(
   cmd: { id: string; action: string; params: Record<string, unknown> },
   signal: AbortSignal,
@@ -461,7 +461,7 @@ function isBlockedDomain(url: string): boolean {
   return isBlockedUrl(url, blockedDomains());
 }
 
-/** Navigate: đợi load xong (tabs.onUpdated, timeout 15s), trả title+url. */
+/** Navigate: wait for load (tabs.onUpdated, 15s timeout), return title+url. */
 async function navigate(url: string, tabId: number | undefined, signal: AbortSignal): Promise<unknown> {
   // a background tab (when allowed, D46) is navigated in place — never activated
   if (tabId != null) tabId = await getPageTabId({ tabId });
@@ -486,7 +486,7 @@ function waitTabComplete(id: number, timeoutMs: number, signal: AbortSignal): Pr
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
       signal.removeEventListener('abort', onAbort);
-      resolve(); // đợi lâu quá -> vẫn trả, agent tự snapshot xem tình hình
+      resolve(); // waited too long -> still return, agent can snapshot to check state
     }, timeoutMs);
     const onAbort = (): void => {
       clearTimeout(timer);
@@ -610,7 +610,7 @@ async function captureOnce(tabId: number): Promise<string> {
   }
 }
 
-/** Gửi message tới content script; script chưa có -> inject rồi thử lại 1 lần. */
+/** Send message to content script; if missing, inject and retry once. */
 async function sendToPage(tabId: number, command: PageCommand, frameId = 0): Promise<unknown> {
   // the config travels with the command (D49): the page never runs one unconfigured
   const msg: PageCommand = { ...command, config: secretConfig ?? undefined };
@@ -704,8 +704,8 @@ async function press(cmdId: string, p: Record<string, unknown>, signal: AbortSig
 }
 
 /**
- * Eval JS trong tab qua chrome.debugger (D22): không cần Chrome chạy với
- * remote-debugging-port. Attach/detach mỗi lần — Chrome hiện banner debug.
+ * Eval JS in tab via chrome.debugger (D22): no remote-debugging-port needed.
+ * Attaches/detaches each time — Chrome shows its debug banner.
  */
 async function evalJs(tabId: number, expression: string, signal: AbortSignal): Promise<unknown> {
   const tab = await chrome.tabs.get(tabId);
@@ -747,9 +747,9 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
 }
 
 /**
- * Trusted click qua chrome.debugger Input (isTrusted=true) — các site
- * anti-bot (Shopee variation, captcha-protected flows) bỏ qua .click()
- * tổng hợp từ content script. Lấy toạ độ từ content script rồi dispatch.
+ * Trusted click via chrome.debugger Input (isTrusted=true) — anti-bot sites
+ * (Shopee variations, captcha-protected flows) ignore synthetic .click()
+ * from content scripts. Gets coordinates from content script then dispatches.
  */
 async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
   const tabId = await getPageTabId(p as Record<string, unknown>);
@@ -800,9 +800,9 @@ async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknow
 }
 
 /**
- * Scroll bằng wheel event của chrome.debugger — trusted input (isTrusted
- * true), khác scrollBy từ content script: các trang lazy-feed (Facebook)
- * chỉ hydrate khi thấy input của người thật.
+ * Scroll via chrome.debugger wheel event — trusted input (isTrusted
+ * true), unlike scrollBy from content script: lazy-feed sites (Facebook)
+ * only hydrate when they see real user input.
  */
 async function trustedScroll(
   tabId: number,

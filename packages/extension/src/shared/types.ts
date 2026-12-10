@@ -1,6 +1,6 @@
 import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 
-/** Keys trong chrome.storage — 1 chỗ duy nhất, không rải string magic. */
+/** Keys in chrome.storage — single source of truth, no scattered magic strings. */
 export const STORAGE_KEYS = {
   ENABLED: 'enabled',
   CONNECTED: 'connected',
@@ -37,7 +37,7 @@ export interface ActivityEntry {
   error?: string;
 }
 
-/** SW -> content: chạy 1 action trong trang. */
+/** SW -> content: execute 1 action in the page. */
 export interface PageCommand {
   type: 'command';
   action: string;

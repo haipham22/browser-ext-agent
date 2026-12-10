@@ -26,7 +26,7 @@ function answerAll(s: WebSocket, seen: string[] = []): string[] {
   return seen;
 }
 
-// Port và Pattern là đọc từ env: guard khong bat test vi khong doc env
+// Port and Pattern are read from env: guard does not trigger in tests since env is not read
 const PORT = 18765;
 
 let ws: WsServer;
@@ -90,7 +90,7 @@ describe('bridge', () => {
     const send = makeSendCommand(ws);
     const client = extSocket();
     await new Promise((r) => client.on('open', r));
-    // client không trả lời gì
+    // client does not reply
     await expect(send('snapshot', { tabId: 1 })).rejects.toThrow(/timed out/i);
     client.close();
   });

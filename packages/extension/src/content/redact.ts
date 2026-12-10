@@ -1,8 +1,8 @@
 import type { SecretConfig } from '@haipham22/browser-ext-agent-shared';
 
 /**
- * Secret protection (D8): mọi text/value rời trang phải đi qua đây.
- * Chạy trong content script — tầng cuối trước khi data rời browser.
+ * Secret protection (D8): all text/values leaving the page must pass through here.
+ * Runs in the content script — the final layer before data leaves the browser.
  */
 
 // email/tel are NOT secrets here: every input value is already masked in snapshots (maskInputValue)
@@ -17,7 +17,7 @@ export function isSensitiveInput(el: HTMLInputElement): boolean {
   return false;
 }
 
-/** Input không bao giờ lộ value (kể cả không sensitive) — chỉ metadata + ••• . */
+/** Inputs never expose their value (even non-sensitive ones) — only metadata + •••. */
 export function maskInputValue(v: string): string {
   return v ? '•••' : '';
 }
@@ -52,7 +52,7 @@ export function compilePatterns(cfg: SecretConfig | null): RegExp[] {
   return userPatterns.filter((p) => patternIssue(p) === null).map((p) => new RegExp(p, 'g'));
 }
 
-/** CSS selector do user cấu hình -> thêm vào bộ mask khi snapshot/screenshot. */
+/** User-configured CSS selectors -> added to the mask set during snapshot/screenshot. */
 export function matchesBlockedSelector(
   el: Element,
   selectors: string[] | undefined,

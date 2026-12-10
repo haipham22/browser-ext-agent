@@ -25,7 +25,7 @@ function collectSensitiveElements(blockedSelectors: string[]): Element[] {
   return out;
 }
 
-/** D8: che sensitive trước khi captureVisibleTab, xong thì bỏ che. */
+/** D8: mask sensitive fields before captureVisibleTab, then unmask. */
 export function prepareScreenshot(blockedSelectors: string[]): number {
   for (const el of collectSensitiveElements(blockedSelectors)) {
     el.classList.add(MASK_CLASS);
