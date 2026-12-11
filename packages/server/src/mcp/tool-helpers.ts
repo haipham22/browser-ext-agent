@@ -1,0 +1,68 @@
+import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+
+export type SendCommand = (
+  action: Parameters<ReturnType<typeof import('../bridge.js').makeSendCommand>>[0],
+  params?: Record<string, unknown>,
+  opts?: import('../bridge.js').SendOptions,
+) => Promise<{ result?: unknown }>;
+
+export interface ToolCtx {
+  send: SendCommand;
+  cdpUrl?: string;
+  /** the server's blockedDomains — the CDP fallback must honour them too (A4) */
+  blockedDomains?: () => readonly string[];
+  /** folders browser_attach_files may read (R10, D52); empty/absent = attach off */
+  attachDirs?: () => readonly string[];
+}
+
+export type TextContent = { type: 'text'; text: string };
+
+export interface SnapshotResult {
+  outline?: string;
+  total?: number;
+  nextOffset?: number | null;
+}
+
+/** Pagination footer — tells the agent which offset to request next. */
+export function snapshotFooter(s: SnapshotResult): string {
+  if (!s.total || !s.nextOffset) return '';
+  const shown = s.nextOffset;
+  return `\n\n(page 1-${shown} of ${s.total} entries — next page: browser_snapshot {offset: ${shown}})`;
+}
+
+/** Auto-append snapshot after navigate/click/type (D11) — gives agent an observe->act loop. */
+export async function withSnapshot(
+  ctx: ToolCtx,
+  params: Record<string, unknown>,
+  result: unknown,
+): Promise<{ content: TextContent[] }> {
+  let snap: { result?: unknown } | null = null;
+  try {
+    snap = await ctx.send('snapshot', params);
+  } catch {
+    // snapshot failed (e.g. stale ref, page navigating) -> still return primary result
+  }
+  const lines: string[] = [];
+  lines.push(typeof result === 'string' ? result : JSON.stringify(result));
+  const text = snap?.result as SnapshotResult | undefined;
+  if (text?.outline) {
+    lines.push('\n--- snapshot ---\n' + text.outline + snapshotFooter(text));
+  }
+  return { content: [{ type: 'text', text: lines.join('\n') }] };
+}
+
+/** Per-call ctx: every command of one tool call carries that call's abort signal (R4). */
+export function scoped(base: ToolCtx, extra: { signal: AbortSignal }): ToolCtx {
+  return { ...base, send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }) };
+}
+
+export const TARGET_HELP =
+  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one).';
+
+/** Exactly one of ref / target (R1). */
+export function elementParams(ref: string | undefined, target: unknown): Record<string, unknown> {
+  if ((ref === undefined) === (target === undefined)) {
+    throw new ExtAgentError('INVALID_PARAMS', 'pass exactly one of ref or target');
+  }
+  return ref !== undefined ? { ref } : { target };
+}
