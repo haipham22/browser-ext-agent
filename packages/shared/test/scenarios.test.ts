@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { ExtAgentError, fillScenario, prepareScenarioForSave, typedLiterals } from '../src/index.js';
+import { ATTACH_LIMITS, ExtAgentError, fillScenario, prepareScenarioForSave, typedLiterals } from '../src/index.js';
 
 const code = (fn: () => unknown): string => {
   try {
@@ -80,6 +80,8 @@ describe('attach_files steps (D52)', () => {
     expect(() =>
       prepareScenarioForSave(step({ paths: ['a.png'], target: { role: 'textbox' }, files: [{ name: 'a', mime: 'x', b64: 'AA' }] })),
     ).toThrow(/never file contents/);
+    const tooMany = Array.from({ length: ATTACH_LIMITS.maxFiles + 1 }, () => 'a.png');
+    expect(() => prepareScenarioForSave(step({ paths: tooMany, target: { role: 'textbox' } }))).toThrow(/at most/);
   });
 });
 

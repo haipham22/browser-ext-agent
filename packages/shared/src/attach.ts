@@ -20,6 +20,6 @@ export const ATTACH_LIMITS = {
 export const attachFileSchema = z.object({
   name: z.string().min(1).max(255),
   mime: z.string().min(1).max(100),
-  b64: z.string(),
+  b64: z.string().max(Math.ceil(ATTACH_LIMITS.maxFileBytes / 3) * 4).regex(/^[A-Za-z0-9+/]*={0,2}$/),
 });
 export type AttachFile = z.infer<typeof attachFileSchema>;

@@ -28,7 +28,12 @@ export function parseMode(raw: unknown): AttachMode {
 }
 
 export function bytesOf(b64: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(b64);
+  let bin: string;
+  try {
+    bin = atob(b64);
+  } catch {
+    throw new Error('INVALID_PARAMS: bad file encoding');
+  }
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -78,12 +83,12 @@ export function attachFiles(p: Record<string, unknown>): unknown {
   let mode = parseMode(p.mode);
   const dt = transferOf(files);
   const listed = files.map((f, i) => ({ name: f.name, size: dt.files[i]?.size ?? 0 }));
-  if (mode === 'auto') mode = isFileInput(resolveElement(p)) ? 'input' : 'paste';
-  if (mode === 'input') {
+  const direct = mode === 'auto' || mode === 'input' ? resolveElement(p) : null;
+  if (mode === 'auto') mode = direct && isFileInput(direct) ? 'input' : 'paste';
+  if (mode === 'input' && direct) {
     // file inputs are usually hidden behind a styled button: no visibility pre-check
-    const el = resolveElement(p);
-    setInputFiles(el, dt);
-    return { attached: registerRef(el), mode, files: listed };
+    setInputFiles(direct, dt);
+    return { attached: registerRef(direct), mode, files: listed };
   }
   const { el, x, y } = prepareTarget(p);
   const handled = mode === 'paste' ? paste(el, dt) : drop(el, dt, x, y);

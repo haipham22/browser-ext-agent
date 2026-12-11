@@ -128,6 +128,18 @@ describe('peer proxy', () => {
     peer.close();
   });
 
+  it('owner reports INVALID_PARAMS when a known action has malformed params', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
+    await new Promise((r) => peer.on('open', r));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    peer.send(JSON.stringify({ id: 'peer-10', action: 'click', params: 'x' }));
+    const got = (await reply) as { id: string; ok: boolean; error: { code: string } };
+    expect(got).toMatchObject({ id: 'peer-10', ok: false, error: { code: 'INVALID_PARAMS' } });
+    peer.close();
+  });
+
   it('unwrapPeerEnvelope strips the legacy double wrap only', () => {
     const legacy = { id: 'peer-1', ok: true, result: { id: 'x', ok: true, result: { value: 'T' } } };
     expect(unwrapPeerEnvelope(legacy)).toEqual({ id: 'x', ok: true, result: { value: 'T' } });

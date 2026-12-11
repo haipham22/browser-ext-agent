@@ -7,9 +7,11 @@ import { DOMAIN_GUARDED_ACTIONS } from '../src/background/domain-guard.js';
 describe('attach_files (R10, D52)', () => {
   it('decodes base64 and validates entries / mode', () => {
     expect(Array.from(bytesOf('AQID'))).toEqual([1, 2, 3]);
+    expect(() => bytesOf('!!!')).toThrow(/INVALID_PARAMS/);
     expect(decodeFiles([{ name: 'a.png', mime: 'image/png', b64: 'AQID' }])).toHaveLength(1);
     expect(() => decodeFiles([])).toThrow(/INVALID_PARAMS/);
     expect(() => decodeFiles([{ name: '', mime: 'x', b64: '' }])).toThrow(/INVALID_PARAMS/);
+    expect(() => decodeFiles([{ name: 'a.png', mime: 'image/png', b64: '!!!' }])).toThrow(/INVALID_PARAMS/);
     expect(parseMode(undefined)).toBe('auto');
     expect(parseMode('drop')).toBe('drop');
     expect(() => parseMode('clipboard')).toThrow(/INVALID_PARAMS/);

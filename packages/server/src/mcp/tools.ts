@@ -299,7 +299,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
       const ctx = scoped(baseCtx, extra);
       const params = await withAttachments(
         { paths, ...elementParams(ref, target), mode, tabId, frameId },
-        baseCtx.attachDirs?.() ?? [],
+        ctx.attachDirs?.() ?? [],
       );
       const r = await ctx.send('attach_files', params);
       return withSnapshot(ctx, { tabId, frameId }, r.result);

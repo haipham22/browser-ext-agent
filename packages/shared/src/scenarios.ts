@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { ATTACH_LIMITS } from './attach.js';
 import { ExtAgentError } from './errors.js';
 import { scenarioStepSchema, targetSchema, type ScenarioStep } from './protocol.js';
 import { normalizeWaitParams } from './wait.js';
@@ -131,6 +132,9 @@ function checkStep(s: ScenarioStep, n: number): ScenarioStep {
     if ('files' in params) throw invalid(`${at}: store paths, never file contents`);
     if (!Array.isArray(params.paths) || params.paths.length === 0 || !params.paths.every((x) => typeof x === 'string')) {
       throw invalid(`${at}: needs paths [string] (literals or {{param}})`);
+    }
+    if (params.paths.length > ATTACH_LIMITS.maxFiles) {
+      throw invalid(`${at}: at most ${ATTACH_LIMITS.maxFiles} paths`);
     }
   }
   if (s.action === 'navigate' && typeof params.url !== 'string') throw invalid(`${at}: needs url`);

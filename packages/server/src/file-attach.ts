@@ -1,4 +1,5 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath, type FileHandle } from 'node:fs/promises';
 import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
 
 import { ATTACH_LIMITS, ExtAgentError, type AttachFile } from '@haipham22/browser-ext-agent-shared';
@@ -62,10 +63,17 @@ export async function readAttachments(paths: readonly string[], dirs: readonly s
   if (paths.length > ATTACH_LIMITS.maxFiles) throw refused(`at most ${ATTACH_LIMITS.maxFiles} files per call`);
   const allowed = await realDirs(dirs);
   if (allowed.length === 0) throw refused('none of the allowed folders exists');
+  const base = await realpath(dirs[0]!).catch(() => null);
   const files: AttachFile[] = [];
   let total = 0;
   for (const p of paths) {
-    const asked = isAbsolute(p) ? p : resolve(dirs[0]!, p);
+    let asked: string;
+    if (isAbsolute(p)) {
+      asked = p;
+    } else {
+      if (!base) throw refused(`${p}: relative path but the first allowed folder does not exist`);
+      asked = resolve(base, p);
+    }
     let real: string;
     try {
       real = await realpath(asked);
@@ -74,13 +82,30 @@ export async function readAttachments(paths: readonly string[], dirs: readonly s
     }
     // the error never echoes the resolved path: it could reveal the layout outside the allowlist
     if (!allowed.some((d) => inside(real, d))) throw refused(`${p}: outside the allowed folders`);
-    const st = await stat(real);
-    if (!st.isFile()) throw refused(`${p}: not a regular file`);
-    if (st.size > ATTACH_LIMITS.maxFileBytes) throw refused(`${p}: ${st.size} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
-    total += st.size;
-    if (total > ATTACH_LIMITS.maxTotalBytes) throw refused(`files total over ${ATTACH_LIMITS.maxTotalBytes} bytes`);
-    const name = basename(real);
-    files.push({ name, mime: mimeOf(name), b64: (await readFile(real)).toString('base64') });
+    let fh: FileHandle;
+    try {
+      fh = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    } catch {
+      throw refused(`${p}: cannot open`);
+    }
+    try {
+      if (process.platform === 'linux') {
+        // re-check the opened fd so a parent dir swap after realpath cannot escape the allowlist
+        const opened = await realpath(`/proc/self/fd/${fh.fd}`);
+        if (!allowed.some((d) => inside(opened, d))) throw refused(`${p}: outside the allowed folders`);
+      }
+      const st = await fh.stat();
+      if (!st.isFile()) throw refused(`${p}: not a regular file`);
+      if (st.size > ATTACH_LIMITS.maxFileBytes) throw refused(`${p}: ${st.size} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
+      const buf = await fh.readFile();
+      if (buf.length > ATTACH_LIMITS.maxFileBytes) throw refused(`${p}: ${buf.length} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
+      total += buf.length;
+      if (total > ATTACH_LIMITS.maxTotalBytes) throw refused(`files total over ${ATTACH_LIMITS.maxTotalBytes} bytes`);
+      const name = basename(real);
+      files.push({ name, mime: mimeOf(name), b64: buf.toString('base64') });
+    } finally {
+      await fh.close();
+    }
   }
   return files;
 }

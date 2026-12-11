@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import {
+  COMMAND_ACTIONS,
   MIN_EXTENSION_PROTOCOL,
   PROTOCOL_VERSION,
   actionIssue,
@@ -260,8 +261,13 @@ export class WsServer {
           // a newer proxy may send an action this owner does not know: answer instead of letting it time out
           const p = parsed as { id?: unknown; action?: unknown } | null;
           if (typeof p?.id === 'string' && p.id && ws.readyState === 1) {
-            const message = `EXTENSION_OUTDATED: the server that owns the port does not accept "${String(p.action)}" — restart it on the same version as this one`;
-            ws.send(JSON.stringify({ id: p.id, ok: false, error: { code: 'EXTENSION_OUTDATED', message } }));
+            const action = String(p.action).slice(0, 60);
+            const known = (COMMAND_ACTIONS as readonly unknown[]).includes(p.action);
+            const code = known ? 'INVALID_PARAMS' : 'EXTENSION_OUTDATED';
+            const message = known
+              ? `INVALID_PARAMS: malformed params for "${action}"`
+              : `EXTENSION_OUTDATED: the server that owns the port does not accept "${action}" — restart it on the same version as this one`;
+            ws.send(JSON.stringify({ id: p.id, ok: false, error: { code, message } }));
           }
           return;
         }

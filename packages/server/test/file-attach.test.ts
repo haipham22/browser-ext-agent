@@ -54,6 +54,13 @@ describe('readAttachments (D52)', () => {
     expect(await code(readAttachments([join(root, 'allowed2', 'b.png')], [allowed]))).toBe('ATTACH_REFUSED');
   });
 
+  it('refuses a relative path when the first allowed folder does not exist', async () => {
+    await expect(readAttachments(['a.png'], [join(root, 'missing'), allowed])).rejects.toMatchObject({
+      code: 'ATTACH_REFUSED',
+      message: expect.stringContaining('first allowed folder'),
+    });
+  });
+
   it('enforces size and count limits', async () => {
     writeFileSync(join(allowed, 'big.bin'), Buffer.alloc(ATTACH_LIMITS.maxFileBytes + 1));
     expect(await code(readAttachments(['big.bin'], [allowed]))).toBe('ATTACH_REFUSED');
