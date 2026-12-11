@@ -105,7 +105,7 @@ const focus = createFocusEmulation(
 // wait_for) run without it so they do not flash the debugging banner
 // not screenshot: a capture taken right after focus emulation flips the tab's visibility sometimes
 // never returns (R5 E2E: 1 of 4), while a plain capture of a hidden tab returned 4 of 4
-const FOCUS_ACTIONS = new Set(['click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'eval_js']);
+const FOCUS_ACTIONS = new Set(['click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'eval_js', 'attach_files']);
 const BACKGROUND_CAPTURE_MS = 8_000;
 
 /** Lane = the tab the command will act on, resolved when it arrives. */

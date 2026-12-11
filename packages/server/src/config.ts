@@ -1,3 +1,4 @@
+import { delimiter } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
@@ -13,6 +14,8 @@ export interface ServerConfig {
   http: boolean;
   /** set when the token came from the auto token file */
   autoToken?: AutoToken;
+  /** folders browser_attach_files may read from (R10, D52); empty = attach off */
+  attachDirs: string[];
 }
 
 const OPTIONS = {
@@ -21,6 +24,7 @@ const OPTIONS = {
   token: { type: 'string', short: 't' },
   cdp: { type: 'string' },
   http: { type: 'boolean' },
+  'attach-dir': { type: 'string', multiple: true },
   help: { type: 'boolean' },
 } as const;
 
@@ -72,6 +76,9 @@ export function loadConfig(
   const host = values.host ?? process.env.HOST ?? 'localhost';
   const rawToken = values.token ?? process.env.EXT_TOKEN ?? '';
   const cdpUrl = values.cdp ?? process.env.CDP_URL;
+  const attachDirs = (values['attach-dir'] ?? (process.env.ATTACH_DIRS ?? '').split(delimiter))
+    .map((d) => d.trim())
+    .filter(Boolean);
   const http = values.http === true || ['1', 'true'].includes((process.env.MCP_HTTP ?? '').toLowerCase());
 
   if (!Number.isInteger(port) || port <= 0) {
@@ -84,11 +91,11 @@ export function loadConfig(
     if (!isLocalHost(host)) {
       throw new ExtAgentError('INVALID_PARAMS', `--token off is only allowed on localhost (host is ${host})`);
     }
-    return { port, host, extToken: undefined, cdpUrl, http };
+    return { port, host, extToken: undefined, cdpUrl, http, attachDirs };
   }
   if (token === 'auto') {
     const autoToken = resolveAutoToken(opts.tokenFile);
-    return { port, host, extToken: autoToken.token, cdpUrl, http, autoToken };
+    return { port, host, extToken: autoToken.token, cdpUrl, http, autoToken, attachDirs };
   }
-  return { port, host, extToken: token, cdpUrl, http };
+  return { port, host, extToken: token, cdpUrl, http, attachDirs };
 }

@@ -29,8 +29,18 @@ function clipDeep(v: unknown, redact: (s: string) => string, depth = 0): unknown
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDeep(x, redact, depth + 1)]));
 }
 
+/** attach_files carries file contents (D52): the log keeps names and sizes only. */
+function withoutFileBytes(p: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(p.files)) return p;
+  const files = p.files.map((f) => {
+    const x = (f ?? {}) as { name?: unknown; b64?: unknown };
+    return { name: String(x.name ?? '?'), bytes: typeof x.b64 === 'string' ? Math.floor((x.b64.length * 3) / 4) : 0 };
+  });
+  return { ...p, files };
+}
+
 export function summarizeParams(p: Record<string, unknown> | undefined, redact: (s: string) => string = same): Record<string, unknown> {
-  return (clipDeep(p ?? {}, redact) as Record<string, unknown>) ?? {};
+  return (clipDeep(withoutFileBytes(p ?? {}), redact) as Record<string, unknown>) ?? {};
 }
 
 export const TYPED_MASK = '•••';
@@ -65,6 +75,7 @@ export function targetOf(p: Record<string, unknown> | undefined): string {
   if (p.key != null) parts.push(`key ${s(p.key, 30)}`);
   if (p.option != null) parts.push(`option ${s(JSON.stringify(p.option), 60)}`);
   if (p.checked != null) parts.push(`checked=${String(p.checked)}`);
+  if (Array.isArray(p.files)) parts.push(`files ${s(p.files.map((f) => String((f as { name?: unknown } | null)?.name ?? '?')).join(', '), 60)}`);
   if (p.frameId != null) parts.push(`frame ${s(p.frameId, 10)}`);
   if (p.expression != null) parts.push(s(p.expression, 80));
   if (p.direction) parts.push(s(p.direction, 10) + (p.amount != null ? ` ${s(p.amount, 10)}` : ''));

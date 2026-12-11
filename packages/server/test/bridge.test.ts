@@ -116,6 +116,18 @@ describe('peer proxy', () => {
     peer.close();
   });
 
+  it('owner answers an action it does not know instead of letting the peer time out', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
+    await new Promise((r) => peer.on('open', r));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    peer.send(JSON.stringify({ id: 'peer-9', action: 'from_the_future', params: {} }));
+    const got = (await reply) as { id: string; ok: boolean; error: { code: string } };
+    expect(got).toMatchObject({ id: 'peer-9', ok: false, error: { code: 'EXTENSION_OUTDATED' } });
+    peer.close();
+  });
+
   it('unwrapPeerEnvelope strips the legacy double wrap only', () => {
     const legacy = { id: 'peer-1', ok: true, result: { id: 'x', ok: true, result: { value: 'T' } } };
     expect(unwrapPeerEnvelope(legacy)).toEqual({ id: 'x', ok: true, result: { value: 'T' } });

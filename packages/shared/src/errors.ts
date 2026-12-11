@@ -44,6 +44,10 @@ export const ERROR_CODES = {
   INVALID_PARAMS: 'invalid command params',
   SECRET_MASKED: 'field value is masked — reading is not allowed',
   EVAL_FAILED: 'page evaluation failed — see the message for the JS error',
+  ATTACH_DISABLED:
+    'file attach is off — the server owner lists allowed folders with --attach-dir or ATTACH_DIRS',
+  ATTACH_REFUSED:
+    'file not attached: outside the allowed folders, not a regular file, missing, or over the size limits — the message says which',
   CDP_NOT_AVAILABLE:
     'Playwright bridge cannot reach Chrome DevTools — start Chrome with --remote-debugging-port=9222 or set CDP_URL',
 } as const;

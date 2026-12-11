@@ -2,6 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
 import {
+  ATTACH_LIMITS,
+  ATTACH_MODES,
   ExtAgentError,
   MAX_WAIT_MS,
   WAIT_STATES,
@@ -10,6 +12,7 @@ import {
   targetSchema,
 } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
+import { withAttachments } from '../file-attach.js';
 import { log } from '../log.js';
 import { codeOf, registerScenarioTools } from './scenario-tools.js';
 
@@ -54,6 +57,8 @@ export interface ToolCtx {
   cdpUrl?: string;
   /** the server's blockedDomains — the CDP fallback must honour them too (A4) */
   blockedDomains?: () => readonly string[];
+  /** folders browser_attach_files may read (R10, D52); empty/absent = attach off */
+  attachDirs?: () => readonly string[];
 }
 
 type TextContent = { type: 'text'; text: string };
@@ -275,6 +280,28 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     async ({ ref, target, checked, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('set_checked', { ...elementParams(ref, target), checked, tabId, frameId });
+      return withSnapshot(ctx, { tabId, frameId }, r.result);
+    },
+  );
+
+  server.tool(
+    'browser_attach_files',
+    `Attach local files to the page without the OS file picker or the clipboard — e.g. send an image in a web chat, fill an upload field. paths: files on the machine running THIS MCP server, inside the folders it was started with (--attach-dir / ATTACH_DIRS; a relative path starts at the first one; in proxy mode it is this process's list, not the port owner's) — the server reads them, the bytes never enter your context. Off -> ATTACH_DISABLED; outside the folders / missing / too big (${ATTACH_LIMITS.maxFiles} files, ${ATTACH_LIMITS.maxFileBytes / 1048576} MiB each, ${ATTACH_LIMITS.maxTotalBytes / 1048576} MiB total) -> ATTACH_REFUSED. mode: input = target is an <input type=file> (hidden ones too: target {selector:"input[type=file]"}), its files are set + change fired; paste = the files are pasted into the target (a chat composer / editor); drop = dropped onto the target (a drop zone); auto (default) = input for a file input, else paste. Paste/drop are synthetic events: result handled:true means the page took them (preventDefault) — still verify (snapshot / wait_for the preview or the sent message) before clicking Send. Works in background tabs when the user allowed them. ${TARGET_HELP} Returns result + fresh snapshot.`,
+    {
+      paths: z.array(z.string().min(1)).min(1).max(ATTACH_LIMITS.maxFiles),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
+      mode: z.enum(ATTACH_MODES).optional(),
+      tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
+    },
+    async ({ paths, ref, target, mode, tabId, frameId }, extra) => {
+      const ctx = scoped(baseCtx, extra);
+      const params = await withAttachments(
+        { paths, ...elementParams(ref, target), mode, tabId, frameId },
+        baseCtx.attachDirs?.() ?? [],
+      );
+      const r = await ctx.send('attach_files', params);
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );

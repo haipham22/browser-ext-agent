@@ -70,6 +70,19 @@ describe('prepareScenarioForSave (R8)', () => {
   });
 });
 
+describe('attach_files steps (D52)', () => {
+  const step = (params: Record<string, unknown>) => ({ name: 'zalo', steps: [{ action: 'attach_files', params }] });
+  it('stores paths (or a placeholder) with a target, never file contents', () => {
+    const s = prepareScenarioForSave(step({ paths: ['{{image}}'], target: { role: 'textbox' }, mode: 'paste' }));
+    expect(s.params).toEqual({ image: '' });
+    expect(() => prepareScenarioForSave(step({ paths: ['a.png'] }))).toThrow(/target/);
+    expect(() => prepareScenarioForSave(step({ target: { role: 'textbox' } }))).toThrow(/paths/);
+    expect(() =>
+      prepareScenarioForSave(step({ paths: ['a.png'], target: { role: 'textbox' }, files: [{ name: 'a', mime: 'x', b64: 'AA' }] })),
+    ).toThrow(/never file contents/);
+  });
+});
+
 describe('fillScenario (R8)', () => {
   const s = prepareScenarioForSave(search);
 

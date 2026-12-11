@@ -84,6 +84,7 @@ function makeMcpServer(): McpServer {
     send: (a, p, o) => transport.send(a, p, o),
     cdpUrl: cfg.cdpUrl,
     blockedDomains: () => secretConfig.blockedDomains,
+    attachDirs: () => cfg.attachDirs,
   });
   return server;
 }

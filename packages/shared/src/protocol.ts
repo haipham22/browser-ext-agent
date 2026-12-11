@@ -25,6 +25,8 @@ export const COMMAND_ACTIONS = [
   'set_checked',
   'handle_dialog',
   'frame_list',
+  // local files handed to the page (R10, D52)
+  'attach_files',
   'apply_config',
   // saved scenarios in extension storage (R8, D42)
   'scenario_save',
@@ -97,6 +99,7 @@ export const SCENARIO_STEP_ACTIONS = [
   'console_logs',
   'handle_dialog',
   'frame_list',
+  'attach_files',
 ] as const satisfies readonly CommandAction[];
 
 /** Scenario (v2, D7): list step cung shape voi 1 command. */

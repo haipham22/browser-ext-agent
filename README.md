@@ -34,6 +34,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first |
 | `browser_select_option` / `browser_set_checked` | Native `<select>` options; checkbox / radio / switch to a state — both read back |
 | `browser_handle_dialog` | Arm the answer to the next alert / confirm / prompt / beforeunload before the action that opens it |
+| `browser_attach_files` | Attach local files (from folders you allow with `--attach-dir`) to a file input, or paste / drop them into a chat box — no file picker, no clipboard, works in background tabs |
 | `browser_frames` | List frames; pass `frameId` to snapshot / click / type / … to work inside an iframe (cross-origin too) |
 | `browser_scenario_runs` | Journal of recent scenario runs kept in the extension — after a server/browser crash it shows which step was last confirmed (`interrupted` runs are never replayed) |
 | `browser_scenario_save` / `_list` / `_run` / `_delete` | Save a finished flow (after asking you) in the extension's storage and replay it by name with `{{param}}` values; steps use `{role, name}` targets, secrets are never stored |
@@ -60,7 +61,7 @@ pnpm install && pnpm build
 claude mcp add browser-ext-agent -- node /absolute/path/packages/server/dist/index.js
 ```
 
-Server options: `--port`, `--host`, `--token`, `--http`, or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL`.
+Server options: `--port`, `--host`, `--token`, `--http`, `--attach-dir <folder>` (repeatable; folders `browser_attach_files` may read — off when none), or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL` / `ATTACH_DIRS`.
 
 **Token** — always on by default. With no `--token`, the server generates one on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own, or `--token off` to disable it (localhost only). Web pages can never connect, token or not: the WebSocket refuses any `Origin` other than the extension's, and `/mcp` refuses any request that has an `Origin` header. With `--token off`, every local program can still drive the browser.
 

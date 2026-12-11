@@ -17,6 +17,7 @@ import {
   scenarioStepSchema,
   type ScenarioStep,
 } from '@haipham22/browser-ext-agent-shared';
+import { withAttachments } from '../file-attach.js';
 import { log } from '../log.js';
 import type { ToolCtx } from './tools.js';
 
@@ -79,7 +80,9 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
     try {
       // a step's own tabId (tab_select {tabId: 5}) wins over the run-wide one (B1)
       const tabId = (s.params.tabId as number | undefined) ?? o.tabId;
-      const params = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
+      const base = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
+      // a step stores paths only; the bytes are read now, from the allowed folders (D52)
+      const params = s.action === 'attach_files' ? await withAttachments(base, ctx.attachDirs?.() ?? []) : base;
       const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});
       const res = r.result as Record<string, unknown> | undefined;
       const summary = s.action === 'snapshot' ? `total=${res?.total ?? '?'}` : JSON.stringify(res ?? {}).slice(0, 200);
@@ -151,7 +154,7 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
 
   server.tool(
     'browser_scenario_save',
-    'Save a flow for later reuse (stored in the user\'s browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/press/select_option/set_checked/scroll/snapshot/wait_for/eval_js/tab_new (top frame only — frameId is rejected); elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:"type", params:{target:{role:"textbox", name:"Search"}, text:"{{query}}"}}; describe each in params {query:"what to search"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).',
+    'Save a flow for later reuse (stored in the user\'s browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/press/select_option/set_checked/scroll/snapshot/wait_for/eval_js/tab_new/attach_files (top frame only — frameId is rejected); elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:"type", params:{target:{role:"textbox", name:"Search"}, text:"{{query}}"}}; describe each in params {query:"what to search"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). attach_files steps store {paths, target, mode} — never file contents; paths may be {{param}}. Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).',
     {
       name: z.string(),
       description: z.string().max(500).optional(),

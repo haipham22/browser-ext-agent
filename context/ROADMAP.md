@@ -27,6 +27,7 @@ last_reviewed: "2026-12-10"
 | R7 | Capabilities handshake, `EXTENSION_OUTDATED` | D41 |
 | R8 | Saved scenarios + agent verify guidance | D42 |
 | R9 | Checkpointed scenario runs, `browser_scenario_runs` | D44 |
+| R10 | `browser_attach_files`: local files from allowed folders into a page (input / paste / drop), zero context cost | D52 |
 
 ## 2. Backlog
 

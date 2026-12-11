@@ -289,6 +289,42 @@
     ]
   },
   {
+    "name": "browser_attach_files",
+    "description": "Attach local files to the page without the OS file picker or the clipboard — e.g. send an image in a web chat, fill an upload field. paths: files on the machine running THIS MCP server, inside the folders it was started with (--attach-dir / ATTACH_DIRS; a relative path starts at the first one; in proxy mode it is this process's list, not the port owner's) — the server reads them, the bytes never enter your context. Off -> ATTACH_DISABLED; outside the folders / missing / too big (10 files, 10 MiB each, 20 MiB total) -> ATTACH_REFUSED. mode: input = target is an <input type=file> (hidden ones too: target {selector:\"input[type=file]\"}), its files are set + change fired; paste = the files are pasted into the target (a chat composer / editor); drop = dropped onto the target (a drop zone); auto (default) = input for a file input, else paste. Paste/drop are synthetic events: result handled:true means the page took them (preventDefault) — still verify (snapshot / wait_for the preview or the sent message) before clicking Send. Works in background tabs when the user allowed them. Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button \"Save\"` -> {role:\"button\", name:\"Save\"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). Returns result + fresh snapshot.",
+    "arguments": [
+      {
+        "name": "paths",
+        "type": "array",
+        "desc": ""
+      },
+      {
+        "name": "ref",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "target",
+        "type": "object",
+        "desc": " (optional)"
+      },
+      {
+        "name": "mode",
+        "type": "string",
+        "desc": " (optional)"
+      },
+      {
+        "name": "tabId",
+        "type": "integer",
+        "desc": " (optional)"
+      },
+      {
+        "name": "frameId",
+        "type": "integer",
+        "desc": " (optional)"
+      }
+    ]
+  },
+  {
     "name": "browser_handle_dialog",
     "description": "Answer the NEXT JS dialog of the tab (alert / confirm / prompt / beforeunload \"leave site?\") — call it BEFORE the click/press/navigation that opens the dialog: a dialog that is already open cannot be answered by the agent. accept:true = OK/Leave, false = Cancel/Stay; promptText = the answer typed into a prompt. One-shot, stays armed for timeoutMs (default 30000, max 120000; a \"debugging this tab\" banner shows meanwhile); disarm:true cancels it. The command that triggered the dialog reports it as dialog:{type, message, accepted}. If an action fails with DIALOG_OPEN, the dialog opened unarmed: ask the user to answer it in the browser.",
     "arguments": [
@@ -417,7 +453,7 @@
   },
   {
     "name": "browser_scenario_save",
-    "description": "Save a flow for later reuse (stored in the user's browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/press/select_option/set_checked/scroll/snapshot/wait_for/eval_js/tab_new (top frame only — frameId is rejected); elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:\"type\", params:{target:{role:\"textbox\", name:\"Search\"}, text:\"{{query}}\"}}; describe each in params {query:\"what to search\"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).",
+    "description": "Save a flow for later reuse (stored in the user's browser profile, not on this server). ONLY call after the user said yes: when you finish a multi-step flow (3+ page actions that succeeded), ASK the user whether to save it, and under what name. Steps: [{action, params}] with actions navigate/click/type/press/select_option/set_checked/scroll/snapshot/wait_for/eval_js/tab_new/attach_files (top frame only — frameId is rejected); elements MUST be target {role, name} / {text} / {selector} — refs are rejected (they die with their snapshot). Values that change per run (search terms, quantities, recipients) become {{param}} placeholders, e.g. {action:\"type\", params:{target:{role:\"textbox\", name:\"Search\"}, text:\"{{query}}\"}}; describe each in params {query:\"what to search\"}. Passwords, OTPs, card numbers and other secrets MUST be {{param}} — a literal typed into such a field is refused (SCENARIO_SECRET_VALUE). attach_files steps store {paths, target, mode} — never file contents; paths may be {{param}}. Optional extract = JS expression run at the end. Existing name -> SCENARIO_EXISTS unless overwrite:true (ask the user first).",
     "arguments": [
       {
         "name": "name",

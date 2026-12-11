@@ -165,6 +165,11 @@ Response di nguoc lai dung duong nay.
    -> MCP content -> agent doc va quyet dinh buoc tiep theo
 ```
 
+File attach (D52): browser_attach_files is the one tool whose server side reads local
+files — file-attach.ts checks the allowed folders (realpath), puts base64 contents into the
+attach_files command, and content/attach.ts hands them to the page as File/DataTransfer
+(input files, or a synthetic paste / drop). Scenario steps store paths only.
+
 Consent gate (D9): worker chi noi WS khi user bat; tool tra
 EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 
@@ -232,3 +237,4 @@ Ground rules that never change:
 | 2026-12-09 | Add press / select_option / set_checked / handle_dialog / frames, shared debugger attach, per-frame routing (D43) | ROADMAP R6 |
 | 2026-12-10 | Add checkpointed scenario runs: extension run journal, run tag on step commands, cancel orphans on socket loss, browser_scenario_runs (D44) | ROADMAP R9 |
 | 2026-12-10 | Opt-in background-tab mode: focus emulation + CDP screenshot (D46) | ROADMAP R5 |
+| 2026-12-11 | Add file attach: server-side allowlisted file read, attach_files page action (D52) | ROADMAP R10 |

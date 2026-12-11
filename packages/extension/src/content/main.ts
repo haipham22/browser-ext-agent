@@ -19,6 +19,7 @@ import { redactEntries } from './console-channel.js';
 import { waitFor } from './wait.js';
 import { focusElement, selectOption, setChecked } from './controls.js';
 import { watchDialogs } from './dialog-watch.js';
+import { attachFiles } from './attach.js';
 
 /**
  * Content script: runs one command from the SW inside the page, returns a CommandResult.
@@ -60,6 +61,8 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
       return selectOption(p, blocked);
     case 'set_checked':
       return setChecked(p);
+    case 'attach_files':
+      return attachFiles(p);
     case 'scroll':
       return scrollPage(p.direction as 'up' | 'down', p.amount as number | undefined);
     case 'wait_for':

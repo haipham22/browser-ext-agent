@@ -22,6 +22,7 @@ export const DOMAIN_GUARDED_ACTIONS: ReadonlySet<string> = new Set([
   'eval_js',
   'handle_dialog',
   'frame_list',
+  'attach_files',
 ]);
 
 export interface TabInfo {

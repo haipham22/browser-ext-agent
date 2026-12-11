@@ -6,3 +6,4 @@ export * from './scenarios.js';
 export * from './keys.js';
 export * from './runs.js';
 export * from './domains.js';
+export * from './attach.js';

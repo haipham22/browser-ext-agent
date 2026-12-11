@@ -256,7 +256,15 @@ export class WsServer {
           return;
         }
         const r = commandSchema.safeParse(parsed);
-        if (!r.success) return;
+        if (!r.success) {
+          // a newer proxy may send an action this owner does not know: answer instead of letting it time out
+          const p = parsed as { id?: unknown; action?: unknown } | null;
+          if (typeof p?.id === 'string' && p.id && ws.readyState === 1) {
+            const message = `EXTENSION_OUTDATED: the server that owns the port does not accept "${String(p.action)}" — restart it on the same version as this one`;
+            ws.send(JSON.stringify({ id: p.id, ok: false, error: { code: 'EXTENSION_OUTDATED', message } }));
+          }
+          return;
+        }
         if (r.data.action === 'cancel') {
           // a peer may only cancel its own in-flight commands (A2)
           const target = String(r.data.params.id);
