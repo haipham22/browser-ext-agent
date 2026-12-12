@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// Validate synced release versions across manifests and extract/scaffold
+// CHANGELOG.md entries in the project's emoji-grouped template (D54).
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const VERSION_FILES = ['package.json', 'packages/extension/public/manifest.json'];
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const HEADING_RE = /^##\s+\[?v?([^\s\]()]+)\]?/;
+const CONV_RE = /^([a-z]+)(?:\(([^)]+)\))?!?:\s*(.+)$/;
+
+const COMMIT_GROUPS = [
+  ['feat', '### 🚀 Features'],
+  ['fix', '### 🐞 Bug Fixes'],
+  ['perf', '### ⚡ Performance Improvements'],
+  ['refactor', '### ♻️ Code Refactoring'],
+  ['ci', '### 👷 CI'],
+  ['build', '### 👷 CI'],
+  ['docs', '### 📚 Documentation'],
+];
+
+export function checkVersions(rootDir) {
+  const found = new Map();
+  for (const rel of VERSION_FILES) {
+    const abs = resolve(rootDir, rel);
+    if (!existsSync(abs)) throw new Error(`missing version file: ${rel}`);
+    const parsed = JSON.parse(readFileSync(abs, 'utf8'));
+    const ver = typeof parsed.version === 'string' ? parsed.version.trim() : '';
+    if (!SEMVER_RE.test(ver)) throw new Error(`invalid semver in ${rel}: ${JSON.stringify(parsed.version)}`);
+    found.set(rel, ver);
+  }
+  const unique = new Set(found.values());
+  if (unique.size !== 1) {
+    const detail = [...found.entries()].map(([k, v]) => `${k}=${v}`).join(', ');
+    throw new Error(`version mismatch across manifests: ${detail}`);
+  }
+  return [...unique][0];
+}
+
+export function extractChangelogNotes(changelogText, version) {
+  const target = version.replace(/^v/, '');
+  let capture = false;
+  const lines = [];
+  for (const line of changelogText.split(/\r?\n/)) {
+    const m = HEADING_RE.exec(line);
+    if (m) {
+      if (capture) break;
+      capture = m[1] === target;
+    } else if (capture) {
+      lines.push(line);
+    }
+  }
+  return lines.join('\n').trim();
+}
+
+function gitLines(rootDir, args) {
+  try {
+    return execFileSync('git', args, { cwd: rootDir, encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+}
+
+export function formatCommitLines(rawLines) {
+  const buckets = new Map();
+  const other = [];
+  const groupTitleByType = new Map(COMMIT_GROUPS);
+  const orderedTitles = [...new Set(COMMIT_GROUPS.map(([, title]) => title))];
+
+  for (const raw of rawLines) {
+    const line = raw.trim();
+    if (!line || /^chore\(release\):/i.test(line)) continue;
+    const m = CONV_RE.exec(line);
+    if (m && groupTitleByType.has(m[1])) {
+      const title = groupTitleByType.get(m[1]);
+      const scope = m[2] ? `**${m[2]}:** ` : '';
+      if (!buckets.has(title)) buckets.set(title, []);
+      buckets.get(title).push(`* ${scope}${m[3]}`);
+    } else if (!m || m[1] !== 'chore') {
+      other.push(`* ${line}`);
+    }
+  }
+
+  const sections = [];
+  for (const title of orderedTitles) {
+    const items = buckets.get(title);
+    if (items?.length) sections.push(`${title}\n\n${items.join('\n')}`);
+  }
+  if (other.length) sections.push(`### 📦 Other Changes\n\n${other.join('\n')}`);
+  return sections.join('\n\n') || '* Maintenance release.';
+}
+
+export function generateCommitNotes(rootDir, excludeTag) {
+  const tags = gitLines(rootDir, ['tag', '--list', 'v*', '--sort=-v:refname'])
+    .split(/\r?\n/)
+    .filter((t) => t && t !== excludeTag);
+  const rangeArgs = tags[0] ? [`${tags[0]}..HEAD`] : ['-n', '20'];
+  const raw = gitLines(rootDir, ['log', '--no-merges', '--pretty=format:%s', ...rangeArgs]);
+  return formatCommitLines(raw ? raw.split(/\r?\n/) : []);
+}
+
+export function buildReleaseNotes(rootDir, version) {
+  const clean = version.replace(/^v/, '');
+  const changelogPath = resolve(rootDir, 'CHANGELOG.md');
+  if (existsSync(changelogPath)) {
+    const extracted = extractChangelogNotes(readFileSync(changelogPath, 'utf8'), clean);
+    if (extracted) return extracted;
+  }
+  return generateCommitNotes(rootDir, `v${clean}`);
+}
+
+export function buildDraftSection(rootDir, version, date = new Date().toISOString().slice(0, 10)) {
+  const clean = version.replace(/^v/, '');
+  const body = generateCommitNotes(rootDir, `v${clean}`);
+  return `## [${clean}] (${date})\n\n${body}\n`;
+}
+
+function main(argv) {
+  let rootDir = process.cwd();
+  const rest = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--root' && argv[i + 1]) {
+      rootDir = resolve(argv[++i]);
+    } else {
+      rest.push(argv[i]);
+    }
+  }
+  const [cmd, verArg] = rest;
+  if (cmd === 'check') {
+    process.stdout.write(`${checkVersions(rootDir)}\n`);
+    return;
+  }
+  if (cmd === 'notes') {
+    const ver = verArg ?? checkVersions(rootDir);
+    process.stdout.write(`${buildReleaseNotes(rootDir, ver)}\n`);
+    return;
+  }
+  if (cmd === 'draft') {
+    const ver = verArg ?? checkVersions(rootDir);
+    process.stdout.write(buildDraftSection(rootDir, ver));
+    return;
+  }
+  throw new Error('usage: release-notes.mjs [--root <dir>] <check | notes [version] | draft [version]>');
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (err) {
+    process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
+}

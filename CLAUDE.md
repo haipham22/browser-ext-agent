@@ -85,3 +85,21 @@ To disable one, delete its entry in `~/.claude/settings.json`.
 
 Project hook (`.claude/settings.json`, D45): Edit/Write on `packages/server/bin/` is blocked —
 `bin/mcp.js` is build output; change `packages/server/src` and run `pnpm -r build`.
+
+## Release & Changelog template (D54)
+
+Every version bump / tag MUST prepend a `## [x.y.z] (YYYY-MM-DD)` entry at the top of `CHANGELOG.md` using the emoji-grouped `* **scope:** ... (\`D<n>\`)` template (scaffold a draft from git commits with `node scripts/release-notes.mjs draft <x.y.z>`):
+
+```markdown
+## [x.y.z] (YYYY-MM-DD)
+
+### 🚀 Features
+
+* **scope:** summary (`D<n>`)
+
+### 🐞 Bug Fixes
+
+* **scope:** summary (`D<n>`)
+```
+
+Supported headings: `### 🚀 Features`, `### 🐞 Bug Fixes`, `### ⚡ Performance Improvements`, `### ♻️ Code Refactoring`, `### 👷 CI`, `### 📚 Documentation`. Keep `package.json` and `packages/extension/public/manifest.json` versions identical (`node scripts/release-notes.mjs check` enforces this in CI and extracts `CHANGELOG.md` into the GitHub Release body).

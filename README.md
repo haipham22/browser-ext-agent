@@ -134,7 +134,7 @@ pnpm --filter @haipham22/browser-ext-agent-extension exec tsc --noEmit   # typec
 cd packages/extension && node compile.mjs                                # rebuild extension bundle
 ```
 
-**Releases are version-driven** (history in **[CHANGELOG.md](CHANGELOG.md)**): add the new `## [x.y.z] (YYYY-MM-DD)` entry in `CHANGELOG.md`, bump `version` in `package.json` and `packages/extension/public/manifest.json`, run `make check && make build`, and push `main` — CI (`.github/workflows/npm-publish.yml`) tests, packages, publishes to npm via OIDC trusted publishing (no npm token secret needed), and tags `v<version>`.
+**Releases are version-driven** (history in **[CHANGELOG.md](CHANGELOG.md)**): prepend `## [x.y.z] (YYYY-MM-DD)` in `CHANGELOG.md` (`node scripts/release-notes.mjs draft x.y.z` scaffolds from commits), bump `version` in both `package.json` and `packages/extension/public/manifest.json` (`node scripts/release-notes.mjs check`), run `make check && make build`, and push `main` — CI (`.github/workflows/npm-publish.yml`) verifies synced versions, tests, packages, publishes to npm via OIDC trusted publishing, tags `v<version>`, and publishes the `CHANGELOG.md` section to the GitHub Release.
 
 ## License
 
