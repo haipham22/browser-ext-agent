@@ -105,7 +105,8 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v6
+      - name: Build and push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: deployment/local/Dockerfile
@@ -114,3 +115,42 @@ jobs:
           tags: |
             ${{ vars.DOCKERHUB_USERNAME }}/browser-ext-agent:${{ needs.release.outputs.version }}
             ${{ vars.DOCKERHUB_USERNAME }}/browser-ext-agent:latest
+
+  # Chrome Web Store upload & submit for review (API v2, scripts/cws-upload.sh).
+  # Requires repo variables CWS_PUBLISHER_ID + CWS_EXTENSION_ID and secrets
+  # CWS_CLIENT_ID + CWS_CLIENT_SECRET + CWS_REFRESH_TOKEN; skips until set.
+  # workflow_dispatch re-uploads/submits the current version on demand.
+  cws:
+    runs-on: ubuntu-latest
+    needs: release
+    if: >-
+      ${{ (needs.release.outputs.skipped == 'false' || github.event_name == 'workflow_dispatch') && vars.CWS_PUBLISHER_ID != '' && vars.CWS_EXTENSION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build extension
+        run: pnpm --filter @haipham22/browser-ext-agent-extension build
+
+      - name: Package zip (exclude sourcemaps)
+        run: (cd packages/extension/release && zip -rq "$RUNNER_TEMP/browser-ext-agent.zip" . -x '*.map')
+
+      - name: Upload and submit to Chrome Web Store
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_ALLOW_PENDING: '1'
+        run: ./scripts/cws-upload.sh "$RUNNER_TEMP/browser-ext-agent.zip" publish
