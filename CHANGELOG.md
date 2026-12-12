@@ -1,25 +1,113 @@
-# Changelog
+## [0.4.0] (2026-12-11)
 
-## Unreleased — security hardening
+### 🚀 Features
 
-No wire-protocol change (`PROTOCOL_VERSION` unchanged). Rebuild and reload the extension, then restart the server.
+* **attach:** add `browser_attach_files` tool and `attach_files` page action to read local files from server-allowlisted folders (`--attach-dir` repeatable / `ATTACH_DIRS`, default off → `ATTACH_DISABLED`) and deliver them to `<input type="file">`, synthetic `paste` (`ClipboardEvent`), or `drop` (`DragEvent`) targets with zero agent context cost, background-tab support, and `attach_files` scenario steps storing `paths` / `{{param}}` only (`R10`, `D52`)
 
-### Security
+### 🐞 Bug Fixes
 
-- **WebSocket Origin check.** The server refuses a WebSocket upgrade (403) from any web page, even with `--token off`. Only the extension (`chrome-extension://`, `moz-extension://`) or a local program without an `Origin` header may connect. The extension token is compared in constant time. (D50)
-- **Internal frames stay internal.** Tool calls can no longer send `apply_config` / `cancel`. `browser_scenario` steps accept only page and tab actions: config push, cancel, `run_*` and `scenario_*` are refused. A peer server cannot push config, and can cancel only its own commands. (D50)
-- **blockedDomains everywhere.** Every command that reads or acts on a page checks the tab's current address, so `tab_new`, redirects and later commands no longer bypass the list. `tab_list` hides the url and title of blocked tabs. Blocked iframes cannot be used through `frameId`, and their `src` is hidden in snapshots. (D49)
-- **`browser_eval` CDP fallback** now runs only when the extension is not connected or is outdated. It never runs after `DOMAIN_BLOCKED`, a JS error or a timeout, and it honours blockedDomains itself. (D51)
-- **Console logs:** entries are redacted with `sensitivePatterns` and labelled `source: "page"` (untrusted). The in-page console hook stays inactive until the extension is enabled. (D49)
-- **No unconfigured window:** the secret config travels with every page command. Content scripts can no longer read `chrome.storage.session` (activity log, secret hashes). (D49)
-- **Activity log** masks typed text until the field is known not to be secret, and applies `sensitivePatterns`. (D49)
-- **ReDoS guard** for `sensitivePatterns`: patterns over 200 characters, or with nested quantifiers, are skipped. Redaction input is capped at 100k characters. (D49)
-- **LAN warning:** binding outside localhost prints a warning that traffic (token, snapshots, typed passwords) is unencrypted. README/SETUP describe the SSH-tunnel setup. (D51)
-- WebSocket `maxPayload` is lowered to 32 MiB. (D50)
+* **attach:** open attachments with `O_RDONLY | O_NOFOLLOW`, verify `fh.stat()` (plus `/proc/self/fd` `realpath` re-check on Linux) and post-read byte caps (`≤10` files, `≤10 MiB` each, `≤20 MiB` total) without echoing resolved paths, catch malformed base64 in `content/attach.ts`, avoid double `resolveElement` in `auto` mode, and require `target` on saved `attach_files` scenario steps (`D52`)
+* **server:** refuse WebSocket upgrades (`403`) from non-extension browser `Origin` headers even with `--token off`, compare extension tokens with `timingSafeEqual`, lower `maxPayload` to 32 MiB, block tool/peer access to internal `apply_config` / `cancel` frames, restrict `browser_scenario` steps to `SCENARIO_STEP_ACTIONS`, preserve per-step `tabId`, and return `EXTENSION_OUTDATED` when an older port owner rejects an unknown peer action (`D50`, `D52`)
+* **server:** restrict `browser_eval` Playwright CDP fallback to `EXTENSION_NOT_CONNECTED` / `EXTENSION_OUTDATED` while enforcing `blockedDomains`, dial the port owner's actual bind host in peer-proxy mode with `2s..30s` backoff (max 8 attempts) and immediate in-flight rejection on disconnect, warn on unencrypted off-loopback binds (`ssh -L` guidance), and cap `/mcp` HTTP sessions at 32 with 30-minute idle expiry (`D51`)
+* **extension:** enforce `blockedDomains` across all page-touching commands (`url` + `pendingUrl`), post-redirect `navigate`, `tab_new`, `tab_list` (`{id, active, blocked: true}`), and content-script frames (`[blocked domain]` iframe `src`); pass secret config inline with every `PageCommand` and lock `chrome.storage.session` back to `TRUSTED_CONTEXTS`; redact `console_logs` (`source: "page"`) and hook MAIN-world console only while enabled; mask typed text in the activity log until verified non-sensitive; guard `sensitivePatterns` against ReDoS (`≤200` chars, no nested quantifiers, `100k` input cap); and bundle content scripts as IIFE to prevent MAIN-world global collisions (`D49`)
+* **docs:** serve the privacy policy at canonical `/privacy-policy.html` with pretty-URL redirect for Chrome Web Store validation and log `<all_urls>` host-permission rationale (`D47`, `D48`)
 
-### Fixes
+### ♻️ Code Refactoring
 
-- `browser_scenario`: a step's own `tabId` (e.g. `tab_select {tabId: 5}`) is no longer overwritten by the run-wide one. (D50)
-- Proxy mode connects to the host the owner is bound to (a LAN-IP bind used to loop forever). It backs off between attempts and gives up after 8. Requests in flight fail at once when the owner dies, instead of after 30s. (D51)
-- `/mcp` sessions expire after 30 min idle and are capped at 32. (D51)
-- Content scripts are bundled as IIFE, so the two MAIN-world scripts no longer share minified globals with each other or with the page. (D49)
+* **mcp / extension:** split `packages/server/src/mcp/tools.ts` (`element-tools.ts`, `tool-helpers.ts`), `scenario-tools.ts` (`scenario-runner.ts`), and `packages/extension/src/background/activity-log.ts` (`activity-log-params.ts`) under 200 lines per module, add root `Makefile` (`build`, `test`, `check`), and translate remaining source comments to English
+
+## [0.3.0] (2026-12-10)
+
+### 🚀 Features
+
+* **targets:** add semantic element targets (`{role, name, text, exact}` and `{selector}`) across open shadow DOM for `click`/`type` and controls, sharing role/name resolution with snapshot outlines and failing ambiguous matches with `AMBIGUOUS_TARGET` (`R1`, `D37`)
+* **actions:** add pre-click scroll-into-view and visibility/enabled/occlusion checks (`ELEMENT_NOT_VISIBLE`, `ELEMENT_DISABLED`, `ELEMENT_OBSCURED`), `contenteditable` typing, and 50ms value read-back verification (`exact` / `reformatted` / `TYPE_VERIFY_FAILED`) (`R2`, `D34`)
+* **wait:** expand `browser_wait_for` with `attached`, `visible`, `hidden`, `absent`, `enabled`, `value`, `text`, and `url` states (100ms polling, up to 25s) and structured `WAIT_TIMEOUT` errors (`R3`, `D38`)
+* **queue:** add per-tab serial command lanes in the service worker and `cancel {id}` propagation on MCP request abort or server timeout (`COMMAND_CANCELLED`) (`R4`, `D35`)
+* **background-tabs:** add opt-in *"Also act in background tabs"* popup toggle enabling CDP focus emulation (`Emulation.setFocusEmulationEnabled`) for background input and `Page.captureScreenshot` without switching the active tab (`R5`, `D46`)
+* **controls / dialogs / frames:** add `browser_press` (trusted CDP key combos), `browser_select_option`, `browser_set_checked`, one-shot `browser_handle_dialog` (with `DIALOG_OPEN` fast-fail on unarmed dialogs), `browser_frames` + cross-origin `frameId` routing, and a shared ref-counted `debugger-pool` (`R6`, `D43`)
+* **handshake:** send extension `capabilities` frame on WebSocket open with protocol-range compatibility, per-action gating, and local `implementationRevision` rebuild detection (`EXTENSION_OUTDATED`) (`R7`, `D41`)
+* **scenarios:** add `browser_scenario_save`, `_list`, `_run`, and `_delete` stored in `chrome.storage.local` with `{{param}}` placeholders, side-panel management, and 3-layer secret refusal (`SCENARIO_SECRET_VALUE`) (`R8`, `D33`, `D42`)
+* **scenario-runs:** keep a 20-run checkpointed journal in extension storage (`browser_scenario_runs`) recording per-step `intent` / `ok` / `failed` states and `lastConfirmedStep`, cancelling orphaned commands on socket loss (`R9`, `D44`)
+
+### 🐞 Bug Fixes
+
+* **extension:** stop probing for navigation after the 2s post-click/type grace window unless a navigation started, cutting non-navigating action latency from ~12s to ~2s (`D36`)
+
+### 👷 CI
+
+* **build / docker:** stop committing generated `packages/server/bin/mcp.js` (build via root `prepare` / `pnpm -r build` and block hand edits via `.claude` hook) and upgrade Docker builder/runtime stages to `node:24-alpine` (`D39`, `D40`, `D45`)
+
+## [0.2.2] (2026-12-09)
+
+### 🚀 Features
+
+* **server:** add ISO-timestamped log lines and a startup connection banner printing ready-to-paste token, extension URL, and `claude mcp add` commands
+
+## [0.2.1] (2026-12-09)
+
+### 🚀 Features
+
+* **extension:** add **Agent activity** Chrome side panel (with new-tab fallback) streaming a 300-entry live ring buffer of commands, targets, status, duration, and connection changes (`D32`)
+
+## [0.2.0] (2026-12-09)
+
+### 🚀 Features
+
+* **server:** serve streamable HTTP MCP transport at `/mcp` (`--http` / `MCP_HTTP=1`) on the same port as the extension WebSocket with `Authorization: Bearer <token>`, and enable auto-generated persistent tokens (`~/.config/browser-ext-agent/token`, mode `0600`) by default (`D31`)
+* **extension:** adopt 16/48/128 Chrome Web Store icon set in `manifest.json` (`D29`)
+
+### 🐞 Bug Fixes
+
+* **extension:** prevent 1s WebSocket reconnect loops via single-flight connection state and stop auto-reconnecting on close codes `4000` (replaced) and `4001` (unauthorized) (`D30`)
+* **server / extension:** surface raw `eval_js` envelope when expressions evaluate to `undefined` and keep the popup toggle input in the accessibility tree (`opacity: 0`)
+
+### ⚡ Performance Improvements
+
+* **extension:** minify esbuild bundles with external sourcemaps, reducing `content.js` from 2.7 MB to 463 KB
+
+## [0.1.5] (2026-12-02)
+
+### 🐞 Bug Fixes
+
+* **server:** stop double-wrapping command responses forwarded by the port owner to peer-proxy MCP servers
+
+### ⚡ Performance Improvements
+
+* **docker:** switch runtime image to multi-arch `node:22-alpine` (`linux/amd64`, `linux/arm64`) with tarball-extracted `playwright-core`, shrinking uncompressed size from 442 MB to 259 MB (`D28`)
+
+## [0.1.4] (2026-12-02)
+
+### 🚀 Features
+
+* **docker / release:** add `deployment/local/Dockerfile`, Docker MCP catalog metadata (`deployment/mcp-catalog/`), CI multi-arch Docker Hub push on release, and Chrome Web Store Upload API helper scripts (`scripts/cws-*.sh`) (`D26`, `D27`)
+
+### 🐞 Bug Fixes
+
+* **server:** forward `EXT_TOKEN` in peer-proxy WebSocket handshakes (`D23`) and upgrade workspace dependencies to Zod 4, Vitest 4, and esbuild 0.28
+
+## [0.1.3] (2026-12-01)
+
+### 🚀 Features
+
+* **extension:** restrict page-level commands to the active tab (`TAB_NOT_ACTIVE`) and collapse popup Enable/Disable buttons into a single toggle switch (`D25`)
+* **docs / license:** switch repository license from MIT to `GPL-3.0-or-later` (`D24`) and deploy GitHub Pages privacy policy for Chrome Web Store listing
+
+## [0.1.2] (2026-11-27)
+
+### 🚀 Features
+
+* **server:** add multi-session peer-proxy mode so secondary MCP server processes forward over `role=peer` WebSockets instead of failing with `EADDRINUSE`, auto-promoting if the port owner exits (`D23`)
+* **ci:** create GitHub Releases automatically in `.github/workflows/npm-publish.yml`
+
+## [0.1.1] (2026-11-27)
+
+### 🐞 Bug Fixes
+
+* **packaging / ci:** drop unpacked extension files from the published npm tarball and configure `repository.url` + `id-token: write` for npm OIDC provenance validation
+
+## [0.1.0] (2026-11-27)
+
+### 🚀 Features
+
+* **core:** initial public release of `browser-ext-agent` — single-package MCP stdio + WebSocket server and Chrome MV3 extension with popup Enable consent gate (`D9`), content-script secret redaction and pre-capture screenshot masking (`D8`), paginated `[ref=eN]` accessibility snapshots (`D11`), trusted `chrome.debugger` clicks and wheel/key scrolling, `browser_eval` (`chrome.debugger` + lazy Playwright CDP fallback, `D21`, `D22`), `browser_scenario` multi-step runner, persistent `storage.local` Enabled state (`D19`), and 25s WebSocket keep-alive (`D20`)
