@@ -16,16 +16,19 @@ function makeTempRepo(pkgVer: string, manifestVer: string, changelog?: string): 
   return dir;
 }
 
-describe('release-notes.mjs (D54)', () => {
-  it('validates synced semver across package.json and extension manifest.json', () => {
-    const okDir = makeTempRepo('0.4.0', '0.4.0');
-    const badDir = makeTempRepo('0.5.0', '0.4.0');
+describe('release-notes.mjs (D54 + D55)', () => {
+  it('validates semver per track; server and extension versions are independent (D55)', () => {
+    const dir = makeTempRepo('0.4.1', '0.4.0');
+    const badPkg = makeTempRepo('not-semver', '0.4.0');
+    const badManifest = makeTempRepo('0.4.1', 'also-bad');
     try {
-      expect(checkVersions(okDir)).toBe('0.4.0');
-      expect(() => checkVersions(badDir)).toThrow(/version mismatch/);
+      expect(checkVersions(dir)).toEqual({ server: '0.4.1', extension: '0.4.0' });
+      expect(() => checkVersions(badPkg)).toThrow(/invalid semver in package\.json/);
+      expect(() => checkVersions(badManifest)).toThrow(/invalid semver in .*manifest\.json/);
     } finally {
-      rmSync(okDir, { recursive: true, force: true });
-      rmSync(badDir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(badPkg, { recursive: true, force: true });
+      rmSync(badManifest, { recursive: true, force: true });
     }
   });
 
