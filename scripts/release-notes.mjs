@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Validate synced release versions across manifests and extract/scaffold
-// CHANGELOG.md entries in the project's emoji-grouped template (D54).
+// Validate release versions (server and extension are independent, D55) and
+// extract/scaffold CHANGELOG.md entries in the project's emoji-grouped template (D54).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const VERSION_FILES = ['package.json', 'packages/extension/public/manifest.json'];
+/** Which version file drives which release (D55): root package.json = the npm server package. */
+const SERVER_VERSION_FILE = 'package.json';
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const HEADING_RE = /^##\s+\[?v?([^\s\]()]+)\]?/;
 const CONV_RE = /^([a-z]+)(?:\(([^)]+)\))?!?:\s*(.+)$/;
@@ -31,12 +33,12 @@ export function checkVersions(rootDir) {
     if (!SEMVER_RE.test(ver)) throw new Error(`invalid semver in ${rel}: ${JSON.stringify(parsed.version)}`);
     found.set(rel, ver);
   }
-  const unique = new Set(found.values());
-  if (unique.size !== 1) {
-    const detail = [...found.entries()].map(([k, v]) => `${k}=${v}`).join(', ');
-    throw new Error(`version mismatch across manifests: ${detail}`);
-  }
-  return [...unique][0];
+  return { server: found.get(SERVER_VERSION_FILE), extension: found.get(VERSION_FILES[1]) };
+}
+
+/** The version the npm server release publishes (root package.json, D55). */
+export function serverVersion(rootDir) {
+  return checkVersions(rootDir).server;
 }
 
 export function extractChangelogNotes(changelogText, version) {
@@ -129,20 +131,25 @@ function main(argv) {
   }
   const [cmd, verArg] = rest;
   if (cmd === 'check') {
-    process.stdout.write(`${checkVersions(rootDir)}\n`);
+    process.stdout.write(`${serverVersion(rootDir)}\n`);
+    return;
+  }
+  if (cmd === 'versions') {
+    const { server, extension } = checkVersions(rootDir);
+    process.stdout.write(`server=${server} extension=${extension}\n`);
     return;
   }
   if (cmd === 'notes') {
-    const ver = verArg ?? checkVersions(rootDir);
+    const ver = verArg ?? serverVersion(rootDir);
     process.stdout.write(`${buildReleaseNotes(rootDir, ver)}\n`);
     return;
   }
   if (cmd === 'draft') {
-    const ver = verArg ?? checkVersions(rootDir);
+    const ver = verArg ?? serverVersion(rootDir);
     process.stdout.write(buildDraftSection(rootDir, ver));
     return;
   }
-  throw new Error('usage: release-notes.mjs [--root <dir>] <check | notes [version] | draft [version]>');
+  throw new Error('usage: release-notes.mjs [--root <dir>] <check | versions | notes [version] | draft [version]>');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
