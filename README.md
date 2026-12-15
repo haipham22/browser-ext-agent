@@ -1,5 +1,10 @@
 # browser-ext-agent
 
+[![release](https://github.com/haipham22/browser-ext-agent/actions/workflows/npm-publish.yml/badge.svg)](https://github.com/haipham22/browser-ext-agent/actions/workflows/npm-publish.yml)
+[![npm](https://img.shields.io/npm/v/browser-ext-agent)](https://www.npmjs.com/package/browser-ext-agent)
+[![npm downloads](https://img.shields.io/npm/dm/browser-ext-agent)](https://www.npmjs.com/package/browser-ext-agent)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome-Web%20Store-4285F4?logo=chromestore&logoColor=white)](https://chromewebstore.google.com/detail/browser-ext-agent/)
+
 Let your AI agent drive **your real browser** — via a Chrome extension, only while **you** have it enabled.
 
 ```
@@ -18,6 +23,27 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 - **Active tab by default, background tabs on request** — page commands act on the tab you are looking at. Turn on *Also act in background tabs* in the popup and the agent can work in another tab by `tabId` (focus emulated over `chrome.debugger`, screenshots via CDP) without switching yours.
 - **`browser_eval`** — run JS in a real tab (DOM probes, computed data) via `chrome.debugger`; optional Playwright-over-CDP fallback.
 - **One npm package** — MCP server + WebSocket server ship as a single `npx`-able binary; the extension installs unpacked.
+
+## See it in action
+
+**Click, type, scroll — a fresh snapshot after every action.** Trusted clicks go through `chrome.debugger`, so they pass anti-bot checks; `browser_scenario` runs whole flows server-side and returns only the data you asked for.
+
+<p align="center">
+  <img src="docs/store-assets/screenshot-1.png" alt="Click with element refs and a fresh snapshot" width="720">
+</p>
+
+**Debug your running app — the agent reads the console itself.** Console logs and uncaught exceptions are captured per tab; the agent finds the failing line without you pasting anything.
+
+<p align="center">
+  <img src="docs/store-assets/screenshot-2.png" alt="The agent reading console logs and pinpointing the failing line" width="720">
+</p>
+
+**Whole flows in one call — your agent's context stays lean.** Snapshot steps return counts, not 40 KB of markup; `extract` pulls just the value.
+
+<p align="center">
+  <img src="docs/store-assets/screenshot-3.png" alt="A multi-step scenario returning only the extracted value" width="720">
+</p>
+
 
 ## Tools exposed to the agent
 
