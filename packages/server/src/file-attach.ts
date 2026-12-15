@@ -1,13 +1,16 @@
 import { constants } from 'node:fs';
-import { open, realpath, type FileHandle } from 'node:fs/promises';
-import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
+import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
+import { basename, extname, isAbsolute, resolve } from 'node:path';
+import { rmSync } from 'node:fs';
 
 import { ATTACH_LIMITS, ExtAgentError, type AttachFile } from '@haipham22/browser-ext-agent-shared';
 
+import { insideDir } from './file-stage.js';
+
 /**
- * Server side of browser_attach_files (R10, D52): only files inside the
- * folders the server owner allowed are read. Paths are resolved through
- * realpath first, so neither ".." nor a symlink can reach outside them.
+ * Server side of browser_attach_files (R10, D53 - supersedes the D52 allowlist):
+ * the agent copies files into its session inbox (file-stage.ts) and this module
+ * reads from that inbox only - neither ".." nor a symlink can reach outside it.
  */
 
 const MIME: Record<string, string> = {
@@ -36,52 +39,29 @@ export function mimeOf(name: string): string {
 
 const refused = (detail: string): ExtAgentError => new ExtAgentError('ATTACH_REFUSED', detail);
 
-function inside(file: string, dir: string): boolean {
-  return file.startsWith(dir.endsWith(sep) ? dir : dir + sep);
-}
-
-/** Allowed dirs as real paths; a dir that does not exist is skipped (it can hold nothing). */
-async function realDirs(dirs: readonly string[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const d of dirs) {
-    try {
-      out.push(await realpath(d));
-    } catch {
-      // missing dir: nothing inside it can be attached anyway
-    }
-  }
-  return out;
-}
-
 /**
- * Read files for the extension. A relative path is taken from the FIRST
- * allowed dir, so a scenario can store just a file name.
+ * Read files for the extension. Allowlist mode (D52): dirs = --attach-dir
+ * folders. Staging mode (D53): dirs = [the session inbox]. A relative path
+ * starts at the FIRST dir, so a scenario can store just a file name.
  */
 export async function readAttachments(paths: readonly string[], dirs: readonly string[]): Promise<AttachFile[]> {
-  if (dirs.length === 0) throw new ExtAgentError('ATTACH_DISABLED');
   if (paths.length === 0) throw new ExtAgentError('INVALID_PARAMS', 'paths is empty');
   if (paths.length > ATTACH_LIMITS.maxFiles) throw refused(`at most ${ATTACH_LIMITS.maxFiles} files per call`);
-  const allowed = await realDirs(dirs);
+  const allowed = (await Promise.all(dirs.map((d) => realpath(d).catch(() => null)))).filter((d): d is string => d !== null);
   if (allowed.length === 0) throw refused('none of the allowed folders exists');
-  const base = await realpath(dirs[0]!).catch(() => null);
+  const base = allowed[0]!;
   const files: AttachFile[] = [];
   let total = 0;
   for (const p of paths) {
-    let asked: string;
-    if (isAbsolute(p)) {
-      asked = p;
-    } else {
-      if (!base) throw refused(`${p}: relative path but the first allowed folder does not exist`);
-      asked = resolve(base, p);
-    }
+    const asked = isAbsolute(p) ? p : resolve(base, p);
     let real: string;
     try {
       real = await realpath(asked);
     } catch {
       throw refused(`${p}: no such file`);
     }
-    // the error never echoes the resolved path: it could reveal the layout outside the allowlist
-    if (!allowed.some((d) => inside(real, d))) throw refused(`${p}: outside the allowed folders`);
+    // the error never echoes the resolved path: it could reveal the layout outside the allowed set
+    if (!allowed.some((d) => insideDir(real, d))) throw refused(`${p}: outside the allowed folders / inbox`);
     let fh: FileHandle;
     try {
       fh = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -90,9 +70,9 @@ export async function readAttachments(paths: readonly string[], dirs: readonly s
     }
     try {
       if (process.platform === 'linux') {
-        // re-check the opened fd so a parent dir swap after realpath cannot escape the allowlist
+        // re-check the opened fd so a parent dir swap after realpath cannot escape the inbox
         const opened = await realpath(`/proc/self/fd/${fh.fd}`);
-        if (!allowed.some((d) => inside(opened, d))) throw refused(`${p}: outside the allowed folders`);
+        if (!allowed.some((d) => insideDir(opened, d))) throw refused(`${p}: outside the allowed folders / inbox`);
       }
       const st = await fh.stat();
       if (!st.isFile()) throw refused(`${p}: not a regular file`);
@@ -108,6 +88,40 @@ export async function readAttachments(paths: readonly string[], dirs: readonly s
     }
   }
   return files;
+}
+
+/**
+ * Delete staged files from the session inbox. A relative path starts at the
+ * inbox; absolute paths must stay inside it. Returns removed / not-found names.
+ */
+export async function unstageFiles(
+  paths: readonly string[],
+  dir: string,
+): Promise<{ removed: string[]; missing: string[] }> {
+  if (paths.length === 0) throw new ExtAgentError('INVALID_PARAMS', 'paths is empty');
+  const removed: string[] = [];
+  const missing: string[] = [];
+  for (const p of paths) {
+    const asked = isAbsolute(p) ? p : resolve(dir, p);
+    let real: string;
+    try {
+      real = await realpath(asked);
+    } catch {
+      missing.push(p);
+      continue;
+    }
+    if (!insideDir(real, dir)) throw refused(`${p}: not in this session's staging inbox`);
+    try {
+      const st = await stat(real);
+      if (!st.isFile()) throw refused(`${p}: not a regular file`);
+      rmSync(real, { force: true });
+      removed.push(basename(real));
+    } catch (e) {
+      if (e instanceof ExtAgentError) throw e;
+      missing.push(p);
+    }
+  }
+  return { removed, missing };
 }
 
 /** attach_files params with paths -> the same params with file contents (any agent-given files are dropped). */

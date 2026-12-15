@@ -165,10 +165,15 @@ Response di nguoc lai dung duong nay.
    -> MCP content -> agent doc va quyet dinh buoc tiep theo
 ```
 
-File attach (D52): browser_attach_files is the one tool whose server side reads local
-files — file-attach.ts checks the allowed folders (realpath), puts base64 contents into the
-attach_files command, and content/attach.ts hands them to the page as File/DataTransfer
-(input files, or a synthetic paste / drop). Scenario steps store paths only.
+File attach (D52+D53): browser_attach_files is the one tool whose server side reads local
+files — file-attach.ts puts base64 contents into the attach_files command, and content/attach.ts
+hands them to the page as File/DataTransfer (input files, or a synthetic paste / drop). Two
+sources: --attach-dir / ATTACH_DIRS given -> allowlist mode (D52, unchanged); none given ->
+staging mode (D53): the agent copies files into its per-session inbox
+`<tmpdir>/mcp-attach-dir/<session-hash>/` (file-stage.ts; browser_attach_inbox returns the path,
+browser_unstage_files deletes from it) and only that inbox is readable — other sessions'
+inboxes are unreachable. Inboxes die with the session (HTTP close, process exit) or after 24h
+idle (swept at boot and on each inbox creation). Scenario steps store paths only.
 
 Consent gate (D9): worker chi noi WS khi user bat; tool tra
 EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
@@ -238,3 +243,4 @@ Ground rules that never change:
 | 2026-12-10 | Add checkpointed scenario runs: extension run journal, run tag on step commands, cancel orphans on socket loss, browser_scenario_runs (D44) | ROADMAP R9 |
 | 2026-12-10 | Opt-in background-tab mode: focus emulation + CDP screenshot (D46) | ROADMAP R5 |
 | 2026-12-11 | Add file attach: server-side allowlisted file read, attach_files page action (D52) | ROADMAP R10 |
+| 2026-12-15 | Attach staging default: per-session inbox under the tmpdir replaces "empty = off"; browser_attach_inbox + browser_unstage_files (D53) | ROADMAP R10 |

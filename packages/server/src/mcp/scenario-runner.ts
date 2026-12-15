@@ -71,8 +71,10 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
       // a step's own tabId (tab_select {tabId: 5}) wins over the run-wide one (B1)
       const tabId = (s.params.tabId as number | undefined) ?? o.tabId;
       const base = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
-      // a step stores paths only; the bytes are read now, from the allowed folders (D52)
-      const params = s.action === 'attach_files' ? await withAttachments(base, ctx.attachDirs?.() ?? []) : base;
+      // a step stores paths only; the bytes are read now — allowlist folders (D52) or the session's staging inbox (D53)
+      const allowed = ctx.attachDirs();
+      const dirs = allowed.length > 0 ? allowed : [await ctx.attachInbox(ctx.sessionId)];
+      const params = s.action === 'attach_files' ? await withAttachments(base, dirs) : base;
       const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});
       const res = r.result as Record<string, unknown> | undefined;
       const summary = s.action === 'snapshot' ? `total=${res?.total ?? '?'}` : JSON.stringify(res ?? {}).slice(0, 200);

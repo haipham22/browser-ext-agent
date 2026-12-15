@@ -11,8 +11,16 @@ export interface ToolCtx {
   cdpUrl?: string;
   /** the server's blockedDomains — the CDP fallback must honour them too (A4) */
   blockedDomains?: () => readonly string[];
-  /** folders browser_attach_files may read (R10, D52); empty/absent = attach off */
-  attachDirs?: () => readonly string[];
+  /**
+   * browser_attach_files source (R10, D52+D53): non-empty dirs = allowlist
+   * mode (D52, session-independent); empty = staging mode (D53), where the
+   * session's inbox is created/returned per call. stdio has no session id:
+   * the per-process id inside file-stage.ts stands in for it.
+   */
+  attachDirs: () => readonly string[];
+  attachInbox: (sessionId?: string) => Promise<string>;
+  /** the calling MCP session's id, when the transport provides one (HTTP mode) */
+  sessionId?: string;
 }
 
 export type TextContent = { type: 'text'; text: string };
@@ -51,9 +59,13 @@ export async function withSnapshot(
   return { content: [{ type: 'text', text: lines.join('\n') }] };
 }
 
-/** Per-call ctx: every command of one tool call carries that call's abort signal (R4). */
-export function scoped(base: ToolCtx, extra: { signal: AbortSignal }): ToolCtx {
-  return { ...base, send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }) };
+/** Per-call ctx: every command of one tool call carries that call's abort signal (R4) + session id. */
+export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: string }): ToolCtx {
+  return {
+    ...base,
+    sessionId: extra.sessionId,
+    send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }),
+  };
 }
 
 export const TARGET_HELP =

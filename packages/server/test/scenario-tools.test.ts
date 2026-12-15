@@ -19,6 +19,8 @@ function fakeCtx(opts: { failOn?: string; err?: Error; noJournal?: boolean } = {
       if (action === opts.failOn) throw opts.err ?? new Error('ELEMENT_NOT_FOUND: nope');
       return { result: action === 'eval_js' ? { value: '42' } : { done: action } };
     },
+    attachDirs: () => [],
+    attachInbox: async () => '/tmp/bea-test-inbox',
   };
   return { ctx, sent };
 }

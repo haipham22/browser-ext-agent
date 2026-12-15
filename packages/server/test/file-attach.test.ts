@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 import { ATTACH_LIMITS } from '@haipham22/browser-ext-agent-shared';
 
-import { mimeOf, readAttachments, withAttachments } from '../src/file-attach.js';
+import { mimeOf, readAttachments, unstageFiles, withAttachments } from '../src/file-attach.js';
+import { STAGE_ROOT, ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from '../src/file-stage.js';
 
 let root: string;
 let allowed: string;
@@ -28,15 +30,11 @@ const code = async (p: Promise<unknown>): Promise<string> => {
   }
 };
 
-describe('readAttachments (D52)', () => {
+describe('readAttachments (D52 allowlist mode)', () => {
   it('reads a file inside an allowed dir, by absolute or relative path', async () => {
     const [f] = await readAttachments([join(allowed, 'a.png')], [allowed]);
     expect(f).toEqual({ name: 'a.png', mime: 'image/png', b64: 'AQID' });
     expect((await readAttachments(['a.png'], [allowed]))[0]?.b64).toBe('AQID');
-  });
-
-  it('is off without allowed dirs', async () => {
-    expect(await code(readAttachments([join(allowed, 'a.png')], []))).toBe('ATTACH_DISABLED');
   });
 
   it('refuses .., symlinks out of the dir, dirs and missing files', async () => {
@@ -54,13 +52,6 @@ describe('readAttachments (D52)', () => {
     expect(await code(readAttachments([join(root, 'allowed2', 'b.png')], [allowed]))).toBe('ATTACH_REFUSED');
   });
 
-  it('refuses a relative path when the first allowed folder does not exist', async () => {
-    await expect(readAttachments(['a.png'], [join(root, 'missing'), allowed])).rejects.toMatchObject({
-      code: 'ATTACH_REFUSED',
-      message: expect.stringContaining('first allowed folder'),
-    });
-  });
-
   it('enforces size and count limits', async () => {
     writeFileSync(join(allowed, 'big.bin'), Buffer.alloc(ATTACH_LIMITS.maxFileBytes + 1));
     expect(await code(readAttachments(['big.bin'], [allowed]))).toBe('ATTACH_REFUSED');
@@ -72,6 +63,79 @@ describe('readAttachments (D52)', () => {
     const p = await withAttachments({ paths: ['a.png'], target: { selector: 'x' }, files: [{ name: 'evil', mime: 'x', b64: 'zz' }] }, [allowed]);
     expect(p).toEqual({ target: { selector: 'x' }, files: [{ name: 'a.png', mime: 'image/png', b64: 'AQID' }] });
     expect(await code(withAttachments({ paths: 'a.png' }, [allowed]))).toBe('INVALID_PARAMS');
+  });
+});
+
+describe('staging mode (D53 inbox)', () => {
+  let inbox: string;
+  let other: string;
+
+  beforeEach(async () => {
+    inbox = await ensureInbox(randomUUID());
+    other = await ensureInbox(randomUUID());
+    writeFileSync(join(inbox, 'a.png'), Buffer.from([1, 2, 3]));
+    writeFileSync(join(other, 'theirs.png'), 'nope');
+  });
+  afterEach(() => {
+    rmSync(inbox, { recursive: true, force: true });
+    rmSync(other, { recursive: true, force: true });
+  });
+
+  it('reads a file copied into the session inbox', async () => {
+    const [f] = await readAttachments(['a.png'], [inbox]);
+    expect(f).toEqual({ name: 'a.png', mime: 'image/png', b64: 'AQID' });
+    expect((await readAttachments([join(inbox, 'a.png')], [inbox]))[0]?.b64).toBe('AQID');
+  });
+
+  it('cannot reach another session inbox or the parent root', async () => {
+    expect(await code(readAttachments([join(other, 'theirs.png')], [inbox]))).toBe('ATTACH_REFUSED');
+    expect(await code(readAttachments(['../' + other.split('/').pop() + '/theirs.png'], [inbox]))).toBe('ATTACH_REFUSED');
+    expect(await code(readAttachments([STAGE_ROOT], [inbox]))).toBe('ATTACH_REFUSED');
+  });
+
+  it('unstageFiles removes staged files and reports missing ones', async () => {
+    expect(await unstageFiles(['a.png'], inbox)).toEqual({ removed: ['a.png'], missing: [] });
+    expect(existsSync(join(inbox, 'a.png'))).toBe(false);
+    expect(await unstageFiles(['a.png'], inbox)).toEqual({ removed: [], missing: ['a.png'] });
+  });
+
+  it('unstageFiles refuses anything outside the inbox', async () => {
+    expect(await code(unstageFiles([join(root, 'secret.txt')], inbox))).toBe('ATTACH_REFUSED');
+    symlinkSync(join(root, 'secret.txt'), join(inbox, 'link.txt'));
+    expect(await code(unstageFiles(['link.txt'], inbox))).toBe('ATTACH_REFUSED');
+    expect(existsSync(join(root, 'secret.txt'))).toBe(true);
+  });
+});
+
+describe('file-stage inbox lifecycle', () => {
+  it('inboxDirOf is stable per session id and hides it (hashed)', async () => {
+    const id = randomUUID();
+    expect(inboxDirOf(id)).toBe(inboxDirOf(id));
+    expect(inboxDirOf(id)).not.toContain(id);
+    expect(inboxDirOf(id)).not.toBe(inboxDirOf(randomUUID()));
+    expect(inboxDirOf().startsWith(STAGE_ROOT + '/')).toBe(true);
+  });
+
+  it('ensureInbox creates the dir, removeInbox deletes it', async () => {
+    const id = randomUUID();
+    const dir = await ensureInbox(id);
+    expect(dir).toBe(inboxDirOf(id));
+    expect(existsSync(dir)).toBe(true);
+    removeInbox(id);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('sweepStaleInboxes removes inboxes older than the TTL only', async () => {
+    const fresh = randomUUID();
+    const stale = randomUUID();
+    await ensureInbox(fresh);
+    const staleDir = await ensureInbox(stale);
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    utimesSync(staleDir, old, old);
+    sweepStaleInboxes();
+    expect(existsSync(staleDir)).toBe(false);
+    expect(existsSync(inboxDirOf(fresh))).toBe(true);
+    removeInbox(fresh);
   });
 
   it('mimeOf falls back to octet-stream', () => {

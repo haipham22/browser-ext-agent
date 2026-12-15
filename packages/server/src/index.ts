@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -8,6 +8,7 @@ import { WsServer, type ExtensionEvent } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
 import { createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl } from './peer-client.js';
 import { registerTools, type SendCommand } from './mcp/tools.js';
+import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
@@ -85,6 +86,7 @@ function makeMcpServer(): McpServer {
     cdpUrl: cfg.cdpUrl,
     blockedDomains: () => secretConfig.blockedDomains,
     attachDirs: () => cfg.attachDirs,
+    attachInbox: (sessionId) => ensureInbox(sessionId),
   });
   return server;
 }
@@ -96,7 +98,7 @@ const mcpHttp = cfg.http
       onSession: (event, s) =>
         event === 'open'
           ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
-          : log.info('agent disconnected', { session: s.id.slice(0, 8) }),
+          : (removeInbox(s.id), log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox dies with the session (D53)
     })
   : undefined;
 
@@ -195,6 +197,14 @@ function showBanner(): void {
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// best effort: drop this process's staging inbox when it dies (D53) — the 24h sweep catches the rest
+process.on('exit', () => {
+  try {
+    rmSync(inboxDirOf(), { recursive: true, force: true });
+  } catch {
+    // nothing to clean up
+  }
+});
 function shutdown(): void {
   transport.ws?.close();
   void cdpClose();
@@ -207,6 +217,7 @@ async function main(): Promise<void> {
     mode: cfg.http ? 'http' : 'stdio',
     extensionRev: localExtensionRevision(),
   });
+  sweepStaleInboxes(); // inboxes of sessions that died without cleanup (D53)
   becomeOwner();
   await wsServerReady();
   logToken();

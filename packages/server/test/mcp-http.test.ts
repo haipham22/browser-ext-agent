@@ -27,7 +27,7 @@ async function start(): Promise<number> {
   const ref: { ws: WsServer | null } = { ws: null };
   const makeServer = () => {
     const s = new McpServer({ name: 'test', version: '0' }, { capabilities: { tools: {} } });
-    registerTools(s, { send: (a, p) => makeSendCommand(ref.ws!)(a, p) });
+    registerTools(s, { send: (a, p) => makeSendCommand(ref.ws!)(a, p), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
     return s;
   };
   server = new WsServer(port, 'localhost', TOKEN, 2000, () => {}, createMcpHttpHandler({ token: TOKEN, makeServer }));

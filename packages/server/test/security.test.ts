@@ -133,6 +133,8 @@ describe('B1 — runSteps keeps a step tabId', () => {
         if (action === 'run_begin' || action === 'run_end') return { id: 'x', ok: true };
         return { id: 'x', ok: true, result: {} };
       },
+      attachDirs: () => [],
+      attachInbox: async () => '/tmp/bea-test-inbox',
     } as unknown as ToolCtx;
     await runSteps(ctx, [{ action: 'tab_select', params: { tabId: 5 } }, { action: 'snapshot', params: {} }], {
       signal: new AbortController().signal,
@@ -146,7 +148,7 @@ describe('A2 — browser_scenario refuses internal actions before anything is se
   it('apply_config step -> invalid params, no command reaches the bridge', async () => {
     const sent: string[] = [];
     const server = new McpServer({ name: 't', version: '0' }, { capabilities: { tools: {} } });
-    registerTools(server, { send: async (a) => (sent.push(a), { result: {} }) });
+    registerTools(server, { send: async (a) => (sent.push(a), { result: {} }), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);
     const c = new Client({ name: 'c', version: '0' });
@@ -169,6 +171,8 @@ describe('A4 — browser_eval CDP fallback only when the extension cannot take t
     },
     cdpUrl: 'http://127.0.0.1:9222',
     blockedDomains: () => ['bank.example'],
+    attachDirs: () => [],
+    attachInbox: async () => '/tmp/bea-test-inbox',
   });
 
   for (const code of ['DOMAIN_BLOCKED', 'COMMAND_TIMEOUT', 'COMMAND_CANCELLED', 'EVAL_FAILED', 'TAB_NOT_ACTIVE'] as const) {

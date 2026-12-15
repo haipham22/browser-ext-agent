@@ -14,7 +14,11 @@ export interface ServerConfig {
   http: boolean;
   /** set when the token came from the auto token file */
   autoToken?: AutoToken;
-  /** folders browser_attach_files may read from (R10, D52); empty = attach off */
+  /**
+   * Folders browser_attach_files may read (D52). Non-empty = allowlist mode
+   * (D52 semantics, session-independent). Empty = per-session staging inbox
+   * under the tmpdir (D53).
+   */
   attachDirs: string[];
 }
 
