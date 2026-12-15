@@ -1,3 +1,13 @@
+## [0.4.1] (2026-12-15)
+
+### 🚀 Features
+
+* **attach:** default file attach to a per-session staging inbox instead of "empty = off" — each MCP session gets a private inbox under `<tmpdir>/mcp-attach-dir/<session-hash>/` (copy files there, pass the names; `browser_attach_inbox` returns the path, `browser_unstage_files` cleans up, inboxes die with the session or after 24h idle, other sessions' inboxes are unreachable); `--attach-dir` / `ATTACH_DIRS` keep the D52 allowlist behavior and `ATTACH_DISABLED` is removed (`D53`)
+
+### 👷 CI
+
+* **release:** decouple server (npm) and extension (CWS) release versions — `release-notes.mjs check` returns the server version, the cws job dedupes on a `cws-v<x.y.z>` tag, so a manifest bump no longer forces a server release and vice versa (`D55`)
+
 ## [0.4.0] (2026-12-11)
 
 ### 🚀 Features
