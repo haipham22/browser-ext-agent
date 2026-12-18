@@ -11,7 +11,7 @@ const VERSION_FILES = ['package.json', 'packages/extension/public/manifest.json'
 const SERVER_VERSION_FILE = 'package.json';
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const HEADING_RE = /^##\s+\[?v?([^\s\]()]+)\]?/;
-const CONV_RE = /^([a-z]+)(?:\(([^)]+)\))?!?:\s*(.+)$/;
+const CONV_RE = /^([a-z]+)(?:\(([^)]+)\))?!?:\s*(\S.*)$/;
 
 const COMMIT_GROUPS = [
   ['feat', '### 🚀 Features'],
@@ -57,12 +57,28 @@ export function extractChangelogNotes(changelogText, version) {
   return lines.join('\n').trim();
 }
 
+const GIT_CANDIDATES = ['/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git'];
+
 function gitLines(rootDir, args) {
+  const gitBin = GIT_CANDIDATES.find((p) => existsSync(p));
+  if (!gitBin) return '';
   try {
-    return execFileSync('git', args, { cwd: rootDir, encoding: 'utf8' }).trim();
+    return execFileSync(gitBin, args, { cwd: rootDir, encoding: 'utf8' }).trim();
   } catch {
     return '';
   }
+}
+
+function classifyCommitLine(raw, groupTitleByType) {
+  const line = raw.trim();
+  if (!line || /^chore\(release\):/i.test(line)) return null;
+  const m = CONV_RE.exec(line);
+  if (m && groupTitleByType.has(m[1])) {
+    const scope = m[2] ? `**${m[2]}:** ` : '';
+    return { title: groupTitleByType.get(m[1]), entry: `* ${scope}${m[3]}` };
+  }
+  if (m?.[1] !== 'chore') return { title: null, entry: `* ${line}` };
+  return null;
 }
 
 export function formatCommitLines(rawLines) {
@@ -72,16 +88,14 @@ export function formatCommitLines(rawLines) {
   const orderedTitles = [...new Set(COMMIT_GROUPS.map(([, title]) => title))];
 
   for (const raw of rawLines) {
-    const line = raw.trim();
-    if (!line || /^chore\(release\):/i.test(line)) continue;
-    const m = CONV_RE.exec(line);
-    if (m && groupTitleByType.has(m[1])) {
-      const title = groupTitleByType.get(m[1]);
-      const scope = m[2] ? `**${m[2]}:** ` : '';
-      if (!buckets.has(title)) buckets.set(title, []);
-      buckets.get(title).push(`* ${scope}${m[3]}`);
-    } else if (!m || m[1] !== 'chore') {
-      other.push(`* ${line}`);
+    const item = classifyCommitLine(raw, groupTitleByType);
+    if (!item) continue;
+    if (item.title) {
+      const list = buckets.get(item.title) ?? [];
+      list.push(item.entry);
+      buckets.set(item.title, list);
+    } else {
+      other.push(item.entry);
     }
   }
 
@@ -95,10 +109,10 @@ export function formatCommitLines(rawLines) {
 }
 
 export function generateCommitNotes(rootDir, excludeTag) {
-  const tags = gitLines(rootDir, ['tag', '--list', 'v*', '--sort=-v:refname'])
+  const prevTag = gitLines(rootDir, ['tag', '--list', 'v*', '--sort=-v:refname'])
     .split(/\r?\n/)
-    .filter((t) => t && t !== excludeTag);
-  const rangeArgs = tags[0] ? [`${tags[0]}..HEAD`] : ['-n', '20'];
+    .find((t) => t && t !== excludeTag);
+  const rangeArgs = prevTag ? [`${prevTag}..HEAD`] : ['-n', '20'];
   const raw = gitLines(rootDir, ['log', '--no-merges', '--pretty=format:%s', ...rangeArgs]);
   return formatCommitLines(raw ? raw.split(/\r?\n/) : []);
 }

@@ -25,8 +25,49 @@ export function maskInputValue(v: string): string {
 /** ReDoS guards (D49): config patterns are user-supplied regexes run over page text. */
 export const MAX_PATTERN_LENGTH = 200;
 export const MAX_REDACT_INPUT = 100_000;
-// a quantified group that itself contains a quantifier: (a+)+, (\w*)*, (x{2,})+ — catastrophic backtracking
-const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*(?:[+*]|\{\d+,\d*\})(?:[^()\\]|\\.)*\)(?:[+*]|\{\d+,\d*\})/;
+const REPEAT_QUANTIFIER = /^\{\d+,\d*\}/;
+
+function isQuantifierAt(p: string, idx: number): boolean {
+  const c = p[idx];
+  return c === '+' || c === '*' || (c === '{' && REPEAT_QUANTIFIER.test(p.slice(idx)));
+}
+
+function markTop(stack: boolean[]): void {
+  if (stack.length > 0) stack[stack.length - 1] = true;
+}
+
+function closeGroup(stack: boolean[], p: string, idx: number): boolean {
+  const had = stack.pop() ?? false;
+  if (!had) return false;
+  if (isQuantifierAt(p, idx + 1)) return true;
+  markTop(stack);
+  return false;
+}
+
+// linear scan: rejects quantified groups containing quantifiers like (a+)+, (\w*)*, (x{2,})+ (D49)
+function hasNestedQuantifier(p: string): boolean {
+  const stack: boolean[] = [];
+  let inClass = false;
+  for (let i = 0; i < p.length; i++) {
+    const ch = p[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (inClass) {
+      inClass = ch !== ']';
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      continue;
+    }
+    if (ch === '(') stack.push(false);
+    else if (ch === ')' && closeGroup(stack, p, i)) return true;
+    else if (isQuantifierAt(p, i)) markTop(stack);
+  }
+  return false;
+}
 
 export function redactText(text: string, patterns: RegExp[]): string {
   // past the cap the tail is dropped, never returned unredacted
@@ -38,7 +79,7 @@ export function redactText(text: string, patterns: RegExp[]): string {
 /** null = usable; else why the pattern is skipped. */
 export function patternIssue(p: string): string | null {
   if (p.length > MAX_PATTERN_LENGTH) return `longer than ${MAX_PATTERN_LENGTH} chars`;
-  if (NESTED_QUANTIFIER.test(p)) return 'nested quantifier (catastrophic backtracking)';
+  if (hasNestedQuantifier(p)) return 'nested quantifier (catastrophic backtracking)';
   try {
     new RegExp(p, 'g');
   } catch {

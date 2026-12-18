@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>Agent activity</title>
@@ -8,6 +8,7 @@
       body { font: 12px system-ui, sans-serif; margin: 0; }
       header { position: sticky; top: 0; background: Canvas; border-bottom: 1px solid var(--line); padding: 8px; display: flex; gap: 6px; align-items: center; z-index: 1; }
       header h1 { font-size: 13px; margin: 0; flex: 1; white-space: nowrap; }
+      .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       #filter { flex: 2; min-width: 0; padding: 3px 6px; }
       button { font: inherit; padding: 3px 8px; cursor: pointer; }
       .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #999; }
@@ -39,6 +40,7 @@
   <body>
     <header>
       <h1><span class="dot" id="dot"></span>Agent activity <span id="count"></span></h1>
+      <label class="sr-only" for="filter">Filter activity log</label>
       <input type="search" id="filter" placeholder="filter" />
       <button id="clear" title="Clear the log">Clear</button>
     </header>
