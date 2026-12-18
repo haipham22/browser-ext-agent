@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "skills": {
+    "context": {
+      "full": false,
+      "pluginVersion": "2.9.10",
+      "updatedAt": "2026-12-18",
+      "version": "1.2.0"
+    }
+  }
+}

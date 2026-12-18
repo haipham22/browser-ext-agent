@@ -2,7 +2,7 @@
 type: techstack
 tier: T0
 status: DRAFT
-last_reviewed: "2026-11-27"
+last_reviewed: "2026-12-18"
 ---
 
 # TECHSTACK — browser-ext-agent
@@ -29,11 +29,11 @@ last_reviewed: "2026-11-27"
 | Language | TypeScript (strict) | 5.7 | 1 ngôn ngữ cho cả 3 tầng — xem DECISIONS D2 |
 | Runtime | Node.js | ≥ 20 (dev trên 24) | MCP SDK + ws chạy Node; `npx` bin |
 | WS server | `ws` | 8.18 | Nhẹ, chuẩn de-facto for Node WS |
-| MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport + StreamableHTTPServerTransport (`--http`, D31), `server.tool()` API |
-| Validation | zod 3.24 | 3.24 | Protocol schema dùng chung server + extension |
+| MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport + StreamableHTTPServerTransport (`--http`, D31), `server.registerTool()` API |
+| Validation | zod | 4.6 | Protocol schema dùng chung server + extension |
 | Extension target | Chrome MV3 | — | D5 |
-| Bundler | esbuild | 0.21 | Bundle server (1 file) + extension 3 entry |
-| Test runner | vitest | 2.1 | ESM-native, nhanh |
+| Bundler | esbuild | 0.28 | Bundle server (1 file) + extension 6 entries |
+| Test runner | vitest | 4.1 | ESM-native, nhanh |
 | Database | none | — | Server stateless |
 | Deploy | npm publish (server); Chrome Web Store sau (extension) | — | D12 |
 
@@ -53,18 +53,18 @@ TS xuyên suốt để protocol chia sẻ type giữa extension/server/agent-fac
 ## 4. Version pinning
 
 ```
-node >= 20 (dev: 24.18) · typescript 5.7 · zod 3.24 · ws 8.18 ·
-@modelcontextprotocol/sdk 1.x · esbuild 0.21 · vitest 2.1 · @types/chrome 0.0.287
+node >= 20 (dev: 24.18) · typescript 5.7 · zod 4.6 · ws 8.18 ·
+@modelcontextprotocol/sdk 1.x · esbuild 0.28 · vitest 4.1 · @types/chrome 0.0.287
 ```
 
 ## 5. Command contract
 
 | Command | What it does | Working? |
 |---|---|---|
-| `make dev` | `pnpm dev:server` (server + MCP stdio) | ☐ thay bằng lệnh dưới |
+| `make dev` | `pnpm dev:server` (server + MCP stdio) | ✅ |
 | `pnpm dev:server` | Chạy server (TS trực tiếp, node strip-types) | ✅ |
 | `pnpm build` | Typecheck + bundle cả workspace | ✅ |
-| `pnpm test` | vitest across all 3 packages (171 tests) | ✅ |
+| `pnpm test` | vitest across all 3 packages (194 tests) | ✅ |
 | `node packages/server/release/index.js` | Chạy bin đúng như `npx` sẽ chạy | ✅ |
 | `node packages/server/make-bin.mjs` | Bundle `packages/server/bin/mcp.js` (not committed, D39); also run by root `prepare` on `pnpm install` and on `npx github:...` installs | ✅ |
 | `pnpm --filter extension exec node compile.mjs` | Bundle extension → `packages/extension/release/` (load unpacked) | ✅ |

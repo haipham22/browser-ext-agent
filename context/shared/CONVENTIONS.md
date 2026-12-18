@@ -1,7 +1,7 @@
 ---
 type: conventions
 tier: T0
-last_reviewed: "2026-11-27"
+last_reviewed: "2026-12-18"
 ---
 
 # CONVENTIONS — browser-ext-agent
@@ -132,3 +132,4 @@ console\.log\(          # debug prints (log qua 1 điểm tập trung / stderr �
 |---|---|---|
 | 2026-11-27 | Created from template | — |
 | 2026-11-27 | Bật forbidden patterns TS: `console\.log\(`, `:\s*any\b` | Stack chốt TypeScript (D2) |
+| 2026-12-18 | Reviewed after SonarQube cleanup & context 1.2.0 upgrade | Sync T0 freshness |
