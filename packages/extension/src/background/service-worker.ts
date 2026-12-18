@@ -169,6 +169,7 @@ function setBadge(on: boolean): void {
   chrome.action.setBadgeText({ text: on ? 'ON' : '' });
 }
 
+let prevConnStatus: ConnStatus | null = null;
 const conn = createConnection({
   createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
   isEnabled: getEnabled,
@@ -192,7 +193,8 @@ const conn = createConnection({
       // the runner lives in the server: without the socket no step result can reach it
       void runs.interruptOpen(`connection to the server lost (${status})`).catch((e) => console.error('run journal', e));
     }
-    activity.note(status);
+    if (status !== 'disconnected' || prevConnStatus != null) activity.note(status);
+    prevConnStatus = status;
     void chrome.storage.session.set({
       [STORAGE_KEYS.CONNECTED]: status === 'connected',
       [STORAGE_KEYS.CONN_STATUS]: status,
@@ -288,7 +290,9 @@ async function guardTab(action: string, p: Record<string, unknown>): Promise<voi
   await configLoaded;
   if (!DOMAIN_GUARDED_ACTIONS.has(action) || !secretConfig?.blockedDomains.length) return;
   let tabId: number;
-  if (action === 'handle_dialog') tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
+  if (action === 'handle_dialog' || action === 'tab_select' || action === 'tab_close') {
+    tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
+  }
   else tabId = await getPageTabId(p);
   assertTabAllowed(await chrome.tabs.get(tabId), secretConfig.blockedDomains);
 }

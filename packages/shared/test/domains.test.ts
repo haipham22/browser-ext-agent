@@ -21,4 +21,13 @@ describe('isBlockedUrl', () => {
     expect(isBlockedUrl('https://a.bank.example', ['.bank.example'])).toBe(true);
     expect(isBlockedUrl('https://x.test', ['', '  '])).toBe(false);
   });
+
+  it('matches host:port rules without blocking other ports on the same host', () => {
+    const d = ['127.0.0.1:18767', 'bank.example:443'];
+    expect(isBlockedUrl('http://127.0.0.1:18767/secret', d)).toBe(true);
+    expect(isBlockedUrl('http://127.0.0.1:18766/ok', d)).toBe(false);
+    expect(isBlockedUrl('https://bank.example/login', d)).toBe(true);
+    expect(isBlockedUrl('https://sub.bank.example/login', d)).toBe(true);
+    expect(isBlockedUrl('http://bank.example/public', d)).toBe(false);
+  });
 });
