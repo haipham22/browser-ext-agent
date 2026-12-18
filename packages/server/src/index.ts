@@ -56,7 +56,7 @@ type SendFn = (
   opts?: SendOptions,
 ) => Promise<{ result?: unknown }>;
 const transport: { send: SendFn; ws: WsServer | null } = {
-  send: (async () => ({}) as { result?: unknown }) as unknown as SendFn,
+  send: async () => ({}),
   ws: null,
 };
 
@@ -130,7 +130,7 @@ function becomeProxy(): Promise<void> {
     const client = createPeerClient(url, {
       onOpen: () => {
         proxyFailures = 0;
-        transport.send = client.send as SendFn;
+        transport.send = client.send;
         log.info('proxy mode — another browser-ext-agent owns the port', { forward: url.replace(/token=[^&]*/, 'token=***') });
         if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
         resolveProxyReady();

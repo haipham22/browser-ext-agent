@@ -1,9 +1,80 @@
-export * from './protocol.js';
-export * from './errors.js';
-export * from './wait.js';
-export * from './capabilities.js';
-export * from './scenarios.js';
-export * from './keys.js';
-export * from './runs.js';
-export * from './domains.js';
-export * from './attach.js';
+export {
+  COMMAND_ACTIONS,
+  SCENARIO_STEP_ACTIONS,
+  commandSchema,
+  responseSchema,
+  runTagSchema,
+  scenarioSchema,
+  scenarioStepSchema,
+  secretConfigSchema,
+  targetSchema,
+  type AgentResponse,
+  type Command,
+  type CommandAction,
+  type RunTag,
+  type Scenario,
+  type ScenarioStep,
+  type SecretConfig,
+  type Target,
+} from './protocol.js';
+export {
+  ERROR_CODES,
+  ExtAgentError,
+  wireMessage,
+  type ErrorCode,
+} from './errors.js';
+export {
+  DEFAULT_WAIT_MS,
+  MAX_WAIT_MS,
+  WAIT_STATES,
+  normalizeWaitParams,
+  type WaitSpec,
+  type WaitState,
+} from './wait.js';
+export {
+  MIN_EXTENSION_PROTOCOL,
+  MIN_SERVER_PROTOCOL,
+  PROTOCOL_VERSION,
+  UNKNOWN_REVISION,
+  actionIssue,
+  capabilitiesFrame,
+  capabilitiesSchema,
+  connectionIssue,
+  type Capabilities,
+  type ServerSide,
+} from './capabilities.js';
+export {
+  SCENARIO_ACTIONS,
+  SCENARIO_NAME,
+  SENSITIVE_FIELD,
+  fillScenario,
+  prepareScenarioForSave,
+  savedScenarioSchema,
+  summarizeScenario,
+  typedLiterals,
+  type SavedScenario,
+  type ScenarioSummary,
+} from './scenarios.js';
+export {
+  MODIFIER_BITS,
+  parseKeyCombo,
+  type KeyPress,
+} from './keys.js';
+export {
+  RUN_STATES,
+  UNKNOWN_OUTCOME_CODES,
+  lastConfirmedStep,
+  type RunEndState,
+  type RunRecord,
+  type RunState,
+  type RunStepRecord,
+  type RunStepState,
+} from './runs.js';
+export { isBlockedUrl } from './domains.js';
+export {
+  ATTACH_LIMITS,
+  ATTACH_MODES,
+  attachFileSchema,
+  type AttachFile,
+  type AttachMode,
+} from './attach.js';

@@ -117,7 +117,10 @@ export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promis
         timer = setTimeout(tick, POLL_MS);
       }
     };
-    if (signal.aborted) return onAbort();
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
     signal.addEventListener('abort', onAbort, { once: true });
     tick();
   });

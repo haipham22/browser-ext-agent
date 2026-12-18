@@ -64,8 +64,8 @@
       li.cmd .time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
       li.cmd .st { flex: none; width: 14px; text-align: center; }
       li.cmd.ok .st { color: var(--ok); }
-      li.cmd.error .st, li.cmd.error .action { color: var(--err); }
       li.cmd .action { font-weight: 700; flex: none; }
+      li.cmd.error .st, li.cmd.error .action { color: var(--err); }
       li.cmd .target { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
       li.cmd .ms { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
       li.cmd pre {
@@ -106,6 +106,6 @@
     </details>
     <ul id="list"></ul>
     <div class="empty" id="empty">No agent commands yet.</div>
-    <script src="sidepanel.js"></script>
+    <script type="module" src="sidepanel.js"></script>
   </body>
 </html>

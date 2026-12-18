@@ -39,9 +39,9 @@ export function prepareScreenshot(blockedSelectors: string[]): number {
 
 export function finishScreenshot(): void {
   document.getElementById('bea-mask-style')?.remove();
-  document.querySelectorAll(`.${MASK_CLASS}`).forEach((el) => {
+  for (const el of document.querySelectorAll(`.${MASK_CLASS}`)) {
     el.classList.remove(MASK_CLASS);
-  });
+  }
 }
 
 // ---- click / type / scroll / wait_for ----

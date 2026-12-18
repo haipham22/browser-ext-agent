@@ -54,7 +54,11 @@ async function refresh(): Promise<void> {
 }
 
 async function init(): Promise<void> {
-  const local = await chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]);
+  const [local, win] = await Promise.all([
+    chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]),
+    chrome.windows.getCurrent(),
+  ]);
+  windowId = win.id;
   const urlInput = el('server-url') as HTMLInputElement;
   const tokenInput = el('ext-token') as HTMLInputElement;
   const urlErr = el('url-error');
@@ -113,9 +117,6 @@ async function init(): Promise<void> {
 // synchronously inside the click — any await before it drops the user gesture
 // and Chrome rejects silently — so the window id is fetched up front.
 let windowId: number | undefined;
-void chrome.windows.getCurrent().then((w) => {
-  windowId = w.id;
-});
 
 /** Fallback when the side panel cannot open: same page in a normal tab. */
 function openLogInTab(reason: string): void {
@@ -125,8 +126,8 @@ function openLogInTab(reason: string): void {
 
 el('open-log').addEventListener('click', () => {
   try {
-    if (!chrome.sidePanel?.open) return openLogInTab('chrome.sidePanel API missing in this browser');
-    if (windowId == null) return openLogInTab('current window not resolved yet');
+    if (!chrome.sidePanel?.open) { openLogInTab('chrome.sidePanel API missing in this browser'); return; }
+    if (windowId == null) { openLogInTab('current window not resolved yet'); return; }
     chrome.sidePanel.open({ windowId }).then(
       () => window.close(),
       (e: unknown) => openLogInTab(e instanceof Error ? e.message : String(e)),
@@ -139,4 +140,4 @@ el('open-log').addEventListener('click', () => {
 // version + build time in subtle meta line: proves a reload picked up the new build
 el('meta').textContent = `v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__} · rev ${__BEA_REVISION__}`;
 
-void init();
+await init();

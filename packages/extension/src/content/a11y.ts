@@ -37,10 +37,10 @@ function labelText(label: HTMLLabelElement): string {
   const visit = (n: Node): void => {
     if (n.nodeType === Node.TEXT_NODE) out += ` ${n.textContent ?? ''}`;
     else if (n instanceof Element && !(n instanceof HTMLSelectElement) && !(n instanceof HTMLTextAreaElement)) {
-      n.childNodes.forEach(visit);
+      for (const child of n.childNodes) visit(child);
     }
   };
-  label.childNodes.forEach(visit);
+  for (const child of label.childNodes) visit(child);
   return oneLine(out);
 }
 

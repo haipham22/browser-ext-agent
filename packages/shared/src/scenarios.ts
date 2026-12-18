@@ -90,9 +90,9 @@ function placeholdersIn(v: unknown, out: Set<string>): void {
   if (typeof v === 'string') {
     for (const m of v.matchAll(PLACEHOLDER)) if (m[1]) out.add(m[1]);
   } else if (Array.isArray(v)) {
-    v.forEach((x) => placeholdersIn(x, out));
+    for (const x of v) placeholdersIn(x, out);
   } else if (v && typeof v === 'object') {
-    Object.values(v).forEach((x) => placeholdersIn(x, out));
+    for (const x of Object.values(v)) placeholdersIn(x, out);
   }
 }
 

@@ -150,8 +150,7 @@ const runs = createRunJournal({
   load: async () => (await chrome.storage.local.get(STORAGE_KEYS.SCENARIO_RUNS))[STORAGE_KEYS.SCENARIO_RUNS] ?? [],
   save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIO_RUNS]: all }),
 });
-// this code runs on every SW start: a run still "running" lost its worker (and its socket) mid-step
-void runs.interruptOpen('extension service worker restarted mid-run').catch((e) => console.error('run journal', e));
+
 
 async function secretHashes(): Promise<string[]> {
   return (await chrome.storage.session.get(STORAGE_KEYS.SENSITIVE_TYPED))[STORAGE_KEYS.SENSITIVE_TYPED] ?? [];
@@ -233,7 +232,10 @@ async function handleServerMessage(raw: string): Promise<void> {
   } catch {
     return;
   }
-  if (cmd.action === 'apply_config') return handleApplyConfig(cmd);
+  if (cmd.action === 'apply_config') {
+    await handleApplyConfig(cmd);
+    return;
+  }
   if (cmd.action === 'cancel') {
     // server gave up (timeout / agent abort): skip if queued, stop waits if running
     queue.cancel(typeof cmd.params?.id === 'string' ? cmd.params.id : '');
@@ -644,7 +646,7 @@ async function armDialog(p: Record<string, unknown>): Promise<unknown> {
     throw new PageError('INVALID_PARAMS', 'timeoutMs must be an integer 1000..120000');
   }
   if (p.disarm === true) return { disarmed: dialogs.disarm(tabId) };
-  return dialogs.arm(tabId, { accept: p.accept, promptText: p.promptText as string | undefined }, t);
+  return dialogs.arm(tabId, { accept: p.accept, promptText: p.promptText }, t);
 }
 
 /** Frames of the tab (R6): frameId 0 = top. Pass frameId to page actions to act inside one. */
@@ -748,7 +750,7 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
  * from content scripts. Gets coordinates from content script then dispatches.
  */
 async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
-  const tabId = await getPageTabId(p as Record<string, unknown>);
+  const tabId = await getPageTabId(p);
   const target = { tabId };
   const started = Date.now();
   // attach FIRST: the debugging banner shifts the page — coords measured
@@ -908,5 +910,11 @@ async function syncConnection(userGesture: boolean): Promise<void> {
   await conn.connect();
 }
 
-// worker wake-up: reconnect right away if the user still has it enabled
-void syncConnection(false);
+// MV3 service workers disallow top-level await; run async wake-up tasks via a sync entrypoint
+function bootstrap(): void {
+  // a run still "running" on SW start lost its worker (and its socket) mid-step
+  void runs.interruptOpen('extension service worker restarted mid-run').catch((e) => console.error('run journal', e));
+  // worker wake-up: reconnect right away if the user still has it enabled
+  void syncConnection(false);
+}
+bootstrap();

@@ -126,4 +126,4 @@ async function init(): Promise<void> {
   $('clear').addEventListener('click', () => void chrome.runtime.sendMessage({ type: 'activity_clear' }));
 }
 
-void init();
+await init();

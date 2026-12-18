@@ -127,6 +127,6 @@ chrome.storage.local.onChanged.addListener((changes) => {
 });
 
 // extension already enabled before this page loaded -> capture right away
-void chrome.storage.local.get(STORAGE_KEYS.ENABLED).then((o) => {
+chrome.storage.local.get(STORAGE_KEYS.ENABLED, (o) => {
   if (o[STORAGE_KEYS.ENABLED] === true) startCapture();
 });
