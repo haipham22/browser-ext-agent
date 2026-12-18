@@ -3,7 +3,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
-import { loadConfig } from './config.js';
+import { HELP_TEXT, loadConfig } from './config.js';
 import { WsServer, type ExtensionEvent } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
 import { createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl } from './peer-client.js';
@@ -33,7 +33,17 @@ function pkgVersion(): string {
   return '0.0.0';
 }
 
-const cfg = loadConfig();
+let cfg: ReturnType<typeof loadConfig>;
+try {
+  cfg = loadConfig();
+} catch (e) {
+  log.error('invalid arguments', { error: e instanceof Error ? e.message : String(e) });
+  process.exit(1);
+}
+if (cfg.help) {
+  process.stdout.write(HELP_TEXT);
+  process.exit(0);
+}
 const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 
 // Multi-session (D23): multiple Claude sessions spawn servers concurrently — only ONE

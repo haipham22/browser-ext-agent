@@ -74,6 +74,12 @@ describe('loadConfig token', () => {
     process.env.MCP_HTTP = '1';
     expect(load().http).toBe(true);
   });
+
+  it('returns help=true on --help / -h and wraps unknown flags as INVALID_PARAMS', () => {
+    expect(load('--help').help).toBe(true);
+    expect(load('-h').help).toBe(true);
+    expect(() => load('--badflag')).toThrow(/--help/);
+  });
 });
 
 describe('resolveAutoToken', () => {

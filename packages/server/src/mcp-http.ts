@@ -23,27 +23,64 @@ function bearerOk(header: string | undefined, token: string): boolean {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
+class BodyTooLargeError extends Error {}
+
+function extractRequestIds(body: unknown): Array<string | number> {
+  const items = Array.isArray(body) ? body : [body];
+  const ids: Array<string | number> = [];
+  for (const item of items) {
+    if (item && typeof item === 'object' && 'id' in item) {
+      const id = (item as { id?: unknown }).id;
+      if (typeof id === 'string' || typeof id === 'number') ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function wireAbortCancel(res: ServerResponse, t: StreamableHTTPServerTransport, body: unknown): void {
+  const reqIds = extractRequestIds(body);
+  if (reqIds.length === 0) return;
+  // client dropped HTTP mid-call -> synthesize MCP cancellation so extra.signal aborts WS waits & scenarios
+  res.once('close', () => {
+    if (res.writableEnded) return;
+    for (const requestId of reqIds) {
+      t.onmessage?.({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId, reason: 'HTTP client disconnected' },
+      });
+    }
+  });
+}
+
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    let tooLarge = false;
     req.on('data', (c: Buffer) => {
+      if (tooLarge) return;
       size += c.length;
       if (size > MAX_BODY_BYTES) {
-        reject(new Error('body too large'));
-        req.destroy();
+        tooLarge = true;
+        chunks.length = 0;
+        req.pause();
+        reject(new BodyTooLargeError('body too large'));
         return;
       }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (tooLarge) return;
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch (e) {
         reject(e as Error);
       }
     });
-    req.on('error', reject);
+    req.on('error', (e) => {
+      if (!tooLarge) reject(e);
+    });
   });
 }
 
@@ -105,12 +142,16 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
     let body: unknown;
     try {
       body = await readJson(req);
-    } catch {
+    } catch (e) {
+      if (e instanceof BodyTooLargeError) {
+        return rpcError(res, 413, `payload too large (max ${MAX_BODY_BYTES} bytes)`, { connection: 'close' });
+      }
       return rpcError(res, 400, 'invalid JSON body');
     }
     if (sessionId) {
       const t = session(sessionId, res);
       if (!t) return rpcError(res, 404, 'unknown session');
+      wireAbortCancel(res, t, body);
       return t.handleRequest(req, res, body);
     }
     if (!isInitializeRequest(body)) return rpcError(res, 400, 'no session: send initialize first');

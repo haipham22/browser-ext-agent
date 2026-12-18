@@ -20,7 +20,26 @@ export interface ServerConfig {
    * under the tmpdir (D53).
    */
   attachDirs: string[];
+  help?: boolean;
 }
+
+export const HELP_TEXT = `browser-ext-agent — MCP server bridging AI agents to your real Chrome browser
+
+Usage:
+  browser-ext-agent [options]
+
+Options:
+  -p, --port <n>          WebSocket/HTTP port (default: 8765, env: PORT)
+  -H, --host <addr>       Bind address (default: localhost, env: HOST)
+  -t, --token [val]       Shared auth token: auto (default), custom value, or off (localhost only, env: EXT_TOKEN)
+      --http              Serve MCP over streamable HTTP at /mcp instead of stdio (env: MCP_HTTP=1)
+      --cdp <url>         Chrome DevTools fallback URL for browser_eval (env: CDP_URL)
+      --attach-dir <dir>  Allowlisted folder for browser_attach_files (repeatable, env: ATTACH_DIRS)
+  -h, --help              Show this help and exit
+
+Environment:
+  SECRET_CONFIG_PATH      Optional path to secret-config.json (blockedDomains, blockedSelectors, sensitivePatterns)
+`;
 
 const OPTIONS = {
   port: { type: 'string', short: 'p' },
@@ -29,7 +48,7 @@ const OPTIONS = {
   cdp: { type: 'string' },
   http: { type: 'boolean' },
   'attach-dir': { type: 'string', multiple: true },
-  help: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
 } as const;
 
 const OPTION_ARGS = new Set(
@@ -70,11 +89,21 @@ export function loadConfig(
   argv: string[] = process.argv,
   opts: { tokenFile?: string } = {},
 ): ServerConfig {
-  const { values } = parseArgs({
-    args: normalizeArgs(argv.slice(2)),
-    options: OPTIONS,
-    allowPositionals: false,
-  });
+  let values: ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values'];
+  try {
+    ({ values } = parseArgs({
+      args: normalizeArgs(argv.slice(2)),
+      options: OPTIONS,
+      allowPositionals: false,
+    }));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new ExtAgentError('INVALID_PARAMS', `${msg} (run with --help to see options)`);
+  }
+
+  if (values.help) {
+    return { port: 8765, host: 'localhost', http: false, attachDirs: [], help: true };
+  }
 
   const port = Number(values.port ?? process.env.PORT ?? 8765);
   const host = values.host ?? process.env.HOST ?? 'localhost';

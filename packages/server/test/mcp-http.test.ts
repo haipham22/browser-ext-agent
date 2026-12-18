@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 
 import { WsServer } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
-import { createMcpHttpHandler } from '../src/mcp-http.js';
+import { createMcpHttpHandler, MCP_HTTP_PATH } from '../src/mcp-http.js';
 import { registerTools } from '../src/mcp/tools.js';
 import { localExtensionRevision } from '../src/revision.js';
 import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
@@ -27,7 +27,7 @@ async function start(): Promise<number> {
   const ref: { ws: WsServer | null } = { ws: null };
   const makeServer = () => {
     const s = new McpServer({ name: 'test', version: '0' }, { capabilities: { tools: {} } });
-    registerTools(s, { send: (a, p) => makeSendCommand(ref.ws!)(a, p), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
+    registerTools(s, { send: (a, p, o) => makeSendCommand(ref.ws!)(a, p, o), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
     return s;
   };
   server = new WsServer(port, 'localhost', TOKEN, 2000, () => {}, createMcpHttpHandler({ token: TOKEN, makeServer }));
@@ -109,5 +109,70 @@ describe('MCP over HTTP', () => {
   it('404 for other paths; plain WsServer without handler also 404s', async () => {
     const port = await start();
     expect((await post(port, { authorization: `Bearer ${TOKEN}` }, '/other')).status).toBe(404);
+  });
+
+  it('returns 413 Payload Too Large when POST body exceeds 1MB', async () => {
+    const port = await start();
+    const big = JSON.stringify({ pad: 'a'.repeat(1_050_000) });
+    const r = await fetch(`http://127.0.0.1:${port}${MCP_HTTP_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: big,
+    });
+    expect(r.status).toBe(413);
+    expect(await r.text()).toContain('payload too large');
+  });
+
+  it('cancels in-flight extension command when HTTP client aborts mid-call', async () => {
+    const port = await start();
+    const cancelled: string[] = [];
+    const ext = new WebSocket(`ws://127.0.0.1:${port}/?token=${TOKEN}`);
+    await new Promise<void>((res, rej) => {
+      ext.once('open', () => res());
+      ext.once('error', rej);
+    });
+    ext.on('message', (data) => {
+      const m = JSON.parse(String(data)) as { action: string; params?: { id?: string } };
+      if (m.action === 'cancel' && m.params?.id) cancelled.push(m.params.id);
+      // deliberately never answer wait_for so it stays in-flight until aborted
+    });
+    const initRes = await fetch(`http://127.0.0.1:${port}${MCP_HTTP_PATH}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${TOKEN}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'abort-test', version: '1' } },
+      }),
+    });
+    const sid = initRes.headers.get('mcp-session-id')!;
+    const ac = new AbortController();
+    const pending = fetch(`http://127.0.0.1:${port}${MCP_HTTP_PATH}`, {
+      method: 'POST',
+      signal: ac.signal,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${TOKEN}`,
+        'mcp-session-id': sid,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'browser_wait_for', arguments: { text: 'never', timeoutMs: 10000 } },
+      }),
+    }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 80));
+    ac.abort();
+    await pending;
+    await new Promise((r) => setTimeout(r, 80));
+    expect(cancelled.length).toBeGreaterThanOrEqual(1);
+    ext.close();
   });
 });
