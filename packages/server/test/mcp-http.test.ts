@@ -114,7 +114,7 @@ describe('MCP over HTTP', () => {
   it('returns 413 Payload Too Large when POST body exceeds 1MB', async () => {
     const port = await start();
     const big = JSON.stringify({ pad: 'a'.repeat(1_050_000) });
-    const r = await fetch(`http://127.0.0.1:${port}${MCP_HTTP_PATH}`, {
+    const r = await fetch(`http://localhost:${port}${MCP_HTTP_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
       body: big,
@@ -126,7 +126,7 @@ describe('MCP over HTTP', () => {
   it('cancels in-flight extension command when HTTP client aborts mid-call', async () => {
     const port = await start();
     const cancelled: string[] = [];
-    const ext = new WebSocket(`ws://127.0.0.1:${port}/?token=${TOKEN}`);
+    const ext = new WebSocket(`ws://localhost:${port}/?token=${TOKEN}`);
     await new Promise<void>((res, rej) => {
       ext.once('open', () => res());
       ext.once('error', rej);
@@ -136,7 +136,7 @@ describe('MCP over HTTP', () => {
       if (m.action === 'cancel' && m.params?.id) cancelled.push(m.params.id);
       // deliberately never answer wait_for so it stays in-flight until aborted
     });
-    const initRes = await fetch(`http://127.0.0.1:${port}${MCP_HTTP_PATH}`, {
+    const initRes = await fetch(`http://localhost:${port}${MCP_HTTP_PATH}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -152,7 +152,7 @@ describe('MCP over HTTP', () => {
     });
     const sid = initRes.headers.get('mcp-session-id')!;
     const ac = new AbortController();
-    const pending = fetch(`http://127.0.0.1:${port}${MCP_HTTP_PATH}`, {
+    const pending = fetch(`http://localhost:${port}${MCP_HTTP_PATH}`, {
       method: 'POST',
       signal: ac.signal,
       headers: {
