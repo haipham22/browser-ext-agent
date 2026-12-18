@@ -12,10 +12,10 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   sensitivePatterns: [
     // common tokens: OpenAI/Anthropic-style sk-, Bearer, AWS, Google API, JWT
     'sk-[A-Za-z0-9_-]{20,}',
-    'Bearer\\s+[A-Za-z0-9._-]{15,}',
+    String.raw`Bearer\s+[A-Za-z0-9._-]{15,}`,
     'AKIA[0-9A-Z]{16}',
     'AIza[A-Za-z0-9_-]{35}',
-    'eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}',
+    String.raw`eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`,
   ],
 };
 

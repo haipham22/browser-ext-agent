@@ -37,8 +37,9 @@ const LEVEL_COLOR: Record<Level, Paint> = { INFO: 'green', WARN: 'yellow', ERROR
 function write(level: Level, msg: string, fields?: Fields): void {
   const now = new Date();
   const f = formatFields(fields);
+  const suffix = f ? ' ' + paint('dim', f) : '';
   const line = COLOR
-    ? `${paint('dim', hhmmss(now))} ${paint(LEVEL_COLOR[level], level.padEnd(5))} ${msg}${f ? ' ' + paint('dim', f) : ''}`
+    ? `${paint('dim', hhmmss(now))} ${paint(LEVEL_COLOR[level], level.padEnd(5))} ${msg}${suffix}`
     : formatLine(level, msg, fields, now);
   process.stderr.write(line + '\n');
 }

@@ -55,6 +55,60 @@ async function beginRun(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Pro
  * unknown (lost connection, deadline, abort) makes the run `interrupted` and
  * the report names the last confirmed step — nothing is replayed.
  */
+async function executeStep(
+  ctx: ToolCtx,
+  s: ScenarioStep,
+  i: number,
+  runId: string | null,
+  o: RunOptions,
+): Promise<string> {
+  // a step's own tabId (tab_select {tabId: 5}) wins over the run-wide one (B1)
+  const tabId = (s.params.tabId as number | undefined) ?? o.tabId;
+  const base = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
+  let params = base;
+  if (s.action === 'attach_files') {
+    // a step stores paths only; the bytes are read now — allowlist folders (D52) or the session's staging inbox (D53)
+    const allowed = ctx.attachDirs();
+    const dirs = allowed.length > 0 ? allowed : [await ctx.attachInbox(ctx.sessionId)];
+    params = await withAttachments(base, dirs);
+  }
+  const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});
+  const res = r.result as Record<string, unknown> | undefined;
+  if (s.action === 'snapshot') {
+    const total = typeof res?.total === 'number' ? res.total : '?';
+    return `total=${total}`;
+  }
+  return JSON.stringify(res ?? {}).slice(0, 200);
+}
+
+async function runExtract(ctx: ToolCtx, o: RunOptions): Promise<string | null> {
+  if (!o.extract) return null;
+  try {
+    const r = await ctx.send('eval_js', o.tabId === undefined ? { expression: o.extract } : { expression: o.extract, tabId: o.tabId });
+    return (r.result as { value?: string } | undefined)?.value ?? null;
+  } catch (e) {
+    return `EXTRACT_FAILED: ${errText(e)}`;
+  }
+}
+
+async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEndState, reason: string | undefined): Promise<void> {
+  if (!runId) return;
+  try {
+    await ctx.send('run_end', { runId, state, reason });
+  } catch (e) {
+    // expected when the connection is what broke the run; the extension marked it interrupted itself
+    log.warn('run_end not recorded', { runId, error: errText(e) });
+  }
+}
+
+function formatRunStatus(state: RunEndState, total: number, lastConfirmed: number, failedAt: number, reason: string | undefined): string {
+  if (state === 'ok') return 'ok';
+  if (state === 'interrupted') {
+    return `interrupted — last confirmed step ${lastConfirmed}/${total}; ${reason}. Steps that ran are NOT undone and nothing is replayed: inspect the page (snapshot) before running again`;
+  }
+  return `stopped at step ${failedAt}/${total} — inspect the page before running it again (steps that ran are NOT undone)`;
+}
+
 export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string> {
   const runId = await beginRun(ctx, steps, o);
   const results: Array<{ action: string; ok: boolean; summary: string }> = [];
@@ -68,17 +122,7 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
       break;
     }
     try {
-      // a step's own tabId (tab_select {tabId: 5}) wins over the run-wide one (B1)
-      const tabId = (s.params.tabId as number | undefined) ?? o.tabId;
-      const base = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
-      // a step stores paths only; the bytes are read now — allowlist folders (D52) or the session's staging inbox (D53)
-      const allowed = ctx.attachDirs();
-      const dirs = allowed.length > 0 ? allowed : [await ctx.attachInbox(ctx.sessionId)];
-      const params = s.action === 'attach_files' ? await withAttachments(base, dirs) : base;
-      const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});
-      const res = r.result as Record<string, unknown> | undefined;
-      const summary = s.action === 'snapshot' ? `total=${res?.total ?? '?'}` : JSON.stringify(res ?? {}).slice(0, 200);
-      results.push({ action: s.action, ok: true, summary });
+      results.push({ action: s.action, ok: true, summary: await executeStep(ctx, s, i, runId, o) });
     } catch (e) {
       results.push({ action: s.action, ok: false, summary: errText(e) });
       const code = codeOf(e);
@@ -93,31 +137,12 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
       if (o.stopOnError !== false) break;
     }
   }
-  let extracted: string | null = null;
-  if (o.extract && (state === 'ok' || (state === 'stopped' && o.stopOnError === false))) {
-    try {
-      const r = await ctx.send('eval_js', o.tabId === undefined ? { expression: o.extract } : { expression: o.extract, tabId: o.tabId });
-      extracted = (r.result as { value?: string } | undefined)?.value ?? null;
-    } catch (e) {
-      extracted = `EXTRACT_FAILED: ${errText(e)}`;
-    }
-  }
-  if (runId) {
-    try {
-      await ctx.send('run_end', { runId, state, reason });
-    } catch (e) {
-      // expected when the connection is what broke the run; the extension marked it interrupted itself
-      log.warn('run_end not recorded', { runId, error: errText(e) });
-    }
-  }
+  const shouldExtract = state === 'ok' || (state === 'stopped' && o.stopOnError === false);
+  const extracted = shouldExtract ? await runExtract(ctx, o) : null;
+  await finishRun(ctx, runId, state, reason);
   const lastConfirmed = lastConfirmedStep(results.map((r) => ({ action: r.action, state: r.ok ? 'ok' : 'failed' })));
   const failedAt = results.findIndex((r) => !r.ok) + 1;
-  const status =
-    state === 'ok'
-      ? 'ok'
-      : state === 'interrupted'
-        ? `interrupted — last confirmed step ${lastConfirmed}/${steps.length}; ${reason}. Steps that ran are NOT undone and nothing is replayed: inspect the page (snapshot) before running again`
-        : `stopped at step ${failedAt}/${steps.length} — inspect the page before running it again (steps that ran are NOT undone)`;
+  const status = formatRunStatus(state, steps.length, lastConfirmed, failedAt, reason);
   return JSON.stringify(
     { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (extension predates R9)', results, extracted },
     null,

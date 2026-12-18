@@ -15,8 +15,7 @@ let connecting: Promise<PWBrowser> | null = null;
 
 async function getBrowser(cdpUrl: string): Promise<PWBrowser> {
   if (browser) return browser;
-  if (!connecting) {
-    connecting = import('playwright-core')
+  connecting ??= import('playwright-core')
       .then((pw) => pw.chromium.connectOverCDP(cdpUrl))
       .then((b) => {
         browser = b;
@@ -33,7 +32,6 @@ async function getBrowser(cdpUrl: string): Promise<PWBrowser> {
             )
           : e;
       });
-  }
   return connecting;
 }
 

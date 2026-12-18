@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 
 import {
   COMMAND_ACTIONS,
@@ -62,6 +62,13 @@ export function wsOriginAllowed(origin: string | undefined): boolean {
 }
 
 /** Constant-time token compare (same as bearerOk in mcp-http.ts). */
+function rawDataToText(data: RawData): string {
+  if (typeof data === 'string') return data;
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
+}
+
 export function wsTokenOk(got: string | null, want: string): boolean {
   if (got === null) return false;
   const a = Buffer.from(got);
@@ -75,12 +82,12 @@ const CONTENTION_THRESHOLD = 3;
 
 export class WsServer {
   private socket: WebSocket | null = null;
-  private pending = new Map<string, PendingEntry>();
-  private peers = new Set<WebSocket>();
-  private wss: WebSocketServer;
-  private httpServer: Server;
+  private readonly pending = new Map<string, PendingEntry>();
+  private readonly peers = new Set<WebSocket>();
+  private readonly wss: WebSocketServer;
+  private readonly httpServer: Server;
   private currentConfig: SecretConfig | null = null;
-  private pingTimer: NodeJS.Timeout;
+  private readonly pingTimer: NodeJS.Timeout;
   private replaceTimes: number[] = [];
   private contentionWarned = false;
   // capabilities of the current extension socket; null = none sent (pre-R7 build = protocol 1)
@@ -89,12 +96,12 @@ export class WsServer {
   constructor(
     port: number,
     host: string,
-    private extToken?: string,
-    private commandTimeoutMs = 30_000,
-    private onExtensionChange: (event: ExtensionEvent, detail?: string) => void = () => {},
+    private readonly extToken?: string,
+    private readonly commandTimeoutMs = 30_000,
+    private readonly onExtensionChange: (event: ExtensionEvent, detail?: string) => void = () => {},
     // plain HTTP requests on the WS port (MCP over HTTP, D31); none -> 404
     httpHandler?: (req: IncomingMessage, res: ServerResponse) => void,
-    private serverSide: ServerCapabilities = defaultServerSide,
+    private readonly serverSide: ServerCapabilities = defaultServerSide,
   ) {
     this.httpServer = createServer((req, res) => {
       if (httpHandler) httpHandler(req, res);
@@ -123,7 +130,7 @@ export class WsServer {
     // protocol pings/pongs don't count, so send a real message the extension
     // already handles (apply_config is a no-op re-store) every 25s (D20)
     this.pingTimer = setInterval(() => {
-      if (this.socket && this.socket.readyState === 1) {
+      if (this.socket?.readyState === 1) {
         this.socket.send(
           JSON.stringify({ id: `ka-${Date.now()}`, action: 'apply_config', params: { config: this.currentConfig } }),
         );
@@ -236,7 +243,7 @@ export class WsServer {
 
   private onConnection(ws: WebSocket, req: { url?: string }): void {
     // Token check: required when server binds outside localhost (D13).
-    const url = new URL(req.url ?? '/', 'http://x');
+    const url = new URL(req.url ?? '/', 'https://localhost');
     if (this.extToken) {
       if (!wsTokenOk(url.searchParams.get('token'), this.extToken)) {
         this.onExtensionChange('rejected');
@@ -252,7 +259,7 @@ export class WsServer {
       ws.on('message', (data) => {
         let parsed: unknown;
         try {
-          parsed = JSON.parse(String(data));
+          parsed = JSON.parse(rawDataToText(data));
         } catch {
           return;
         }
@@ -332,7 +339,7 @@ export class WsServer {
     ws.on('message', (data) => {
       let parsed: unknown;
       try {
-        parsed = JSON.parse(String(data));
+        parsed = JSON.parse(rawDataToText(data));
       } catch {
         return; // malformed frame -> ignore without killing connection
       }

@@ -16,9 +16,9 @@ function rpcError(res: ServerResponse, status: number, message: string, headers:
 }
 
 function bearerOk(header: string | undefined, token: string): boolean {
-  const m = /^Bearer\s+(.+)$/i.exec(header ?? '');
-  if (!m) return false;
-  const got = Buffer.from(m[1]!.trim());
+  if (!header || !/^Bearer\s/i.test(header)) return false;
+  const got = Buffer.from(header.slice(7).trim());
+  if (got.length === 0) return false;
   const want = Buffer.from(token);
   return got.length === want.length && timingSafeEqual(got, want);
 }
@@ -101,8 +101,40 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
     return s.t;
   }
 
+  async function handlePost(req: IncomingMessage, res: ServerResponse, sessionId: string | undefined): Promise<void> {
+    let body: unknown;
+    try {
+      body = await readJson(req);
+    } catch {
+      return rpcError(res, 400, 'invalid JSON body');
+    }
+    if (sessionId) {
+      const t = session(sessionId, res);
+      if (!t) return rpcError(res, 404, 'unknown session');
+      return t.handleRequest(req, res, body);
+    }
+    if (!isInitializeRequest(body)) return rpcError(res, 400, 'no session: send initialize first');
+    if (sessions.size >= maxSessions) {
+      return rpcError(res, 503, `too many open MCP sessions (${maxSessions}) — close one or wait for idle ones to expire`, { 'retry-after': '60' });
+    }
+    const t: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: randomUUID,
+      onsessioninitialized: (id) => {
+        sessions.set(id, { t, last: now(), active: 0 });
+        opts.onSession?.('open', { id, remote: req.socket.remoteAddress });
+      },
+    });
+    t.onclose = () => {
+      if (!t.sessionId) return;
+      sessions.delete(t.sessionId);
+      opts.onSession?.('close', { id: t.sessionId });
+    };
+    await opts.makeServer().connect(t);
+    return t.handleRequest(req, res, body);
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://x');
+    const url = new URL(req.url ?? '/', 'https://localhost');
     if (url.pathname !== MCP_HTTP_PATH) return rpcError(res, 404, 'not found');
     if (req.headers.origin) return rpcError(res, 403, 'cross-origin requests are not allowed');
     if (opts.token && !bearerOk(req.headers.authorization, opts.token)) {
@@ -113,38 +145,7 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
     const sid = req.headers['mcp-session-id'];
     const sessionId = Array.isArray(sid) ? sid[0] : sid;
 
-    if (req.method === 'POST') {
-      let body: unknown;
-      try {
-        body = await readJson(req);
-      } catch {
-        return rpcError(res, 400, 'invalid JSON body');
-      }
-      if (sessionId) {
-        const t = session(sessionId, res);
-        if (!t) return rpcError(res, 404, 'unknown session');
-        return t.handleRequest(req, res, body);
-      }
-      if (!isInitializeRequest(body)) return rpcError(res, 400, 'no session: send initialize first');
-      if (sessions.size >= maxSessions) {
-        return rpcError(res, 503, `too many open MCP sessions (${maxSessions}) — close one or wait for idle ones to expire`, { 'retry-after': '60' });
-      }
-      const t: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: randomUUID,
-        onsessioninitialized: (id) => {
-          sessions.set(id, { t, last: now(), active: 0 });
-          opts.onSession?.('open', { id, remote: req.socket.remoteAddress });
-        },
-      });
-      t.onclose = () => {
-        if (!t.sessionId) return;
-        sessions.delete(t.sessionId);
-        opts.onSession?.('close', { id: t.sessionId });
-      };
-      await opts.makeServer().connect(t);
-      return t.handleRequest(req, res, body);
-    }
-
+    if (req.method === 'POST') return handlePost(req, res, sessionId);
     if (req.method === 'GET' || req.method === 'DELETE') {
       if (!sessionId) return rpcError(res, 400, 'missing mcp-session-id');
       const t = session(sessionId, res);

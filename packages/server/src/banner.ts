@@ -42,61 +42,69 @@ function mcpAdd(url: string, token?: string): string {
 export function buildBanner(b: BannerInput): string[] {
   const L = buildBannerBody(b);
   if (!isLoopback(b.host)) {
-    L.push('');
-    L.push('  ' + paint('yellow', `WARNING: bound to ${b.host} — ${CLEARTEXT_WARNING}`));
+    L.push('', '  ' + paint('yellow', `WARNING: bound to ${b.host} — ${CLEARTEXT_WARNING}`));
   }
   return L;
 }
 
+function resolveRemoteHosts(b: BannerInput): string[] {
+  if (isWildcard(b.host)) return b.lan.map((l) => l.address);
+  return isLoopback(b.host) ? [] : [b.host];
+}
+
 function buildBannerBody(b: BannerInput): string[] {
-  const L: string[] = [];
   const cmd = (s: string) => '      ' + paint('cyan', s);
   const tokenLine = b.token ? paint('bold', b.token) : '(none — token off)';
 
   if (b.mode === 'stdio') {
-    L.push(`  browser-ext-agent (stdio mode) — Ctrl+C stops it.`);
-    L.push('');
-    L.push('  This mode speaks MCP on stdin/stdout, so an MCP client normally launches it:');
-    L.push(cmd('claude mcp add browser-ext-agent -- npx -y browser-ext-agent'));
-    L.push('');
-    L.push('  Extension popup (browser on this machine):');
-    L.push(`      Server URL:  ws://localhost:${b.port}`);
-    L.push(`      Token:       ${tokenLine}`);
-    L.push('');
-    L.push('  Agent on another machine? Run instead:  ' + paint('cyan', 'npx -y browser-ext-agent --http --host 0.0.0.0'));
-    return L;
+    return [
+      '  browser-ext-agent (stdio mode) — Ctrl+C stops it.',
+      '',
+      '  This mode speaks MCP on stdin/stdout, so an MCP client normally launches it:',
+      cmd('claude mcp add browser-ext-agent -- npx -y browser-ext-agent'),
+      '',
+      '  Extension popup (browser on this machine):',
+      `      Server URL:  ws://localhost:${b.port}`,
+      `      Token:       ${tokenLine}`,
+      '',
+      '  Agent on another machine? Run instead:  ' + paint('cyan', 'npx -y browser-ext-agent --http --host 0.0.0.0'),
+    ];
   }
 
   // reachable host for other machines
-  const remoteHosts = isWildcard(b.host) ? b.lan.map((l) => l.address) : isLoopback(b.host) ? [] : [b.host];
+  const remoteHosts = resolveRemoteHosts(b);
   const primary = remoteHosts[0];
 
-  L.push(`  browser-ext-agent is running — Ctrl+C stops it.`);
-  L.push('');
-  L.push('  1. Extension popup (Chrome/Edge on this machine):');
-  L.push(`      Server URL:  ws://localhost:${b.port}`);
-  L.push(`      Token:       ${tokenLine}`);
+  const L: string[] = [
+    '  browser-ext-agent is running — Ctrl+C stops it.',
+    '',
+    '  1. Extension popup (Chrome/Edge on this machine):',
+    `      Server URL:  ws://localhost:${b.port}`,
+    `      Token:       ${tokenLine}`,
+  ];
   if (primary) L.push(`      (browser on another machine: ws://${primary}:${b.port})`);
   L.push('');
   if (primary) {
-    L.push('  2. Agent on another machine — run once there, then restart Claude Code:');
-    L.push(cmd(mcpAdd(`http://${primary}:${b.port}${b.mcpPath}`, b.token)));
+    L.push(
+      '  2. Agent on another machine — run once there, then restart Claude Code:',
+      cmd(mcpAdd(`http://${primary}:${b.port}${b.mcpPath}`, b.token)),
+    );
     if (remoteHosts.length > 1) {
       const others = b.lan.slice(1).map((l) => `${l.address} (${l.iface})`).join(', ');
       L.push(`      This machine has ${remoteHosts.length} LAN IPs — if the agent cannot reach ${primary} (${b.lan[0]!.iface}), use: ${others}`);
     }
-    L.push('');
-    L.push('  3. Agent on this machine:');
+    L.push('', '  3. Agent on this machine:');
   } else {
     L.push('  2. Agent on this machine:');
   }
   L.push(cmd(mcpAdd(`http://localhost:${b.port}${b.mcpPath}`, b.token)));
   if (!primary) {
-    L.push('');
-    L.push(`  Only this machine can connect (bound to ${b.host}). For an agent on another machine restart with ${paint('cyan', '--host 0.0.0.0')}.`);
+    L.push(
+      '',
+      `  Only this machine can connect (bound to ${b.host}). For an agent on another machine restart with ${paint('cyan', '--host 0.0.0.0')}.`,
+    );
   } else if (isWildcard(b.host) && remoteHosts.length === 0) {
-    L.push('');
-    L.push('  No LAN IPv4 address found — other machines may not reach this one.');
+    L.push('', '  No LAN IPv4 address found — other machines may not reach this one.');
   }
   return L;
 }

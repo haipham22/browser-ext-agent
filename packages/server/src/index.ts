@@ -7,7 +7,7 @@ import { loadConfig } from './config.js';
 import { WsServer, type ExtensionEvent } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
 import { createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl } from './peer-client.js';
-import { registerTools, type SendCommand } from './mcp/tools.js';
+import { registerTools } from './mcp/tools.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
@@ -233,7 +233,9 @@ async function main(): Promise<void> {
   showBanner();
 }
 
-main().catch((e) => {
+try {
+  await main();
+} catch (e) {
   log.error('fatal', { error: e instanceof Error ? e.message : String(e) });
   process.exit(1);
-});
+}
