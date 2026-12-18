@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error plain ESM release script has no .d.ts
-import { buildReleaseNotes, checkVersions, extractChangelogNotes, formatCommitLines } from '../../../scripts/release-notes.mjs';
+import { buildReleaseNotes, checkVersions, extractChangelogNotes, formatCommitLines, generateCommitNotes } from '../../../scripts/release-notes.mjs';
 
 function makeTempRepo(pkgVer: string, manifestVer: string, changelog?: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'bea-rel-'));
@@ -73,5 +73,12 @@ describe('release-notes.mjs (D54 + D55)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('falls back to git commit log via generateCommitNotes when CHANGELOG is absent', () => {
+    const repoRoot = join(import.meta.dirname, '../../..');
+    const notes = generateCommitNotes(repoRoot, 'v999.0.0');
+    expect(notes.length).toBeGreaterThan(0);
+    expect(notes).toContain('* ');
   });
 });

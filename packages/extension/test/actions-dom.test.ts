@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { scrollPage, typeInto } from '../src/content/actions.js';
+import { selectOption } from '../src/content/controls.js';
+
+const GUARDS = { blockedSelectors: ['.blocked'], sensitivePatterns: [] };
+
+function stubInteractableDom(): void {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 10, y: 10, width: 100, height: 24, top: 10, left: 10, bottom: 34, right: 110, toJSON: () => ({}),
+  } as DOMRect);
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true });
+}
+
+describe('typeInto, scrollPage & selectOption (DOM)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+    stubInteractableDom();
+  });
+
+  it('types into input, submits form, and flags sensitive password fields', async () => {
+    document.body.innerHTML = `
+      <form id="f">
+        <input id="u" type="text" />
+        <input id="pw" type="password" />
+      </form>
+    `;
+    const form = document.getElementById('f') as HTMLFormElement;
+    const reqSubmit = vi.fn();
+    form.requestSubmit = reqSubmit;
+    const u = document.getElementById('u') as HTMLInputElement;
+    const pw = document.getElementById('pw') as HTMLInputElement;
+
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => u);
+    const r1 = await typeInto({ target: { selector: '#u' } }, 'alice', true, GUARDS);
+    expect(r1).toMatchObject({ verified: 'exact', submitted: true });
+    expect(reqSubmit).toHaveBeenCalledOnce();
+
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => pw);
+    const r2 = await typeInto({ target: { selector: '#pw' } }, 's3cr3t', false, GUARDS);
+    expect(r2).toMatchObject({ verified: 'exact', sensitive: true });
+  });
+
+  it('types into contenteditable editor and dispatches Enter when submit=true without form', async () => {
+    document.body.innerHTML = '<div id="ed" contenteditable="true"></div>';
+    const ed = document.getElementById('ed') as HTMLElement;
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(ed);
+    (document as unknown as { execCommand: (cmd: string, ui?: boolean, val?: string) => boolean }).execCommand = (_cmd, _ui, val) => {
+      ed.innerText = val ?? '';
+      return true;
+    };
+    const r = await typeInto({ target: { selector: '#ed' } }, 'hello world', true, GUARDS);
+    expect(r).toMatchObject({ verified: 'exact', enterSent: true });
+  });
+
+  it('throws on non-editable element, mismatch, and non-select in selectOption', async () => {
+    document.body.innerHTML = '<div id="box">hi</div><input id="ro" type="text" />';
+    const box = document.getElementById('box')!;
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(box);
+    await expect(typeInto({ target: { selector: '#box' } }, 'x', false, GUARDS)).rejects.toThrow(/not an editable field/);
+    await expect(selectOption({ target: { selector: '#box' }, option: 'a' }, [])).rejects.toThrow(TypeError);
+
+    const ro = document.getElementById('ro') as HTMLInputElement;
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(ro);
+    ro.addEventListener('input', () => {
+      ro.value = 'completely-different';
+    });
+    await expect(typeInto({ target: { selector: '#ro' } }, 'expected', false, GUARDS)).rejects.toThrow(/TYPE_VERIFY_FAILED/);
+  });
+
+  it('scrolls page up and down with default and explicit amount', () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    scrollPage('down');
+    expect(scrollBy).toHaveBeenCalledWith(0, 600);
+    scrollPage('up', 250);
+    expect(scrollBy).toHaveBeenCalledWith(0, -250);
+  });
+});
