@@ -1,3 +1,17 @@
+## [0.4.2] (2026-12-18)
+
+### 🐞 Bug Fixes
+
+* **security:** support `host:port` rules in `blockedDomains` (`isBlockedUrl`, honoring default ports `80`/`443` while host-only rules keep blocking all ports) and guard `browser_tab_select` / `browser_tab_close` against blocked domains so agents cannot focus or close protected tabs (`D58`)
+* **mcp-http:** synthesize MCP `notifications/cancelled` when an HTTP client disconnects mid-request so `extra.signal` immediately cancels in-flight extension waits and interrupts running scenarios, and return `413 Payload Too Large` instead of resetting TCP on `>1 MB` request bodies (`D58`)
+* **cli:** handle `--help` / `-h` cleanly (print full options + env vars and exit `0` instead of booting a live server) and report unknown flags without a raw Node stack trace (`D58`)
+* **security:** replace nested-quantifier ReDoS guard regex with an O(n) linear scanner in `content/redact.ts`, harden `bearerOk` and `CONV_RE` against backtracking, parse `ws` `RawData` safely for `ArrayBuffer`/`Buffer[]`, and resolve absolute `git` paths in `scripts/release-notes.mjs`
+* **extension-ui:** fix popup & sidepanel accessibility and narrow-viewport layout — add `pointer-events: none` on `.slider`, visible `:focus-visible` outlines on switches, light + dark WCAG AA contrast, `ws://`/`wss://` URL validation with auto-reconnect on change, 2-row `Saved scenarios` cards (zero horizontal overflow and on-screen `Delete` button at `320px`), clean empty/filter states, and disabled `Clear` when empty (`D58`)
+
+### ♻️ Code Refactoring
+
+* **mcp / quality:** migrate all 27 MCP tool registrations from deprecated `server.tool()` to `server.registerTool()` and `z.url()`, use `localeCompare` in scenario param sorting, reduce cognitive complexity below 15 across `shared`/`server`/`extension`/`scripts`, and add DOM unit tests for `snapshot`, `wait`, `actions`, and `controls`
+
 ## [0.4.1] (2026-12-15)
 
 ### 🚀 Features

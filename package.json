@@ -1,20 +1,6 @@
 {
-  "name": "browser-ext-agent",
-  "version": "0.4.1",
-  "description": "Agent controls a real browser via MCP: agent -> MCP -> server -> extension -> page",
-  "license": "GPL-3.0-or-later",
-  "type": "module",
   "bin": {
     "browser-ext-agent": "packages/server/bin/mcp.js"
-  },
-  "engines": {
-    "node": ">=20"
-  },
-  "scripts": {
-    "build": "pnpm -r build",
-    "test": "pnpm -r test",
-    "dev:server": "pnpm --filter @haipham22/browser-ext-agent dev",
-    "prepare": "node packages/server/make-bin.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
@@ -22,17 +8,31 @@
     "ws": "^8.18.0",
     "zod": "^4.6.6"
   },
+  "description": "Agent controls a real browser via MCP: agent -> MCP -> server -> extension -> page",
   "devDependencies": {
     "@vitest/coverage-v8": "^4.1.12",
     "esbuild": "^0.28.1"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "files": [
     "packages/server/bin",
     "packages/server/dist",
     "README.md"
   ],
+  "license": "GPL-3.0-or-later",
+  "name": "browser-ext-agent",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/haipham22/browser-ext-agent.git"
-  }
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev:server": "pnpm --filter @haipham22/browser-ext-agent dev",
+    "prepare": "node packages/server/make-bin.mjs",
+    "test": "pnpm -r test"
+  },
+  "type": "module",
+  "version": "0.4.2"
 }
