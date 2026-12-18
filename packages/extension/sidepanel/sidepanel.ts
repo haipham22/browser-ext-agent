@@ -82,10 +82,11 @@ function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
         if (!confirm(`Delete saved scenario "${s.name}"?`)) return;
         void chrome.runtime.sendMessage({ type: 'scenario_delete', name: s.name });
       });
+      const paramPart = params.length ? ` · ${params.join(', ')}` : '';
       li.append(
         el('span', 'name', s.name),
         el('span', 'desc', s.description),
-        el('span', 'meta', `${s.steps.length} steps${params.length ? ` · ${params.join(', ')}` : ''}`),
+        el('span', 'meta', `${s.steps.length} steps${paramPart}`),
         del,
       );
       li.title = s.description;
@@ -96,7 +97,7 @@ function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
 
 function renderStatus(status: unknown): void {
   $('dot').className = status === 'connected' ? 'dot on' : 'dot';
-  $('dot').title = String(status ?? 'disconnected');
+  $('dot').title = typeof status === 'string' ? status : 'disconnected';
 }
 
 async function init(): Promise<void> {

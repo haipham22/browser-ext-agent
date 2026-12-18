@@ -87,6 +87,44 @@ export interface TypeGuards {
  * back (R2). A mismatch throws TYPE_VERIFY_FAILED and does not submit.
  * Read-back values of sensitive fields are never echoed (D8).
  */
+async function writeFieldValue(el: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<string> {
+  el.focus();
+  // native setter so React/Vue also see the input event
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, text);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  return el.value;
+}
+
+async function writeEditorValue(editor: HTMLElement, text: string): Promise<string> {
+  editor.focus();
+  // select everything first: editors keep their own model, so replace via
+  // the editing command they listen to (beforeinput/input), not textContent
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+  document.execCommand(text ? 'insertText' : 'delete', false, text);
+  await settle();
+  return editor.innerText;
+}
+
+function submitAfterType(
+  el: Element,
+  editor: HTMLElement | null,
+  isField: boolean,
+): { submitted: true } | { enterSent: true } {
+  const form = isField ? (el as HTMLInputElement | HTMLTextAreaElement).form : null;
+  if (form) {
+    form.requestSubmit();
+    return { submitted: true };
+  }
+  (editor ?? el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  return { enterSent: true };
+}
+
 export async function typeInto(
   p: Record<string, unknown>,
   text: string,
@@ -99,29 +137,7 @@ export async function typeInto(
   const editor = isField ? null : editableRoot(el);
   if (!isField && !editor) throw new Error('ELEMENT_NOT_FOUND: ref is not an editable field');
 
-  let got: string;
-  if (isField) {
-    el.focus();
-    // native setter so React/Vue also see the input event
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, text);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
-    got = el.value;
-  } else {
-    editor!.focus();
-    // select everything first: editors keep their own model, so replace via
-    // the editing command they listen to (beforeinput/input), not textContent
-    const range = document.createRange();
-    range.selectNodeContents(editor!);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-    document.execCommand(text ? 'insertText' : 'delete', false, text);
-    await settle();
-    got = editor!.innerText;
-  }
-
+  const got = isField ? await writeFieldValue(el, text) : await writeEditorValue(editor!, text);
   const verdict = verifyTyped(text, got, isField ? 'field' : 'editor');
   const secret =
     (el instanceof HTMLInputElement && isSensitiveInput(el)) || matchesBlockedSelector(el, guards.blockedSelectors);
@@ -134,22 +150,11 @@ export async function typeInto(
   // lets the SW refuse to save this value in a scenario (D8, R8)
   if (secret) out.sensitive = true;
   if (verdict === 'reformatted' && !secret) out.value = shown(got);
-
-  if (submit) {
-    const form = isField ? el.form : null;
-    if (form) {
-      form.requestSubmit();
-      return { ...out, submitted: true };
-    }
-    (editor ?? el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    return { ...out, enterSent: true };
-  }
-  return out;
+  return submit ? { ...out, ...submitAfterType(el, editor, isField) } : out;
 }
 
-export function scrollPage(direction: 'up' | 'down', amount?: number): unknown {
-  const px = amount ?? 600;
+export function scrollPage(direction: 'up' | 'down', amount = 600): unknown {
   const before = window.scrollY;
-  window.scrollBy(0, direction === 'down' ? px : -px);
+  window.scrollBy(0, direction === 'down' ? amount : -amount);
   return { scrollY: window.scrollY, before };
 }

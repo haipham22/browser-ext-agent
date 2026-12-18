@@ -37,7 +37,10 @@ export function createOpenDialogs() {
       const blocked = new Promise<never>((_, reject) => {
         w = (d) => reject(error(d));
         let set = waiters.get(tabId);
-        if (!set) waiters.set(tabId, (set = new Set()));
+        if (!set) {
+          set = new Set();
+          waiters.set(tabId, set);
+        }
         set.add(w);
       });
       try {

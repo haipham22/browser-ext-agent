@@ -57,7 +57,8 @@ function describeTarget(t: Target): string {
 
 function candidateLine(el: Element): string {
   const name = accessibleName(el).slice(0, 40);
-  return `[ref=${registerRef(el)}] ${ariaRole(el)}${name ? ` "${name}"` : ''}`;
+  const suffix = name ? ` "${name}"` : '';
+  return `[ref=${registerRef(el)}] ${ariaRole(el)}${suffix}`;
 }
 
 export function findTarget(t: Target): Element[] {

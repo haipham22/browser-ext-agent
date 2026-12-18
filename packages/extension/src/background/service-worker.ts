@@ -201,6 +201,29 @@ const conn = createConnection({
   log: console,
 });
 
+async function handleApplyConfig(cmd: Command): Promise<void> {
+  // only WsServer itself sends these (ids cfg-/ka-); the server already drops them from
+  // tool calls and peers (A2) — this is a second fence, not the only one
+  if (!/^(cfg|ka)-/.test(String(cmd.id))) {
+    console.warn('[bea] apply_config with a foreign id ignored', cmd.id);
+    return;
+  }
+  const parsed = secretConfigSchema.safeParse(cmd.params?.config);
+  if (!parsed.success) return;
+  secretConfig = parsed.data;
+  await chrome.storage.session.set({ [STORAGE_KEYS.SECRET_CONFIG]: parsed.data });
+}
+
+function toCommandError(e: unknown): { code: string; message: string } {
+  const code =
+    e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
+  let message: string;
+  if (e instanceof ExtAgentError) message = wireMessage(e);
+  else if (e instanceof Error) message = e.message;
+  else message = typeof e === 'string' ? e : JSON.stringify(e);
+  return { code, message };
+}
+
 async function handleServerMessage(raw: string): Promise<void> {
   let cmd: Command;
   try {
@@ -208,25 +231,10 @@ async function handleServerMessage(raw: string): Promise<void> {
   } catch {
     return;
   }
-  if (cmd.action === 'apply_config') {
-    // only WsServer itself sends these (ids cfg-/ka-); the server already drops them from
-    // tool calls and peers (A2) — this is a second fence, not the only one
-    if (!/^(cfg|ka)-/.test(String(cmd.id))) {
-      console.warn('[bea] apply_config with a foreign id ignored', cmd.id);
-      return;
-    }
-    const parsed = secretConfigSchema.safeParse(cmd.params?.config);
-    if (parsed.success) {
-      secretConfig = parsed.data;
-      await chrome.storage.session.set({
-        [STORAGE_KEYS.SECRET_CONFIG]: parsed.data,
-      });
-    }
-    return;
-  }
+  if (cmd.action === 'apply_config') return handleApplyConfig(cmd);
   if (cmd.action === 'cancel') {
     // server gave up (timeout / agent abort): skip if queued, stop waits if running
-    queue.cancel(String(cmd.params?.id));
+    queue.cancel(typeof cmd.params?.id === 'string' ? cmd.params.id : '');
     return;
   }
   let response: { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
@@ -235,10 +243,11 @@ async function handleServerMessage(raw: string): Promise<void> {
   try {
     const lane = await laneFor(cmd);
     const result = await queue.run(cmd.id, lane, async (signal) => {
-      if (!cmd.run) return routeWithFocus(cmd, signal);
-      // R9: intent is on disk before the step touches the page
-      await runs.intent(cmd.run);
-      journaled = true;
+      if (cmd.run) {
+        // R9: intent is on disk before the step touches the page
+        await runs.intent(cmd.run);
+        journaled = true;
+      }
       return routeWithFocus(cmd, signal);
     });
     // the step already acted on the page: a journal write failure must not turn it into an error
@@ -249,18 +258,10 @@ async function handleServerMessage(raw: string): Promise<void> {
     }
     if (logId) activity.finish(logId, { ok: true, result });
   } catch (e) {
-    const code =
-      e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
-    response = {
-      id: cmd.id,
-      ok: false,
-      error: {
-        code,
-        message: e instanceof ExtAgentError ? wireMessage(e) : e instanceof Error ? e.message : String(e),
-      },
-    };
-    if (logId) activity.finish(logId, { ok: false, error: response.error!.message });
-    if (journaled) await runs.result(cmd.run!, false, code).catch((err) => console.error('run journal', err));
+    const error = toCommandError(e);
+    response = { id: cmd.id, ok: false, error };
+    if (logId) activity.finish(logId, { ok: false, error: error.message });
+    if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error('run journal', err));
   }
   conn.send(JSON.stringify(response));
 }
@@ -293,101 +294,92 @@ async function guardTab(action: string, p: Record<string, unknown>): Promise<voi
 }
 
 /** Route 1 command to chrome.* or content script. Returns result (unwrapped). */
-async function routeCommand(
-  cmd: { id: string; action: string; params: Record<string, unknown> },
-  signal: AbortSignal,
-): Promise<unknown> {
+type RouteCmd = { id: string; action: string; params: Record<string, unknown> };
+type RouteHandler = (cmd: RouteCmd, p: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+
+async function handleRunBegin(p: Record<string, unknown>): Promise<unknown> {
+  const actions = Array.isArray(p.actions) ? p.actions.map((x) => (typeof x === 'string' ? x : '')) : [];
+  if (typeof p.runId !== 'string' || !p.runId || actions.length === 0) {
+    throw new PageError('INVALID_PARAMS', 'run_begin needs runId and actions[]');
+  }
+  return runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
+}
+
+async function handleRunEnd(p: Record<string, unknown>): Promise<unknown> {
+  const state = p.state;
+  if (state !== 'ok' && state !== 'stopped' && state !== 'interrupted') {
+    throw new PageError('INVALID_PARAMS', 'run_end state must be ok | stopped | interrupted');
+  }
+  return runs.end(typeof p.runId === 'string' ? p.runId : '', state, typeof p.reason === 'string' ? p.reason : undefined);
+}
+
+const COMMAND_ROUTES: Record<string, RouteHandler> = {
+  navigate: async (_cmd, p, signal) => {
+    const url = typeof p.url === 'string' ? p.url : '';
+    if (isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
+    return navigate(url, p.tabId as number | undefined, signal);
+  },
+  tab_list: async () => tabListView(await chrome.tabs.query({}), blockedDomains()),
+  tab_new: async (_cmd, p) => {
+    const url = p.url as string | undefined;
+    if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
+    const tab = await chrome.tabs.create({ url, active: true });
+    // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
+    return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
+  },
+  tab_select: async (_cmd, p) => {
+    const id = p.tabId as number;
+    await chrome.tabs.update(id, { active: true });
+    return { selected: id };
+  },
+  tab_close: async (_cmd, p) => {
+    const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
+    await chrome.tabs.remove(id);
+    return { closed: id };
+  },
+  screenshot: async (_cmd, p) => screenshot(await resolvePageTab(p)),
+  scenario_save: async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true),
+  scenario_list: async () => scenarios.list(),
+  scenario_get: async (_cmd, p) => scenarios.get(typeof p.name === 'string' ? p.name : ''),
+  scenario_delete: async (_cmd, p) => scenarios.remove(typeof p.name === 'string' ? p.name : ''),
+  run_begin: (_cmd, p) => handleRunBegin(p),
+  run_end: (_cmd, p) => handleRunEnd(p),
+  run_list: async () => runs.list(),
+  eval_js: async (_cmd, p, signal) => evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal),
+  press: (cmd, p, signal) => press(cmd.id, p, signal),
+  handle_dialog: async (_cmd, p) => armDialog(p),
+  frame_list: async (_cmd, p) => frameList(await getPageTabId(p)),
+  click: async (cmd, p, signal) => {
+    if (p.trusted === true) {
+      if (p.frameId != null && p.frameId !== 0) {
+        throw new PageError('INVALID_PARAMS', 'trusted clicks work in the top frame only — drop trusted or frameId');
+      }
+      return trustedClick(p, signal);
+    }
+    return pageCommand(cmd.id, cmd.action, p, signal);
+  },
+  wait_for: async (cmd, p, signal) => {
+    const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
+    // url waits must outlive the content script (it dies on navigation)
+    if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
+    return pageCommand(cmd.id, cmd.action, p, signal);
+  },
+  scroll: async (_cmd, p, signal) =>
+    trustedScroll(
+      await getPageTabId(p),
+      typeof p.direction === 'string' ? p.direction : '',
+      p.amount as number | undefined,
+      p.method as string | undefined,
+      signal,
+    ),
+};
+
+async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params;
   await guardTab(cmd.action, p);
-  switch (cmd.action) {
-    case 'navigate': {
-      const url = String(p.url);
-      if (isBlockedDomain(url)) {
-        throw new PageError('DOMAIN_BLOCKED', url);
-      }
-      return navigate(url, p.tabId as number | undefined, signal);
-    }
-    case 'tab_list':
-      return tabListView(await chrome.tabs.query({}), blockedDomains());
-    case 'tab_new': {
-      const url = p.url as string | undefined;
-      if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
-      const tab = await chrome.tabs.create({ url, active: true });
-      // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
-      return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
-    }
-    case 'tab_select': {
-      const id = p.tabId as number;
-      await chrome.tabs.update(id, { active: true });
-      return { selected: id };
-    }
-    case 'tab_close': {
-      const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
-      await chrome.tabs.remove(id);
-      return { closed: id };
-    }
-    case 'screenshot':
-      return screenshot(await resolvePageTab(p));
-    case 'scenario_save':
-      return scenarios.save(p.scenario, p.overwrite === true);
-    case 'scenario_list':
-      return scenarios.list();
-    case 'scenario_get':
-      return scenarios.get(String(p.name));
-    case 'scenario_delete':
-      return scenarios.remove(String(p.name));
-    case 'run_begin': {
-      const actions = Array.isArray(p.actions) ? p.actions.map(String) : [];
-      if (typeof p.runId !== 'string' || !p.runId || actions.length === 0) {
-        throw new PageError('INVALID_PARAMS', 'run_begin needs runId and actions[]');
-      }
-      return runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
-    }
-    case 'run_end': {
-      const state = p.state;
-      if (state !== 'ok' && state !== 'stopped' && state !== 'interrupted') {
-        throw new PageError('INVALID_PARAMS', 'run_end state must be ok | stopped | interrupted');
-      }
-      return runs.end(String(p.runId), state, typeof p.reason === 'string' ? p.reason : undefined);
-    }
-    case 'run_list':
-      return runs.list();
-    case 'eval_js':
-      return evalJs(await getPageTabId(p), String(p.expression), signal);
-    case 'press':
-      return press(cmd.id, p, signal);
-    case 'handle_dialog':
-      return armDialog(p);
-    case 'frame_list':
-      return frameList(await getPageTabId(p));
-    case 'click':
-      if (p.trusted === true) {
-        if (p.frameId != null && p.frameId !== 0) {
-          throw new PageError('INVALID_PARAMS', 'trusted clicks work in the top frame only — drop trusted or frameId');
-        }
-        return trustedClick(p, signal);
-      }
-      // synthetic content-script .click(): unwrap like every page action —
-      // returning the raw CommandResult swallowed ELEMENT_NOT_FOUND as success
-      return pageCommand(cmd.id, cmd.action, p, signal);
-    case 'wait_for': {
-      const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
-      // url waits must outlive the content script (it dies on navigation)
-      if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
-      return pageCommand(cmd.id, cmd.action, p, signal);
-    }
-    case 'scroll':
-      return trustedScroll(
-        await getPageTabId(p),
-        String(p.direction),
-        p.amount as number | undefined,
-        p.method as string | undefined,
-        signal,
-      );
-    default:
-      // remaining page-level actions -> content script of the target tab
-      return pageCommand(cmd.id, cmd.action, p, signal);
-  }
+  const handler = COMMAND_ROUTES[cmd.action];
+  if (handler) return handler(cmd, p, signal);
+  return pageCommand(cmd.id, cmd.action, p, signal);
 }
 
 /**
@@ -673,7 +665,7 @@ async function press(cmdId: string, p: Record<string, unknown>, signal: AbortSig
   const tabId = await getPageTabId(p);
   let k;
   try {
-    k = parseKeyCombo(String(p.key ?? ''));
+    k = parseKeyCombo(typeof p.key === 'string' ? p.key : '');
   } catch (e) {
     throw e instanceof ExtAgentError ? new PageError(e.code, wireMessage(e)) : e;
   }

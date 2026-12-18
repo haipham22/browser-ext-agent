@@ -22,7 +22,7 @@ export function resolveRef(id: string): Element {
     throw new Error(`ELEMENT_NOT_FOUND: unknown ref ${id} — take a new snapshot`);
   }
   const el = refToEl.get(id)?.deref();
-  if (!el || !el.isConnected) {
+  if (!el?.isConnected) {
     throw new Error(`REF_STALE: ref ${id} was removed from the page — take a new snapshot`);
   }
   return el;

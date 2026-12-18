@@ -23,6 +23,43 @@ function isDisabled(el: Element): boolean {
   return el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true';
 }
 
+function describeVisibility(el: Element, vis: boolean): string {
+  if (!vis) return 'hidden';
+  return isDisabled(el) ? 'visible, disabled' : 'visible';
+}
+
+function readFieldValue(el: Element): string | null {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+    return el.value;
+  }
+  return null;
+}
+
+function observeElement(el: Element, spec: WaitSpec): Observation {
+  const vis = isVisible(el);
+  const base = describeVisibility(el, vis);
+  switch (spec.state) {
+    case 'attached':
+      return { done: true, observed: base, el };
+    case 'visible':
+      return { done: vis, observed: base, el };
+    case 'enabled':
+      return { done: vis && !isDisabled(el), observed: base, el };
+    case 'text': {
+      const ok = textMatches((el as HTMLElement).innerText ?? el.textContent ?? '', spec.text!, false);
+      return { done: ok, observed: ok ? 'text present' : `${base}, text not in element`, el };
+    }
+    case 'value': {
+      const v = readFieldValue(el);
+      if (v === null) return { done: false, observed: `${base}, not a form field`, el };
+      // the value itself is not echoed: it may be sensitive (D8)
+      return { done: v === spec.value, observed: `${base}, value differs (${v.length} chars)`, el };
+    }
+    default:
+      return { done: false, observed: `unsupported in page: ${spec.state}` };
+  }
+}
+
 function observe(spec: WaitSpec): Observation {
   if (spec.state === 'text' && !spec.ref && !spec.target) {
     const found = textMatches(document.body?.innerText ?? '', spec.text!, false);
@@ -37,35 +74,15 @@ function observe(spec: WaitSpec): Observation {
   // waiting will not make an ambiguous target unique — fail now with the candidates
   if (picked.kind === 'ambiguous') throw ambiguousError(spec.target!, picked.visible);
   if (picked.kind === 'none') return { done: false, observed: 'absent' };
-  const el = picked.el;
-  const vis = isVisible(el);
-  const base = vis ? (isDisabled(el) ? 'visible, disabled' : 'visible') : 'hidden';
-  switch (spec.state) {
-    case 'attached':
-      return { done: true, observed: base, el };
-    case 'visible':
-      return { done: vis, observed: base, el };
-    case 'enabled':
-      return { done: vis && !isDisabled(el), observed: base, el };
-    case 'text': {
-      const ok = textMatches((el as HTMLElement).innerText ?? el.textContent ?? '', spec.text!, false);
-      return { done: ok, observed: ok ? 'text present' : `${base}, text not in element`, el };
-    }
-    case 'value': {
-      const v = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value : null;
-      if (v === null) return { done: false, observed: `${base}, not a form field`, el };
-      // the value itself is not echoed: it may be sensitive (D8)
-      return { done: v === spec.value, observed: `${base}, value differs (${v.length} chars)`, el };
-    }
-    default:
-      return { done: false, observed: `unsupported in page: ${spec.state}` };
-  }
+  return observeElement(picked.el, spec);
 }
 
 export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   const spec = normalizeWaitParams(p);
   const start = Date.now();
-  const what = spec.target ? JSON.stringify(spec.target) : spec.ref ? `ref ${spec.ref}` : 'page';
+  let what = 'page';
+  if (spec.target) what = JSON.stringify(spec.target);
+  else if (spec.ref) what = `ref ${spec.ref}`;
   const finish = (o: Observation): unknown => ({
     state: spec.state,
     ms: Date.now() - start,

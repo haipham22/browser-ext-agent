@@ -100,7 +100,10 @@ chrome.runtime.onMessage.addListener(
         const r = result instanceof Promise ? await result : result;
         reply = { ok: true, result: r };
       } catch (e) {
-        const raw = e instanceof ExtAgentError ? wireMessage(e) : e instanceof Error ? e.message : String(e);
+        let raw: string;
+        if (e instanceof ExtAgentError) raw = wireMessage(e);
+        else if (e instanceof Error) raw = e.message;
+        else raw = String(e);
         const code = raw.split(':')[0] ?? 'COMMAND_TIMEOUT';
         reply = { ok: false, error: { code, message: raw } };
       } finally {

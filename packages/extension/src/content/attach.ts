@@ -35,7 +35,7 @@ export function bytesOf(b64: string): Uint8Array<ArrayBuffer> {
     throw new Error('INVALID_PARAMS: bad file encoding');
   }
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.codePointAt(i) ?? 0;
   return out;
 }
 

@@ -81,7 +81,7 @@ export function createCommandQueue(): CommandQueue {
 
   function cancelAll(): number {
     let n = 0;
-    for (const id of [...active.keys()]) if (cancel(id)) n++;
+    for (const id of active.keys()) if (cancel(id)) n++;
     return n;
   }
 

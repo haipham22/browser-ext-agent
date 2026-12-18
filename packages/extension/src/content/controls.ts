@@ -33,11 +33,14 @@ function optionLabel(o: HTMLOptionElement): string {
  * clicks them open and clicks the option instead.
  */
 export async function selectOption(p: Record<string, unknown>, blockedSelectors: string[]): Promise<unknown> {
-  const wanted = Array.isArray(p.option) ? p.option.map(String) : p.option != null ? [String(p.option)] : [];
+  const optVal = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '');
+  let wanted: string[] = [];
+  if (Array.isArray(p.option)) wanted = p.option.map(optVal);
+  else if (p.option != null) wanted = [optVal(p.option)];
   if (wanted.length === 0) throw new Error('INVALID_PARAMS: pass option (value or label, or an array for a multi-select)');
   const { el } = prepareTarget(p);
   if (!(el instanceof HTMLSelectElement)) {
-    throw new Error(
+    throw new TypeError(
       `INVALID_PARAMS: <${el.tagName.toLowerCase()}> is not a native <select> — for a custom dropdown, click it open and click the option`,
     );
   }

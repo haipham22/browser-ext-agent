@@ -9,7 +9,8 @@
 type Kind = 'alert' | 'confirm' | 'prompt';
 
 const announce = (phase: 'open' | 'closed', kind: Kind, message: unknown): void => {
-  document.documentElement.dataset.beaDialog = JSON.stringify({ phase, kind, message: String(message ?? '').slice(0, 200) });
+  const text = typeof message === 'string' || typeof message === 'number' || typeof message === 'boolean' ? String(message) : '';
+  document.documentElement.dataset.beaDialog = JSON.stringify({ phase, kind, message: text.slice(0, 200) });
   document.dispatchEvent(new Event('bea-dialog'));
 };
 

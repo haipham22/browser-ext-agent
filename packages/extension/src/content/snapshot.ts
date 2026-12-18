@@ -38,6 +38,99 @@ export interface SnapshotLine {
   line: string;
 }
 
+type SnapshotConfig = {
+  blockedSelectors: string[];
+  sensitivePatterns: RegExp[];
+  blockedDomains?: string[];
+};
+
+function formatFrameLine(f: HTMLIFrameElement, tag: string, depth: number, blockedDomains?: string[]): string {
+  // its content lives in another document: point the agent at browser_frames (R6)
+  const label = oneLine(f.title || f.name || '');
+  let src = f.getAttribute('src') ?? (f.hasAttribute('srcdoc') ? 'srcdoc' : '');
+  try {
+    if (src && src !== 'srcdoc') src = new URL(src, location.href).href.split('?')[0]!;
+  } catch {
+    // relative junk -> keep as written
+  }
+  // a blocked frame's address is not shown either (A3)
+  if (src && src !== 'srcdoc' && isBlockedUrl(src, blockedDomains)) src = '[blocked domain]';
+  const labelPart = label ? ` "${label.slice(0, MAX_TEXT)}"` : '';
+  const srcPart = src ? ` src=${src.slice(0, MAX_TEXT)}` : '';
+  return `${'  '.repeat(depth)}- ${tag}${labelPart}${srcPart} (content: browser_frames -> frameId)`;
+}
+
+function directTextOf(el: Element, patterns: RegExp[]): string {
+  const raw = el.hasAttribute('aria-label')
+    ? el.getAttribute('aria-label')!
+    : oneLine(
+        Array.from(el.childNodes)
+          .filter((n) => n.nodeType === 3)
+          .map((n) => n.textContent ?? '')
+          .join(' '),
+      );
+  return redactText(raw, patterns);
+}
+
+function shouldSkipEmptyLeaf(el: Element, tag: string, text: string, suppressText: boolean): boolean {
+  // element already printed a name -> only drop truly empty leaf descendants
+  if (!suppressText || el.children.length > 0 || text) return false;
+  return !STRUCTURAL_TAGS.has(tag) && !TEXT_TAGS.has(tag) && tag !== 'p' && tag !== 'li' && tag !== 'span';
+}
+
+function formatInteractiveLine(
+  el: Element,
+  tag: string,
+  depth: number,
+  config: SnapshotConfig,
+): { line: string; suppressChildren: boolean } {
+  const ref = registerRef(el);
+  const role = ariaRole(el);
+  let line = `- [ref=${ref}] ${role}`;
+  const name = accessibleName(el);
+  if (name) line += ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"`;
+  let masked = false;
+  if (el instanceof HTMLInputElement) {
+    if (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors)) {
+      masked = true;
+      line = `- [ref=${ref}] [masked sensitive field] (${tag})`;
+    } else {
+      if (el.value) line += ` value=${maskInputValue(el.value)}`;
+      if (el.required) line += ' (required)';
+    }
+  } else if (el instanceof HTMLTextAreaElement && el.value) {
+    line += ` value=${maskInputValue(el.value)}`;
+  }
+  return { line: '  '.repeat(depth) + line, suppressChildren: !masked && !!name };
+}
+
+function formatNonInteractiveLine(
+  el: Element,
+  tag: string,
+  depth: number,
+  text: string,
+  patterns: RegExp[],
+): string | null {
+  const pad = '  '.repeat(depth);
+  if (STRUCTURAL_TAGS.has(tag)) {
+    const shallow = oneLine(el.getAttribute('aria-label') ?? '');
+    const suffix = shallow ? ` "${shallow.slice(0, MAX_TEXT)}"` : '';
+    if (tag === 'form' || tag === 'table' || tag === 'details') {
+      return `${pad}- [ref=${registerRef(el)}] ${tag}${suffix}`;
+    }
+    return `${pad}- ${tag}${suffix}`;
+  }
+  if (TEXT_TAGS.has(tag) && text) {
+    return `  ${pad}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`;
+  }
+  if (tag === 'p' || tag === 'li' || tag === 'span') {
+    const ownText = text || (el.children.length === 0 ? (el.textContent ?? '') : '');
+    const t = redactText(oneLine(ownText), patterns);
+    return t ? `  ${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
+  }
+  return text ? `  ${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+}
+
 export function buildSnapshot(
   config: {
     sensitivePatterns: RegExp[];
@@ -54,103 +147,37 @@ export function buildSnapshot(
   const lines: string[] = [];
   visited = 0;
 
+  const walkChildren = (el: Element, depth: number, suppress: boolean): void => {
+    // open shadow roots render the component (R1: same scope the locator searches);
+    // slotted light children are still reached via el.children
+    if (el.shadowRoot) for (const child of el.shadowRoot.children) walk(child, depth + 1, suppress);
+    for (const child of el.children) walk(child, depth + 1, suppress);
+  };
+
   const walk = (el: Element, depth: number, suppressText = false): void => {
     if (++visited > MAX_NODES) return;
     // live regions (role=status) are transient spinners/announcements — noise
     if (el.getAttribute('role') === 'status') return;
-    if (SKIP_TAGS.has(el.tagName.toLowerCase())) return;
-    if (!isVisible(el)) return;
-
     const tag = el.tagName.toLowerCase();
+    if (SKIP_TAGS.has(tag) || !isVisible(el)) return;
+
     if (tag === 'iframe' || tag === 'frame') {
-      // its content lives in another document: point the agent at browser_frames (R6)
-      const f = el as HTMLIFrameElement;
-      const label = oneLine(f.title || f.name || '');
-      let src = f.getAttribute('src') ?? (f.hasAttribute('srcdoc') ? 'srcdoc' : '');
-      try {
-        if (src && src !== 'srcdoc') src = new URL(src, location.href).href.split('?')[0]!;
-      } catch {
-        // relative junk -> keep as written
-      }
-      // a blocked frame's address is not shown either (A3)
-      if (src && src !== 'srcdoc' && isBlockedUrl(src, config.blockedDomains)) src = '[blocked domain]';
-      lines.push('  '.repeat(depth) + `- ${tag}${label ? ` "${label.slice(0, MAX_TEXT)}"` : ''}${src ? ` src=${src.slice(0, MAX_TEXT)}` : ''} (content: browser_frames -> frameId)`);
-      return;
-    }
-    const isInteractive = isInteractiveEl(el);
-
-    const text = redactText(el.hasAttribute('aria-label')
-      ? el.getAttribute('aria-label')!
-      : oneLine(Array.from(el.childNodes)
-          .filter((n) => n.nodeType === 3)
-          .map((n) => n.textContent ?? '')
-          .join(' ')), config.sensitivePatterns);
-
-    // element already printed a name -> text-only descendants may overlap, but do NOT drop
-    // text: big clickable cards have name=textContent while child text is still needed
-    // (e.g. post body would be lost if suppressed); only drop when truly empty
-    if (suppressText && !isInteractive && !STRUCTURAL_TAGS.has(tag) &&
-        !TEXT_TAGS.has(tag) && tag !== 'p' && tag !== 'li' && tag !== 'span' &&
-        el.children.length === 0 && !text) {
+      lines.push(formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
       return;
     }
 
-    if (isInteractive) {
-      const ref = registerRef(el);
-      const role = ariaRole(el);
-      let line = `- [ref=${ref}] ${role}`;
-      const name = accessibleName(el);
-      if (name) line += ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"`;
-      let masked = false;
-      if (el instanceof HTMLInputElement) {
-        const sensitive = isSensitiveInput(el) ||
-          matchesBlockedSelector(el, config.blockedSelectors);
-        if (sensitive) {
-          masked = true;
-          line = `- [ref=${ref}] [masked sensitive field] (${tag})`;
-        } else {
-          if (el.value) line += ` value=${maskInputValue(el.value)}`;
-          if (el.required) line += ' (required)';
-        }
-      }
-      if (el instanceof HTMLTextAreaElement && el.value) {
-        line += ` value=${maskInputValue(el.value)}`;
-      }
-      lines.push('  '.repeat(depth) + line);
-      const kids = [...(el.shadowRoot?.children ?? []), ...el.children];
-      for (const child of kids) walk(child, depth + 1, !masked && !!name);
+    if (isInteractiveEl(el)) {
+      const { line, suppressChildren } = formatInteractiveLine(el, tag, depth, config);
+      lines.push(line);
+      walkChildren(el, depth, suppressChildren);
       return;
-    } else if (STRUCTURAL_TAGS.has(tag)) {
-      // group line: agent sees hierarchy; form/table also gets a ref for typing/reading.
-      // Structural names use aria-label ONLY — nav/ul textContent is the entire
-      // group's content, which would be noisy if printed.
-      const shallow = oneLine(el.getAttribute('aria-label') ?? '');
-      if (tag === 'form' || tag === 'table' || tag === 'details') {
-        const ref = registerRef(el);
-        lines.push(
-          '  '.repeat(depth) + `- [ref=${ref}] ${tag}${shallow ? ` "${shallow.slice(0, MAX_TEXT)}"` : ''}`,
-        );
-      } else {
-        lines.push('  '.repeat(depth) + `- ${tag}${shallow ? ` "${shallow.slice(0, MAX_TEXT)}"` : ''}`);
-      }
-    } else if (TEXT_TAGS.has(tag) && text) {
-      lines.push(`  ${'  '.repeat(depth)}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`);
-    } else if (tag === 'p' || tag === 'li' || tag === 'span') {
-      const ownText = text || (el.children.length === 0 ? (el.textContent ?? '') : '');
-      const t = redactText(oneLine(ownText), config.sensitivePatterns);
-      // a textless span/p/li must still walk its children — containers like HN's
-      // span.titleline wrap the whole subtree (early return dropped all titles)
-      if (t) lines.push(`  ${'  '.repeat(depth)}- "${t.slice(0, MAX_TEXT)}"`);
-    } else if (text) {
-      // generic container (div, td, article...) with DIRECT text nodes — the
-      // walk never visits text nodes, so print here or the text is lost
-      lines.push(`  ${'  '.repeat(depth)}- "${oneLine(text.slice(0, MAX_TEXT))}"`);
     }
 
-    // open shadow roots render the component (R1: same scope the locator searches);
-    // slotted light children are still reached via el.children
-    if (el.shadowRoot) for (const child of el.shadowRoot.children) walk(child, depth + 1, suppressText);
-    for (const child of el.children) walk(child, depth + 1, suppressText);
+    const text = directTextOf(el, config.sensitivePatterns);
+    if (shouldSkipEmptyLeaf(el, tag, text, suppressText)) return;
+    const line = formatNonInteractiveLine(el, tag, depth, text, config.sensitivePatterns);
+    if (line) lines.push(line);
+    walkChildren(el, depth, suppressText);
   };
 
   walk(document.body, 0);

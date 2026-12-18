@@ -161,7 +161,7 @@ export function createConnection(deps: ConnectionDeps): Connection {
     connect,
     disconnect,
     send(data) {
-      if (ws && ws.readyState === 1) {
+      if (ws?.readyState === 1) {
         ws.send(data);
         return true;
       }
