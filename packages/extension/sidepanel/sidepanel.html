@@ -4,50 +4,105 @@
     <meta charset="utf-8" />
     <title>Agent activity</title>
     <style>
-      :root { color-scheme: light dark; --muted: #888; --err: #cf222e; --ok: #1a7f37; --line: #8884; }
-      body { font: 12px system-ui, sans-serif; margin: 0; }
+      :root {
+        color-scheme: light dark;
+        --muted: #595959;
+        --err: #b31d28;
+        --ok: #1a7f37;
+        --dot-off: #767676;
+        --line: #8884;
+        --surface-subtle: #f6f6f6;
+        --input-bg: #ffffff;
+        --input-border: #767676;
+        --placeholder: #595959;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --muted: #a8a8a8;
+          --err: #ff7b72;
+          --ok: #3fb950;
+          --dot-off: #9e9e9e;
+          --line: #8884;
+          --surface-subtle: #1f1f1f;
+          --input-bg: #262626;
+          --input-border: #8a8a8a;
+          --placeholder: #b0b0b0;
+        }
+      }
+      body { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; overflow-x: hidden; }
       header { position: sticky; top: 0; background: Canvas; border-bottom: 1px solid var(--line); padding: 8px; display: flex; gap: 6px; align-items: center; z-index: 1; }
-      header h1 { font-size: 13px; margin: 0; flex: 1; white-space: nowrap; }
+      header h1 { font-size: 13px; font-weight: 700; margin: 0; flex: 1; white-space: nowrap; }
       .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-      #filter { flex: 2; min-width: 0; padding: 3px 6px; }
-      button { font: inherit; padding: 3px 8px; cursor: pointer; }
-      .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #999; }
+      #filter {
+        font: inherit;
+        flex: 2;
+        min-width: 0;
+        padding: 4px 6px;
+        background: var(--input-bg);
+        color: inherit;
+        border: 1px solid var(--input-border);
+        border-radius: 4px;
+      }
+      #filter::placeholder { color: var(--placeholder); opacity: 1; }
+      button {
+        font: inherit;
+        min-height: 26px;
+        padding: 3px 8px;
+        cursor: pointer;
+        border: 1px solid var(--input-border);
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+      }
+      button:disabled { opacity: 0.45; cursor: default; }
+      .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--dot-off); }
       .dot.on { background: var(--ok); }
-      #count { color: var(--muted); font-weight: normal; }
+      #count { color: var(--muted); font-weight: 400; }
       ul { list-style: none; margin: 0; padding: 0; }
-      li.cmd { border-bottom: 1px solid var(--line); padding: 5px 8px; cursor: pointer; }
-      li.cmd:hover { background: #8881; }
-      .row { display: flex; gap: 6px; align-items: baseline; }
-      .time, .ms { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
-      .action { font-weight: 600; flex: none; }
-      .target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
-      .st { flex: none; width: 14px; text-align: center; }
-      li.error .action, li.error .st { color: var(--err); }
-      li.ok .st { color: var(--ok); }
-      li.conn { color: var(--muted); text-align: center; padding: 3px 8px; font-size: 11px; border-bottom: 1px dashed var(--line); }
-      pre { margin: 6px 0 2px; padding: 6px; background: #8881; white-space: pre-wrap; word-break: break-all; font-size: 11px; }
-      pre.err { color: var(--err); }
-      .empty { color: var(--muted); padding: 16px; text-align: center; }
+      li.cmd { border-bottom: 1px solid var(--line); padding: 6px 8px; cursor: pointer; }
+      li.cmd .row { display: flex; gap: 6px; align-items: baseline; }
+      li.cmd .time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+      li.cmd .st { flex: none; width: 14px; text-align: center; }
+      li.cmd.ok .st { color: var(--ok); }
+      li.cmd.error .st, li.cmd.error .action { color: var(--err); }
+      li.cmd .action { font-weight: 700; flex: none; }
+      li.cmd .target { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+      li.cmd .ms { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+      li.cmd pre {
+        margin: 6px 0 0;
+        padding: 6px;
+        background: var(--surface-subtle);
+        border-radius: 4px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 220px;
+        overflow: auto;
+        font-size: 11px;
+      }
+      li.cmd pre.err { color: var(--err); }
+      li.conn { padding: 4px 8px; font-size: 11px; color: var(--muted); border-bottom: 1px dashed var(--line); }
+      .empty { padding: 24px 16px; color: var(--muted); text-align: center; }
       details#scenarios { border-bottom: 1px solid var(--line); }
-      details#scenarios summary { padding: 6px 8px; cursor: pointer; font-weight: 600; }
-      li.scen { display: flex; gap: 6px; align-items: baseline; padding: 4px 8px; border-top: 1px solid var(--line); }
-      li.scen .name { font-weight: 600; flex: none; }
-      li.scen .desc { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      li.scen .meta { color: var(--muted); flex: none; }
-      li.scen button { flex: none; padding: 1px 6px; }
+      details#scenarios summary { padding: 6px 8px; cursor: pointer; font-weight: 700; }
+      li.scen { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border-top: 1px solid var(--line); }
+      li.scen .scen-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      li.scen .name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      li.scen .desc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      li.scen .meta { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+      li.scen button { flex: none; min-height: 26px; padding: 2px 8px; }
     </style>
   </head>
   <body>
     <header>
       <h1><span class="dot" id="dot"></span>Agent activity <span id="count"></span></h1>
       <label class="sr-only" for="filter">Filter activity log</label>
-      <input type="search" id="filter" placeholder="filter" />
+      <input type="search" id="filter" placeholder="Filter..." />
       <button id="clear" title="Clear the log">Clear</button>
     </header>
     <details id="scenarios">
       <summary>Saved scenarios <span id="scen-count"></span></summary>
       <ul id="scen-list"></ul>
-      <div class="empty" id="scen-empty">None saved — the agent offers to save a flow after it finishes one.</div>
+      <div class="empty" id="scen-empty">None saved yet. The agent offers to save a flow after finishing one.</div>
     </details>
     <ul id="list"></ul>
     <div class="empty" id="empty">No agent commands yet.</div>

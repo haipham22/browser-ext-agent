@@ -4,20 +4,44 @@ import { STORAGE_KEYS } from '../src/shared/types.js';
 declare const __BUILD_TIME__: string;
 declare const __BEA_REVISION__: string;
 
+const DEFAULT_URL = 'ws://localhost:8765';
 const el = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
+
+function validateWsUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = raw.trim() || DEFAULT_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Invalid URL. Use ws://host:port (example: ws://localhost:8765).' };
+  }
+  if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+    return { ok: false, error: 'URL must start with ws:// or wss://.' };
+  }
+  return { ok: true, url: trimmed };
+}
 
 function render(enabled: boolean, connStatus: string | undefined): void {
   (el('enabled') as HTMLInputElement).checked = enabled;
   const status = el('status');
   const on = enabled && connStatus === 'connected';
+  let dotCls = 'off';
   let text: string;
-  if (!enabled) text = 'disabled — browser is yours';
-  else if (on) text = 'connected — agent may drive this browser';
-  else if (connStatus === 'replaced')
-    text = 'replaced by another client (duplicate extension or other Chrome profile?) — toggle off/on to take over';
-  else if (connStatus === 'unauthorized') text = 'server rejected the token — fix it, then toggle off/on';
-  else text = 'enabled — waiting for server';
-  status.innerHTML = `<span class="dot ${on ? 'on' : 'off'}"></span>`;
+  if (!enabled) {
+    text = 'disabled, browser is yours';
+  } else if (on) {
+    dotCls = 'on';
+    text = 'connected, agent may drive this browser';
+  } else if (connStatus === 'replaced') {
+    dotCls = 'err';
+    text = 'replaced by another client (duplicate extension or other Chrome profile?). Toggle off/on to take over.';
+  } else if (connStatus === 'unauthorized') {
+    dotCls = 'err';
+    text = 'server rejected the token. Update it above or toggle off/on.';
+  } else {
+    text = 'enabled, waiting for server';
+  }
+  status.innerHTML = `<span class="dot ${dotCls}"></span>`;
   status.append(text);
 }
 
@@ -31,32 +55,54 @@ async function refresh(): Promise<void> {
 
 async function init(): Promise<void> {
   const local = await chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]);
-  (el('server-url') as HTMLInputElement).value = local[STORAGE_KEYS.SERVER_URL] ?? 'ws://localhost:8765';
-  (el('ext-token') as HTMLInputElement).value = local[STORAGE_KEYS.EXT_TOKEN] ?? '';
+  const urlInput = el('server-url') as HTMLInputElement;
+  const tokenInput = el('ext-token') as HTMLInputElement;
+  const urlErr = el('url-error');
+  const enabledInput = el('enabled') as HTMLInputElement;
+
+  const initialUrl = local[STORAGE_KEYS.SERVER_URL] ?? DEFAULT_URL;
+  urlInput.value = initialUrl;
+  urlInput.title = initialUrl;
+  tokenInput.value = local[STORAGE_KEYS.EXT_TOKEN] ?? '';
 
   await refresh();
   chrome.storage.session.onChanged.addListener(() => void refresh());
 
-  const save = async () => {
+  const save = async (reconnectIfEnabled = false): Promise<boolean> => {
+    const check = validateWsUrl(urlInput.value);
+    if (!check.ok) {
+      urlErr.textContent = check.error;
+      return false;
+    }
+    urlErr.textContent = '';
+    urlInput.value = check.url;
+    urlInput.title = check.url;
     await chrome.storage.local.set({
-      [STORAGE_KEYS.SERVER_URL]:
-        (el('server-url') as HTMLInputElement).value.trim() || 'ws://localhost:8765',
-      [STORAGE_KEYS.EXT_TOKEN]: (el('ext-token') as HTMLInputElement).value,
+      [STORAGE_KEYS.SERVER_URL]: check.url,
+      [STORAGE_KEYS.EXT_TOKEN]: tokenInput.value,
     });
+    if (reconnectIfEnabled && enabledInput.checked) {
+      await chrome.runtime.sendMessage({ type: 'popup_enabled_changed' });
+    }
+    return true;
   };
+
   // background tabs (R5, D46): opt-in, read by the SW on every page command
   const bg = el('background-tabs') as HTMLInputElement;
   bg.checked = (await chrome.storage.local.get(STORAGE_KEYS.BACKGROUND_TABS))[STORAGE_KEYS.BACKGROUND_TABS] === true;
   bg.addEventListener('change', () => void chrome.storage.local.set({ [STORAGE_KEYS.BACKGROUND_TABS]: bg.checked }));
 
-  (el('server-url') as HTMLInputElement).addEventListener('change', save);
-  (el('ext-token') as HTMLInputElement).addEventListener('change', save);
+  urlInput.addEventListener('change', () => void save(true));
+  tokenInput.addEventListener('change', () => void save(true));
 
   // toggle = single consent gesture: save server-url/token before connecting;
   // sendMessage -> SW syncConnection (storage change alone does not trigger SW)
-  (el('enabled') as HTMLInputElement).addEventListener('change', async (ev) => {
+  enabledInput.addEventListener('change', async (ev) => {
     const on = (ev.target as HTMLInputElement).checked;
-    if (on) await save();
+    if (on && !(await save(false))) {
+      enabledInput.checked = false;
+      return;
+    }
     await chrome.storage.local.set({ [STORAGE_KEYS.ENABLED]: on });
     await chrome.runtime.sendMessage({ type: 'popup_enabled_changed' });
     render(on, undefined);
@@ -90,7 +136,7 @@ el('open-log').addEventListener('click', () => {
   }
 });
 
-// version + build time in the header: proves a reload picked up the new build
-el('title').textContent += ` v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__} · rev ${__BEA_REVISION__}`;
+// version + build time in subtle meta line: proves a reload picked up the new build
+el('meta').textContent = `v${chrome.runtime.getManifest().version} · build ${__BUILD_TIME__} · rev ${__BEA_REVISION__}`;
 
 void init();

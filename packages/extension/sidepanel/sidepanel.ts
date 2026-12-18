@@ -33,7 +33,7 @@ function matches(e: ActivityEntry, q: string): boolean {
 }
 
 function renderEntry(e: ActivityEntry): HTMLElement {
-  if (e.kind === 'connection') return el('li', 'conn', `${hhmmss(e.ts)} — ${e.target}`);
+  if (e.kind === 'connection') return el('li', 'conn', `${hhmmss(e.ts)} · ${e.target}`);
   const li = el('li', `cmd ${e.status}`);
   const row = el('div', 'row');
   row.append(
@@ -64,7 +64,10 @@ function render(): void {
   list.replaceChildren(...shown.map(renderEntry));
   const cmds = entries.filter((e) => e.kind === 'command').length;
   $('count').textContent = cmds ? `(${cmds})` : '';
-  $('empty').style.display = shown.length ? 'none' : '';
+  ($<HTMLButtonElement>('clear')).disabled = entries.length === 0;
+  const emptyEl = $('empty');
+  emptyEl.textContent = q && entries.length > 0 ? 'No matching entries.' : 'No agent commands yet.';
+  emptyEl.style.display = shown.length ? 'none' : '';
 }
 
 /** Saved scenarios (R8, D42): read from storage.local; delete goes through the SW store. */
@@ -82,13 +85,12 @@ function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
         if (!confirm(`Delete saved scenario "${s.name}"?`)) return;
         void chrome.runtime.sendMessage({ type: 'scenario_delete', name: s.name });
       });
+      const head = el('div', 'scen-head');
+      head.append(el('span', 'name', s.name), del);
       const paramPart = params.length ? ` · ${params.join(', ')}` : '';
-      li.append(
-        el('span', 'name', s.name),
-        el('span', 'desc', s.description),
-        el('span', 'meta', `${s.steps.length} steps${paramPart}`),
-        del,
-      );
+      li.append(head);
+      if (s.description) li.append(el('span', 'desc', s.description));
+      li.append(el('span', 'meta', `${s.steps.length} steps${paramPart}`));
       li.title = s.description;
       return li;
     }),
