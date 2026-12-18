@@ -38,8 +38,26 @@ const PARAM_NAME = /^[A-Za-z_]\w{0,39}$/;
 const PLACEHOLDER = /\{\{\s*([A-Za-z_]\w{0,39})\s*\}\}/g;
 
 /** Field names that hold secrets — a literal typed into one is never stored. */
-export const SENSITIVE_FIELD =
-  /pass(word|code|phrase)?|m[aậ]t\s*kh[aẩ]u|\botp\b|one[\s-]?time|2fa|mfa|verification code|m[aã]\s*x[aá]c|cvv|cvc|card\s*number|s[oố]\s*th[eẻ]|\bpin\b|secret|token|api[\s_-]?key|\bssn\b/i;
+const SENSITIVE_FIELD_TERMS = [
+  'pass(?:word|code|phrase)?',
+  String.raw`m[aậ]t\s*kh[aẩ]u`,
+  String.raw`\botp\b`,
+  String.raw`one[\s-]?time`,
+  '2fa',
+  'mfa',
+  'verification code',
+  String.raw`m[aã]\s*x[aá]c`,
+  'cvv',
+  'cvc',
+  String.raw`card\s*number`,
+  String.raw`s[oố]\s*th[eẻ]`,
+  String.raw`\bpin\b`,
+  'secret',
+  'token',
+  String.raw`api[\s_-]?key`,
+  String.raw`\bssn\b`,
+];
+export const SENSITIVE_FIELD = new RegExp(SENSITIVE_FIELD_TERMS.join('|'), 'i');
 
 export const savedScenarioSchema = z.object({
   name: z.string().regex(SCENARIO_NAME, 'name: 1-64 chars, letters/digits/space/._- , starting with a letter or digit'),
@@ -97,6 +115,54 @@ export function typedLiterals(steps: ScenarioStep[]): { step: number; text: stri
   );
 }
 
+const TARGET_REQUIRED_ACTIONS: ReadonlySet<string> = new Set([
+  'click',
+  'type',
+  'select_option',
+  'set_checked',
+  'attach_files',
+]);
+
+function checkTypeStep(at: string, params: Record<string, unknown>): void {
+  if (typeof params.text !== 'string') throw invalid(`${at}: needs text (a literal or a {{param}})`);
+  if (params.text && !hasPlaceholder(params.text) && SENSITIVE_FIELD.test(targetText(params))) {
+    throw new ExtAgentError(
+      'SCENARIO_SECRET_VALUE',
+      `${at}: target ${targetText(params)} looks like a secret field — make its text a {{param}}`,
+    );
+  }
+}
+
+function checkAttachStep(at: string, params: Record<string, unknown>): void {
+  // only paths are stored; the server reads the bytes at run time (D52)
+  if ('files' in params) throw invalid(`${at}: store paths, never file contents`);
+  if (!Array.isArray(params.paths) || params.paths.length === 0 || !params.paths.every((x) => typeof x === 'string')) {
+    throw invalid(`${at}: needs paths [string] (literals or {{param}})`);
+  }
+  if (params.paths.length > ATTACH_LIMITS.maxFiles) {
+    throw invalid(`${at}: at most ${ATTACH_LIMITS.maxFiles} paths`);
+  }
+}
+
+const STEP_VALIDATORS: Partial<Record<string, (at: string, params: Record<string, unknown>) => void>> = {
+  type: checkTypeStep,
+  attach_files: checkAttachStep,
+  press: (at, params) => {
+    if (typeof params.key !== 'string') throw invalid(`${at}: needs key`);
+    if (!hasPlaceholder(params.key)) parseKeyCombo(params.key);
+  },
+  navigate: (at, params) => {
+    if (typeof params.url !== 'string') throw invalid(`${at}: needs url`);
+  },
+  eval_js: (at, params) => {
+    if (typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
+  },
+  wait_for: (_at, params) => {
+    // a placeholder can stand in for a string, so validate with sample values
+    normalizeWaitParams(fillValue(params, () => 'x') as Record<string, unknown>);
+  },
+};
+
 function checkStep(s: ScenarioStep, n: number): ScenarioStep {
   const at = `step ${n} (${s.action})`;
   if (!(SCENARIO_ACTIONS as readonly string[]).includes(s.action)) {
@@ -110,39 +176,10 @@ function checkStep(s: ScenarioStep, n: number): ScenarioStep {
   if ('frameId' in params) {
     throw invalid(`${at}: frame ids change on every page load — saved scenarios act on the top frame only`);
   }
-  if (s.action === 'click' || s.action === 'type' || s.action === 'select_option' || s.action === 'set_checked' || s.action === 'attach_files') {
-    const t = targetSchema.safeParse(params.target);
-    if (!t.success) throw invalid(`${at}: needs a target {role, name} / {text} / {selector}`);
+  if (TARGET_REQUIRED_ACTIONS.has(s.action) && !targetSchema.safeParse(params.target).success) {
+    throw invalid(`${at}: needs a target {role, name} / {text} / {selector}`);
   }
-  if (s.action === 'type') {
-    if (typeof params.text !== 'string') throw invalid(`${at}: needs text (a literal or a {{param}})`);
-    if (params.text && !hasPlaceholder(params.text) && SENSITIVE_FIELD.test(targetText(params))) {
-      throw new ExtAgentError(
-        'SCENARIO_SECRET_VALUE',
-        `${at}: target ${targetText(params)} looks like a secret field — make its text a {{param}}`,
-      );
-    }
-  }
-  if (s.action === 'press') {
-    if (typeof params.key !== 'string') throw invalid(`${at}: needs key`);
-    if (!hasPlaceholder(params.key)) parseKeyCombo(params.key);
-  }
-  if (s.action === 'attach_files') {
-    // only paths are stored; the server reads the bytes at run time (D52)
-    if ('files' in params) throw invalid(`${at}: store paths, never file contents`);
-    if (!Array.isArray(params.paths) || params.paths.length === 0 || !params.paths.every((x) => typeof x === 'string')) {
-      throw invalid(`${at}: needs paths [string] (literals or {{param}})`);
-    }
-    if (params.paths.length > ATTACH_LIMITS.maxFiles) {
-      throw invalid(`${at}: at most ${ATTACH_LIMITS.maxFiles} paths`);
-    }
-  }
-  if (s.action === 'navigate' && typeof params.url !== 'string') throw invalid(`${at}: needs url`);
-  if (s.action === 'eval_js' && typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
-  if (s.action === 'wait_for') {
-    // a placeholder can stand in for a string, so validate with sample values
-    normalizeWaitParams(fillValue(params, () => 'x') as Record<string, unknown>);
-  }
+  STEP_VALIDATORS[s.action]?.(at, params);
   return { action: s.action, params };
 }
 
@@ -166,7 +203,7 @@ export function prepareScenarioForSave(input: unknown): SavedScenario {
     if (!used.has(k)) throw invalid(`param "${k}" is declared but no step uses {{${k}}}`);
   }
   const params: Record<string, string> = {};
-  for (const k of [...used].sort()) params[k] = s.params[k] ?? '';
+  for (const k of [...used].sort((a, b) => a.localeCompare(b))) params[k] = s.params[k] ?? '';
   return { name: s.name, description: s.description, steps, params, extract: s.extract, savedAt: s.savedAt };
 }
 

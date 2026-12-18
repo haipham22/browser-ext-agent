@@ -71,18 +71,23 @@ function keyDef(name: string, shift: boolean): { key: string } & KeyDef {
   if (/^[a-z]$/i.test(name)) {
     const upper = name.toUpperCase();
     const key = shift ? upper : name.toLowerCase();
-    return { key, code: `Key${upper}`, keyCode: upper.charCodeAt(0), text: key };
+    return { key, code: `Key${upper}`, keyCode: upper.codePointAt(0)!, text: key };
   }
-  if (/^[0-9]$/.test(name)) return { key: name, code: `Digit${name}`, keyCode: name.charCodeAt(0), text: name };
+  if (/^\d$/.test(name)) return { key: name, code: `Digit${name}`, keyCode: name.codePointAt(0)!, text: name };
   return { key: name, code: '', keyCode: 0, text: name };
+}
+
+function splitCombo(s: string): string[] {
+  // "Control++" = Control + the plus key; a lone "+" is the plus key
+  if (s === '+') return ['+'];
+  if (s.endsWith('++')) return [...s.slice(0, -2).split('+'), '+'];
+  return s.split('+');
 }
 
 export function parseKeyCombo(combo: string): KeyPress {
   if (typeof combo !== 'string' || combo.trim() === '') throw invalid('key must be a non-empty string');
-  const s = combo.trim();
-  // "Control++" = Control + the plus key; a lone "+" is the plus key
-  const parts = s === '+' ? ['+'] : s.endsWith('++') ? [...s.slice(0, -2).split('+'), '+'] : s.split('+');
-  if (parts.some((p) => p === '')) throw invalid(`malformed combo "${combo}"`);
+  const parts = splitCombo(combo.trim());
+  if (parts.includes('')) throw invalid(`malformed combo "${combo}"`);
   const keyName = parts.pop()!;
   let modifiers = 0;
   for (const m of parts) {
