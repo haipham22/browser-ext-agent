@@ -22,7 +22,11 @@ cd packages/extension && node compile.mjs   # bundle the extension into packages
 cd ../..
 ```
 
-## 2. Load the extension into Chrome
+## 2. Install the extension in Chrome
+
+**From the Chrome Web Store (recommended):** install [Browser Ext Agent](https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk) directly (skip step 1 if using `npx -y browser-ext-agent`).
+
+**Or load unpacked (local development):**
 
 1. Open `chrome://extensions`
 2. Toggle **Developer mode** (top right)

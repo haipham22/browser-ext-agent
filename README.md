@@ -3,7 +3,7 @@
 [![release](https://github.com/haipham22/browser-ext-agent/actions/workflows/npm-publish.yml/badge.svg)](https://github.com/haipham22/browser-ext-agent/actions/workflows/npm-publish.yml)
 [![npm](https://img.shields.io/npm/v/browser-ext-agent)](https://www.npmjs.com/package/browser-ext-agent)
 [![npm downloads](https://img.shields.io/npm/dm/browser-ext-agent)](https://www.npmjs.com/package/browser-ext-agent)
-[![Chrome Web Store](https://img.shields.io/badge/Chrome-Web%20Store-4285F4?logo=chromestore&logoColor=white)](https://chromewebstore.google.com/detail/browser-ext-agent/)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome-Web%20Store-4285F4?logo=chromestore&logoColor=white)](https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk)
 
 Let your AI agent drive **your real browser** — via a Chrome extension, only while **you** have it enabled.
 
@@ -22,7 +22,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 - **Trusted input** — clicks, wheel scrolls and PageUp/PageDown go through `chrome.debugger` as real (`isTrusted`) events when a site ignores synthetic ones — Shopee's variation picker and lazy-feed sites included.
 - **Active tab by default, background tabs on request** — page commands act on the tab you are looking at. Turn on *Also act in background tabs* in the popup and the agent can work in another tab by `tabId` (focus emulated over `chrome.debugger`, screenshots via CDP) without switching yours.
 - **`browser_eval`** — run JS in a real tab (DOM probes, computed data) via `chrome.debugger`; optional Playwright-over-CDP fallback.
-- **One npm package** — MCP server + WebSocket server ship as a single `npx`-able binary; the extension installs unpacked.
+- **One npm package** — MCP server + WebSocket server ship as a single `npx`-able binary; the extension installs from the [Chrome Web Store](https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk) (or unpacked from source).
 
 ## See it in action
 
@@ -93,7 +93,7 @@ Server options: `--port`, `--host`, `--token`, `--http`, `--attach-dir <folder>`
 
 **2. Install the extension**
 
-Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `packages/extension/release/`
+Install from the **[Chrome Web Store](https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk)** (recommended), or load unpacked from a local clone: Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `packages/extension/release/`
 
 **3. Connect**
 
