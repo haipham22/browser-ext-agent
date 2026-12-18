@@ -108,10 +108,12 @@ export async function unstageFiles(
   dir: string,
 ): Promise<{ removed: string[]; missing: string[] }> {
   if (paths.length === 0) throw new ExtAgentError('INVALID_PARAMS', 'paths is empty');
+  // realpath dir so symlinks like macOS /var -> /private/var match realpath(asked)
+  const realDir = await realpath(dir).catch(() => resolve(dir));
   const removed: string[] = [];
   const missing: string[] = [];
   for (const p of paths) {
-    const asked = isAbsolute(p) ? p : resolve(dir, p);
+    const asked = isAbsolute(p) ? p : resolve(realDir, p);
     let real: string;
     try {
       real = await realpath(asked);
@@ -119,7 +121,7 @@ export async function unstageFiles(
       missing.push(p);
       continue;
     }
-    if (!insideDir(real, dir)) throw refused(`${p}: not in this session's staging inbox`);
+    if (!insideDir(real, realDir)) throw refused(`${p}: not in this session's staging inbox`);
     try {
       const st = await stat(real);
       if (!st.isFile()) throw refused(`${p}: not a regular file`);
@@ -142,5 +144,5 @@ export async function withAttachments(
   if (!Array.isArray(paths) || !paths.every((x) => typeof x === 'string')) {
     throw new ExtAgentError('INVALID_PARAMS', 'attach_files needs paths [string]');
   }
-  return { ...rest, files: await readAttachments(paths as string[], dirs) };
+  return { ...rest, files: await readAttachments(paths, dirs) };
 }
