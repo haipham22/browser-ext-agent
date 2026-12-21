@@ -1,3 +1,14 @@
+## [0.5.1] (2026-12-21)
+
+### 🚀 Features
+
+* **server:** exit when the MCP client closes stdin — a stdio server now watches stdin `end`/`close` and runs its shutdown path, so a dead Claude Code session no longer leaves an orphaned process holding port 8765 for days; `--http` daemons (stdin closed from the start) are unaffected (`D60`)
+* **server:** version handshake + port handover between servers — peers advertise `?role=peer&version=&http=`, the owner answers with an `owner_version` ack and yields the port to a strictly newer peer (checked after the token check): the extension socket is closed with `1012` and reconnects to the newcomer, the peer is closed with `4002` and binds the released port at once, and the old owner converts itself to a proxy ~1 s later with its MCP session alive; `--http` owners only yield to peers that serve `/mcp` too, equal or older versions never yield, and an owner older than the handshake (≤ 0.5.0) is never killed — the newer peer logs one-time `lsof`/`kill` guidance instead (`D60`)
+
+### 🐞 Bug Fixes
+
+* **server:** report the port owner's token rejection (close `4001`) once with fix guidance and a `lsof`/`kill` hint instead of a busy retry loop — a token-mismatched proxy backs off to 30 s and only re-dials to take the port if the owner dies (`D59`, `D60`)
+
 ## [0.5.0] (2026-12-21)
 
 ### 🚀 Features
