@@ -1,0 +1,58 @@
+import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+
+/**
+ * Tab ownership per MCP session (ROADMAP R19, D70): the first page action of a
+ * session claims the tab; another session's page actions on it are refused
+ * (reads stay open). Released by the server's session_end frame, by closing the
+ * tab, or after an idle TTL — a session behind a peer proxy never sends session_end.
+ * In memory only: an SW restart drops every claim (fail open, like D35's queue).
+ */
+
+export const OWNER_IDLE_MS = 10 * 60_000;
+
+/** Commands that change a page or a tab — the ones a claim protects. */
+export const OWNED_ACTIONS: ReadonlySet<string> = new Set([
+  'navigate',
+  'click',
+  'type',
+  'press',
+  'select_option',
+  'set_checked',
+  'scroll',
+  'attach_files',
+  'eval_js',
+  'handle_dialog',
+  'tab_close',
+]);
+
+export interface TabOwners {
+  /** claim tabId for session, or throw TAB_OWNED when another live session holds it */
+  claim(tabId: number, session: string): void;
+  release(session: string): number;
+  forget(tabId: number): void;
+}
+
+export function createTabOwners(now: () => number = Date.now, idleMs = OWNER_IDLE_MS): TabOwners {
+  const owners = new Map<number, { session: string; at: number }>();
+  return {
+    claim(tabId, session) {
+      const o = owners.get(tabId);
+      const t = now();
+      if (o && o.session !== session && t - o.at < idleMs) {
+        throw new ExtAgentError(
+          'TAB_OWNED',
+          `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; open your own tab (browser_tab_new) or wait for it to finish`,
+        );
+      }
+      owners.set(tabId, { session, at: t });
+    },
+    release(session) {
+      let n = 0;
+      for (const [tabId, o] of owners) if (o.session === session && owners.delete(tabId)) n++;
+      return n;
+    },
+    forget(tabId) {
+      owners.delete(tabId);
+    },
+  };
+}

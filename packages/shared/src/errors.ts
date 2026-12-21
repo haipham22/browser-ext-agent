@@ -29,6 +29,8 @@ export const ERROR_CODES = {
     'the control was changed but does not hold the requested state afterwards (page reverted it) — inspect before retrying',
   DIALOG_OPEN:
     'a JS dialog (alert/confirm/prompt) is open and blocks the page — it opened before browser_handle_dialog was armed, so the user must answer it in the browser; next time arm browser_handle_dialog before the action',
+  TAB_OWNED:
+    'another agent session is driving this tab — not performed; open your own tab (browser_tab_new) or wait; reading it (snapshot / find) still works',
   DEBUGGER_DISMISSED:
     'the user closed the "is being debugged" banner on this tab — trusted input, eval and armed dialogs stay off there until they switch the extension off and on; ask the user, do not work around it',
   FRAME_NOT_FOUND: 'no frame with that frameId in the tab (it navigated or was removed) — call browser_frames again',

@@ -19,6 +19,7 @@ import {
 } from './peer-client.js';
 import { agentGuide } from './mcp/agent-guide.js';
 import { registerTools } from './mcp/tools.js';
+import { sessionTag } from './mcp/tool-helpers.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
@@ -121,7 +122,7 @@ const mcpHttp = cfg.http
       onSession: (event, s) =>
         event === 'open'
           ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
-          : (removeInbox(s.id), log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox dies with the session (D53)
+          : (removeInbox(s.id), transport.ws?.endSession(sessionTag(s.id)), log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox and tab claims die with the session (D53, D70)
     })
   : undefined;
 
