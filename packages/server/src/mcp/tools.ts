@@ -1,6 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
+import { targetSchema } from '@haipham22/browser-ext-agent-shared';
+
 import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
 import { registerElementTools } from './element-tools.js';
@@ -52,10 +54,18 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_snapshot',
-    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside. Long pages are paginated — pass offset from the footer to get the next page.', inputSchema: { tabId: z.number().int().optional(), offset: z.number().int().min(0).optional(), frameId: z.number().int().min(0).optional() } },
-    async ({ tabId, offset, frameId }, extra) => {
+    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
+      tabId: z.number().int().optional(),
+      scope: z.enum(['viewport', 'full']).optional(),
+      limit: z.number().int().min(1).max(2000).optional(),
+      offset: z.number().int().min(0).optional(),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
+      frameId: z.number().int().min(0).optional(),
+    } },
+    async ({ tabId, scope, limit, offset, ref, target, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('snapshot', { tabId, offset, frameId });
+      const r = await ctx.send('snapshot', { tabId, scope, limit, offset, ref, target, frameId });
       const s = (r.result ?? {}) as SnapshotResult;
       const outline = s.outline ?? '(empty page)';
       return { content: [{ type: 'text', text: outline + snapshotFooter(s) }] };
