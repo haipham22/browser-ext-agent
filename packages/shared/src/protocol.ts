@@ -39,6 +39,8 @@ export const COMMAND_ACTIONS = [
   'run_begin',
   'run_end',
   'run_list',
+  // server -> extension: an MCP session closed, release its tabs (R19, D70); never answered
+  'session_end',
   // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
   'cancel',
 ] as const;

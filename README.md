@@ -72,6 +72,8 @@ The server also sends a short, version-matched usage guide as MCP `instructions`
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |
 | `browser_console_logs` | Captured console logs / exceptions per tab |
 
+With several MCP HTTP sessions on one browser, a tab belongs to the session that first changed it — others get `TAB_OWNED` until that session ends (reading stays allowed).
+
 A failed action says whether it could have reached the page: `[evidence: NOT_DISPATCHED]` (safe to retry) or `[evidence: DISPATCHED_UNCONFIRMED]` (look before repeating).
 
 ## Setup

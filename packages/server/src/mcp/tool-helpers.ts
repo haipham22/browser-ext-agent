@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { ACTION_EVIDENCE, ExtAgentError, actionEvidence } from '@haipham22/browser-ext-agent-shared';
 
 import { codeOf } from './scenario-runner.js';
@@ -63,11 +65,18 @@ export async function withSnapshot(
 
 /** Per-call ctx: every command of one tool call carries that call's abort signal (R4) + session id. */
 export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: string }): ToolCtx {
+  // HTTP sessions tag their commands so the extension can keep one session's tab out of another's hands (R19, D70)
+  const session = extra.sessionId ? sessionTag(extra.sessionId) : undefined;
   return {
     ...base,
     sessionId: extra.sessionId,
-    send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }),
+    send: (action, params, opts) => base.send(action, session ? { ...params, session } : params, { signal: extra.signal, ...opts }),
   };
+}
+
+/** Short, stable id the extension sees for an MCP session — the full session id never leaves the server. */
+export function sessionTag(sessionId: string): string {
+  return createHash('sha256').update(sessionId).digest('hex').slice(0, 12);
 }
 
 export const TARGET_HELP =

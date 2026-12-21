@@ -60,7 +60,7 @@ const defaultServerSide: ServerCapabilities = () => ({
 });
 
 // server-internal frames: never blocked by the compatibility check
-const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel']);
+const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel', 'session_end']);
 
 // largest frame the server accepts (screenshots are base64 PNG, a few MB); ws default is 100 MiB
 export const WS_MAX_PAYLOAD = 32 * 1024 * 1024;
@@ -254,6 +254,12 @@ export class WsServer {
     this.pending.delete(id);
     this.sendCancel(id);
     entry.reject(new Error('COMMAND_CANCELLED'));
+  }
+
+  /** Fire-and-forget (R19, D70): the extension releases the tabs this MCP session claimed. */
+  endSession(session: string): void {
+    if (!this.isExtensionConnected) return;
+    this.socket!.send(JSON.stringify({ id: `session-end-${session}`, action: 'session_end', params: { session } }));
   }
 
   /** Fire-and-forget: the extension never answers a cancel frame. */

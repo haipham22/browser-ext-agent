@@ -29,6 +29,7 @@ import { createOpenDialogs } from './open-dialogs.js';
 import { choosePageTab, createFocusEmulation, type PageTabChoice } from './background-tabs.js';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabBlocked, tabListView } from './domain-guard.js';
 import { EXPECT_KINDS, withExpect, type ExpectDeps, type ExpectKind } from './expect-outcome.js';
+import { OWNED_ACTIONS, createTabOwners } from './tab-owners.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -94,6 +95,8 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   dialogs.disarm(src.tabId);
 });
 const openDialogs = createOpenDialogs();
+const tabOwners = createTabOwners();
+chrome.tabs.onRemoved.addListener((tabId) => tabOwners.forget(tabId));
 // background-tab input (R5, D46): focus emulation over the shared debugger attach
 const focus = createFocusEmulation(
   {
@@ -235,6 +238,10 @@ async function handleServerMessage(raw: string): Promise<void> {
   }
   if (cmd.action === 'apply_config') {
     await handleApplyConfig(cmd);
+    return;
+  }
+  if (cmd.action === 'session_end') {
+    if (typeof cmd.params?.session === 'string') tabOwners.release(cmd.params.session);
     return;
   }
   if (cmd.action === 'cancel') {
@@ -400,9 +407,18 @@ async function expecting(p: Record<string, unknown>, signal: AbortSignal, dispat
 async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params;
   await guardTab(cmd.action, p);
+  const session = typeof p.session === 'string' ? p.session : null;
+  // R19 (D70): a page/tab change claims the tab; navigate/tab_new without a tabId claim the tab they open
+  const opensTab = cmd.action === 'tab_new' || (cmd.action === 'navigate' && p.tabId == null);
+  if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
+    tabOwners.claim(cmd.action === 'tab_close' ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p), session);
+  }
   const handler = COMMAND_ROUTES[cmd.action];
-  if (handler) return handler(cmd, p, signal);
-  return pageCommand(cmd.id, cmd.action, p, signal);
+  const result = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
+  const opened = (result as { tabId?: unknown; id?: unknown } | undefined) ?? {};
+  const openedId = cmd.action === 'tab_new' ? opened.id : opened.tabId;
+  if (session && opensTab && typeof openedId === 'number') tabOwners.claim(openedId, session);
+  return result;
 }
 
 /**
