@@ -20,7 +20,20 @@ import {
   type SecretConfig,
 } from '@haipham22/browser-ext-agent-shared';
 
+import { CLOSE_HANDOVER, OWNER_VERSION_FRAME, isNewerVersion } from './peer-client.js';
 import { localExtensionRevision } from './revision.js';
+
+/**
+ * Port handover (D60): the owner yields the port to a strictly newer peer.
+ * ownerVersion undefined = handshake off (never yield); ownerHttp = this
+ * owner serves /mcp and only yields to a peer that serves it too.
+ */
+export interface HandoverOptions {
+  ownerVersion?: string;
+  ownerHttp?: boolean;
+  /** Called once the port is released — the process converts itself to a proxy (~1 s later, D60). */
+  onYielded?: () => void;
+}
 
 export interface PendingEntry {
   resolve: (r: AgentResponse) => void;
@@ -92,6 +105,8 @@ export class WsServer {
   private contentionWarned = false;
   // capabilities of the current extension socket; null = none sent (pre-R7 build = protocol 1)
   private caps: Capabilities | null = null;
+  // set once this owner has yielded the port (D60) — no further handovers
+  private yielded = false;
 
   constructor(
     port: number,
@@ -102,6 +117,7 @@ export class WsServer {
     // plain HTTP requests on the WS port (MCP over HTTP, D31); none -> 404
     httpHandler?: (req: IncomingMessage, res: ServerResponse) => void,
     private readonly serverSide: ServerCapabilities = defaultServerSide,
+    private readonly handover?: HandoverOptions,
   ) {
     this.httpServer = createServer((req, res) => {
       if (httpHandler) httpHandler(req, res);
@@ -141,6 +157,11 @@ export class WsServer {
 
   get isExtensionConnected(): boolean {
     return this.socket !== null && this.socket.readyState === 1;
+  }
+
+  /** True while this server still owns the port (a handover releases it, D60). */
+  get listening(): boolean {
+    return this.httpServer.listening;
   }
 
   /** Resolves once the underlying server is listening — clients may connect. */
@@ -254,6 +275,16 @@ export class WsServer {
     // Peer connections (MCP servers in proxy mode) forward commands to the
     // extension socket — they never take the extension slot.
     if (url.searchParams.get('role') === 'peer') {
+      // D60: a strictly newer peer takes the port (checked AFTER the token
+      // check above — only an authenticated peer may trigger a handover)
+      if (this.peerTriggersHandover(url)) {
+        this.handoverTo(ws);
+        return;
+      }
+      if (url.searchParams.has('version') && this.handover?.ownerVersion) {
+        // answer the handshake so the peer can tell "declined" from "owner too old to answer" (D60)
+        ws.send(JSON.stringify({ type: OWNER_VERSION_FRAME, version: this.handover.ownerVersion }));
+      }
       // commands this peer is still waiting on — cancelled if the peer goes away
       const inflight = new Set<string>();
       ws.on('message', (data) => {
@@ -368,6 +399,35 @@ export class WsServer {
     ws.on('error', () => {
       // close event fires after error -> cleanup happens there.
     });
+  }
+
+  /** D60: does this peer's handshake make the owner yield? Equal/older or http mismatch = no. */
+  private peerTriggersHandover(url: URL): boolean {
+    if (this.yielded) return false;
+    const own = this.handover?.ownerVersion;
+    const peer = url.searchParams.get('version');
+    if (!own || !peer) return false; // no version exchange (older peer): keep the current behavior
+    // an --http owner keeps serving /mcp — yield only to a peer that serves it too
+    if (this.handover?.ownerHttp && url.searchParams.get('http') !== '1') return false;
+    return isNewerVersion(peer, own);
+  }
+
+  /**
+   * D60: hand the port to the newer peer — release the listener FIRST so the
+   * newcomer can bind the moment it sees the close, then tell it (4002) and
+   * send the extension to the newcomer (1012: service restart; the extension
+   * already reconnects with backoff on any close but 4000/4001, D30).
+   */
+  private handoverTo(peer: WebSocket): void {
+    if (this.yielded) return;
+    this.yielded = true;
+    this.rejectPending('EXTENSION_NOT_CONNECTED');
+    clearInterval(this.pingTimer);
+    this.wss.close(); // external http server: only detaches the upgrade listener
+    this.httpServer.close(); // stops accepting + releases the port
+    peer.close(CLOSE_HANDOVER, 'handover: a newer server takes the port');
+    if (this.socket) this.socket.close(1012, 'service restart');
+    this.handover?.onYielded?.();
   }
 
   /** Warn once when sockets keep replacing each other (two clients fighting). */

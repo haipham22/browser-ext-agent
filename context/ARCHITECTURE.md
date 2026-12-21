@@ -2,7 +2,7 @@
 type: architecture
 tier: T0
 status: DRAFT
-last_reviewed: "2026-12-10"
+last_reviewed: "2026-12-21"
 ---
 
 # ARCHITECTURE — browser-ext-agent
@@ -121,6 +121,9 @@ Response di nguoc lai dung duong nay.
 | Page / tab on a blocked domain | Every page-touching command checks the tab's CURRENT url + pendingUrl (`background/domain-guard.ts`) -> `DOMAIN_BLOCKED` naming no url/title; navigate re-checks after redirects; tab_new checks its url; tab_list shows `{id, active, blocked}`; a content script refuses to act in a frame on a blocked domain; snapshots print a blocked iframe as `src=[blocked domain]` (D49) |
 | `browser_eval` via the extension fails | CDP fallback only for EXTENSION_NOT_CONNECTED / EXTENSION_OUTDATED; the CDP path refuses blocked domains too (D51) |
 | Proxy process and its owner (D23) | Proxy dials the host the owner is bound to (wildcard -> localhost); owner gone -> in-flight requests fail EXTENSION_NOT_CONNECTED at once; failed attempts back off 2s..30s, give up after 8 with an error log (D51) |
+| Newer peer meets the port owner (D60) | The peer advertises `?version=&http=`; the owner answers with an `owner_version` ack when it declines, and YIELDS to a strictly newer peer (after the token check): extension socket closed `1012` (reconnects to the newcomer via its backoff), peer closed `4002` (= becomeOwner at once, binds the released port), old owner converts to a proxy ~1 s later with its MCP session alive. An `--http` owner yields only to `http=1` peers; equal/older never yield |
+| Older owner that cannot hand over (D60) | An owner ≤ 0.5.0 ignores the handshake params: it is never killed (may serve a live session), no `--replace` flag — the newer peer logs one-time guidance (`lsof -ti tcp:<port>`, then `kill <pid>`) when its handshake goes unanswered or the owner rejected its token (4001, D59) |
+| MCP client goes away (stdio server) | stdin `end`/`close` -> the existing `shutdown()` -> process exit, port freed (D60); `--http` daemons never watch stdin (closed from the start) |
 | `/mcp` sessions | Closed after 30 min without a request (an open SSE stream keeps it alive); more than 32 open -> 503 (D51) |
 | Process `--http` thua race port (thanh proxy D23) | Log canh bao: /mcp khong phuc vu o process nay |
 | Command timeout | 30s on the server (WsServer timer); extension never answers -> clean failure, and the server sends `cancel {id}` so the extension stops its waits / skips the queued command (D35) |
@@ -192,7 +195,7 @@ EXTENSION_NOT_CONNECTED kem huong dan bat trong popup.
 | Directory | Contains | Callable by | Must not do |
 |---|---|---|---|
 | `packages/shared/src` | protocol zod schema, ERROR_CODES, SecretConfig/Scenario, target schema (D37), wait_for param rules (`wait.ts`, D38), capabilities frame + compare (`capabilities.ts`, D41), saved-scenario validate/fill (`scenarios.ts`, D42), key-combo parser (`keys.ts`, D43), run journal types + unknown-outcome codes (`runs.ts`, D44); `../revision.mjs` (node-only, build time) hashes the extension sources | server + extension | never imports code from the other 2 packages |
-| `packages/server/src` | index (bin), config, ws-server (+ capabilities check, D41; WS Origin check, D50), bridge, proxy-mode link to the owner (`peer-client.ts`, D51), mcp/tools, mcp-http (session expiry/cap, D51), secret-config, revision (local extension-source revision) | — | khong doi cham DOM/browser API |
+| `packages/server/src` | index (bin; stdio stdin-exit watch, D60), config, ws-server (+ capabilities check, D41; WS Origin check, D50; port handover to a strictly newer peer, D60), bridge, proxy-mode link to the owner + version handshake (`peer-client.ts`, D51/D60), mcp/tools, mcp-http (session expiry/cap, D51), secret-config, revision (local extension-source revision) | — | khong doi cham DOM/browser API |
 | `packages/server/src/mcp` | 24 tool defs, withSnapshot helper; scenario tools + the shared step runner, journaled per step (`scenario-tools.ts`, D42/D44) | index | khong biet WS ton tai (chi qua bridge) |
 | `packages/extension/src/background` | service worker: WS client (`connection.ts`), router, per-tab queue + cancel (`command-queue.ts`, D35), navigate/screenshot/tab, activity log (`activity-log.ts`, D32), saved-scenario store (`scenario-store.ts`, D42), shared refcounted debugger attach (`debugger-pool.ts`), armed dialog answers (`dialog-arm.ts`), unarmed dialog tracking (`open-dialogs.ts`) (D43), scenario run journal (`run-journal.ts`, D44), opt-in background-tab choice + focus emulation (`background-tabs.ts`, D46), blockedDomains check per command (`domain-guard.ts`, D49) | — | never touches the DOM |
 | `packages/extension/src/content` | snapshot, refs, role/name/visibility shared by snapshot + locator (`a11y.ts`), ref-or-target lookup (`locate.ts`, D37), wait_for states (`wait.ts`, D38), actions, pre-action checks (`target.ts`), type read-back (`type-verify.ts`) (D34), select/checkbox/focus (`controls.ts`), dialog announcements from the MAIN-world `dialog-main.ts` (`dialog-watch.ts`) (D43), redact, console-capture + its MAIN-world wrapper `console-main.ts` over `console-channel.ts` (inert until capture is on, D49), main (dispatcher + wait cancellation; config arrives with each command, D49) | service worker message | never calls the server directly; no network; never reads chrome.storage.session |
@@ -244,3 +247,4 @@ Ground rules that never change:
 | 2026-12-10 | Opt-in background-tab mode: focus emulation + CDP screenshot (D46) | ROADMAP R5 |
 | 2026-12-11 | Add file attach: server-side allowlisted file read, attach_files page action (D52) | ROADMAP R10 |
 | 2026-12-15 | Attach staging default: per-session inbox under the tmpdir replaces "empty = off"; browser_attach_inbox + browser_unstage_files (D53) | ROADMAP R10 |
+| 2026-12-21 | Peer version handshake + port handover (4002/1012, `owner_version` ack, yield rules); stdio servers exit when stdin closes (D60) | Server 0.5.1: orphaned port holders + newer peer stuck as proxy |

@@ -21,15 +21,40 @@ export function ownerDialHost(bindHost: string): string {
   return bindHost.includes(':') && !bindHost.startsWith('[') ? `[${bindHost}]` : bindHost;
 }
 
-export function peerUrl(bindHost: string, port: number, token?: string): string {
-  // a peer carries the token like the extension — the owner refuses it otherwise (D13)
+export function peerUrl(bindHost: string, port: number, token?: string, version?: string, http?: boolean): string {
+  // a peer carries the token like the extension — the owner refuses it otherwise (D13);
+  // version+http advertise the handshake an owner may yield the port on (D60)
   const auth = token ? `&token=${encodeURIComponent(token)}` : '';
-  return `ws://${ownerDialHost(bindHost)}:${port}/?role=peer${auth}`;
+  const handshake = [version ? `version=${encodeURIComponent(version)}` : '', http === undefined ? '' : `http=${http ? 1 : 0}`]
+    .filter(Boolean)
+    .join('&');
+  return `ws://${ownerDialHost(bindHost)}:${port}/?role=peer${auth}${handshake ? `&${handshake}` : ''}`;
+}
+
+/**
+ * True when `peer` is strictly newer than `own` (x.y.z semver compare, D60).
+ * Equal versions never yield, an unparseable side never yields — an owner
+ * that cannot compare keeps the port.
+ */
+export function isNewerVersion(peer: string, own: string): boolean {
+  const triple = (v: string): [number, number, number] | null => {
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const p = triple(peer);
+  const o = triple(own);
+  if (!p || !o) return false;
+  for (let i = 0; i < 3; i++) {
+    if (p[i] !== o[i]) return p[i]! > o[i]!;
+  }
+  return false;
 }
 
 export interface PeerClient {
   send: PeerSend;
   readonly isOpen: boolean;
+  /** The owner's version from the handshake ack; null while it has not answered (D60). */
+  readonly ownerVersion: string | null;
   close(): void;
 }
 
@@ -55,12 +80,17 @@ export function createPeerClient(
   const pending = new Map<string, Pending>();
   let open = false;
   let closed = false;
+  let ownerVersion: string | null = null;
 
   peer.on('message', (data: unknown) => {
-    let r: { id?: string; result?: unknown; ok?: boolean; error?: { code: string; message: string } };
+    let r: { id?: string; result?: unknown; ok?: boolean; error?: { code: string; message: string }; type?: string; version?: string };
     try {
       r = JSON.parse(String(data));
     } catch {
+      return;
+    }
+    if (r.type === OWNER_VERSION_FRAME && typeof r.version === 'string') {
+      ownerVersion = r.version; // the owner answered the handshake — it evaluated us (D60)
       return;
     }
     const entry = r.id ? pending.get(r.id) : undefined;
@@ -130,6 +160,9 @@ export function createPeerClient(
     get isOpen() {
       return open;
     },
+    get ownerVersion() {
+      return ownerVersion;
+    },
     close: () => peer.close(),
   };
 }
@@ -147,3 +180,12 @@ export const MAX_PROXY_FAILURES = 8;
 export const CLOSE_BAD_TOKEN = 4001;
 /** An owner that rejects our token is alive: retry slowly, only to take the port if it dies (D59). */
 export const TOKEN_REJECTED_RETRY_MS = 30_000;
+
+/** Close code the owner sends to a peer when it yields the port to it (a newer server takes over, D60). */
+export const CLOSE_HANDOVER = 4002;
+/** Frame type answering a peer's ?version= — lets a newer peer tell "declined" from "owner too old to answer" (D60). */
+export const OWNER_VERSION_FRAME = 'owner_version';
+/** How long a peer waits for the handshake answer / a handover before advising about an old owner (D60). */
+export const HANDOVER_ACK_WAIT_MS = 2_000;
+/** After a yield the old owner waits this long before becoming a proxy of the newcomer (D60). */
+export const HANDOVER_TO_PROXY_DELAY_MS = 1_000;

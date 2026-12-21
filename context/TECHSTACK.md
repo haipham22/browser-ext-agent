@@ -2,7 +2,7 @@
 type: techstack
 tier: T0
 status: DRAFT
-last_reviewed: "2026-12-18"
+last_reviewed: "2026-12-21"
 ---
 
 # TECHSTACK — browser-ext-agent
@@ -82,6 +82,7 @@ Full list in `deployment/.env.example`.
 | EXT_TOKEN | Shared secret (extension WS + Bearer for /mcp). Empty/`off` = no token (default, D59); `auto` = generate + persist `~/.config/browser-ext-agent/token` (D31); other = that value. Independent of HOST/MCP_HTTP | server + extension | No (off) |
 | MCP_HTTP | `1`/`true` = phục vụ MCP qua HTTP `/mcp` thay vì stdio (D31) | server | No |
 | SECRET_CONFIG_PATH | Đường dẫn secret-config.json (blockedDomains/sensitivePatterns) | server | No |
+| SERVER_VERSION | Overrides the server's self-reported version (`pkgVersion`) — tests/E2E only, to fake an older/newer server for the peer handover (D60) | server | No |
 
 ## 7. Change log
 
@@ -89,3 +90,4 @@ Full list in `deployment/.env.example`.
 |---|---|---|
 | 2026-11-27 | Created from template | — |
 | 2026-11-27 | Điền stack thật sau lần dựng v1 | Code v1 tồn tại |
+| 2026-12-21 | Add `SERVER_VERSION` env override for the peer version handshake (D60) | Server 0.5.1 handover |
