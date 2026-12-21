@@ -1,10 +1,10 @@
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { HELP_TEXT, loadConfig } from './config.js';
-import { WsServer, type ExtensionEvent } from './ws-server.js';
+import { WsServer } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
 import {
   CLOSE_BAD_TOKEN,
@@ -24,28 +24,10 @@ import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
-import { log, printBlock } from './log.js';
-import { CLEARTEXT_WARNING, buildBanner, isLoopback, lanIPv4s } from './banner.js';
+import { log } from './log.js';
+import { CLEARTEXT_WARNING, isLoopback } from './banner.js';
+import { logToken, onExtensionChange, pkgVersion, showBanner } from './startup-log.js';
 import { localExtensionRevision } from './revision.js';
-
-/**
- * Published package version. The root package.json ships in the npm tarball
- * (packages/server/package.json does not) and sits 3 levels above both
- * bin/mcp.js and dist/index.js; the package name guards against a wrong file.
- * SERVER_VERSION overrides it so tests/E2E can fake an older or newer peer (D60).
- */
-function pkgVersion(): string {
-  if (process.env.SERVER_VERSION) return process.env.SERVER_VERSION;
-  for (const rel of ['../../../package.json', '../package.json']) {
-    try {
-      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8')) as { name?: string; version?: string };
-      if (pkg.name === 'browser-ext-agent' && pkg.version) return pkg.version;
-    } catch {
-      // try the next candidate
-    }
-  }
-  return '0.0.0';
-}
 
 let cfg: ReturnType<typeof loadConfig>;
 try {
@@ -73,31 +55,6 @@ const transport: { send: SendFn; ws: WsServer | null } = {
   send: async () => ({}),
   ws: null,
 };
-
-function onExtensionChange(event: ExtensionEvent, detail?: string): void {
-  switch (event) {
-    case 'connected':
-      return log.info('extension connected');
-    case 'disconnected':
-      return log.info('extension disconnected');
-    case 'replaced':
-      return log.warn('extension replaced by a new connection');
-    case 'contention':
-      return log.warn(
-        'extension connections keep replacing each other — two clients are fighting for the slot (duplicate extension or another browser profile with it enabled)',
-      );
-    case 'capabilities':
-      return log.info(`extension capabilities ok (${detail})`);
-    case 'outdated':
-      return log.warn(`extension incompatible: ${detail} — tool calls fail with EXTENSION_OUTDATED until then`);
-    case 'forbidden_origin':
-      return log.warn(`refused a WebSocket from origin ${detail} — only the extension (or a local program without Origin) may connect`);
-    case 'rejected':
-      return log.warn(
-        'connection rejected: wrong token — the popup token (or a proxy server\'s --token) must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
-      );
-  }
-}
 
 /** One McpServer per MCP session: stdio has one, HTTP one per client (D31). */
 function makeMcpServer(): McpServer {
@@ -230,39 +187,6 @@ async function wsServerReady(): Promise<void> {
   }
 }
 
-/** Token source on one log line; the secret itself goes into the banner. */
-function logToken(): void {
-  // token off is the default (D59) — web pages still cannot connect (WS Origin check, A1; /mcp refuses Origin)
-  if (!cfg.extToken) {
-    if (isLoopback(cfg.host)) return log.info('token off (default) — any local process can drive the browser; pass --token to require one');
-    return log.warn(`token off on ${cfg.host} — anyone who can reach port ${cfg.port} can drive the browser; pass --token to require one`);
-  }
-  const a = cfg.autoToken;
-  if (!a) return log.info('token from --token / EXT_TOKEN');
-  if (!a.persisted) return log.warn(`could not write ${a.path} — token changes on every restart`);
-  log.info(a.generated ? 'token generated' : 'token loaded', { file: a.path });
-}
-
-/**
- * The "what to paste where" block: always in HTTP mode; in stdio mode only
- * when a human started it in a terminal (an MCP client never reads it), or
- * on first token generation so it is visible in the client's log once.
- */
-function showBanner(): void {
-  const human = process.stdin.isTTY === true;
-  if (!cfg.http && !human && !cfg.autoToken?.generated) return;
-  printBlock(
-    buildBanner({
-      mode: cfg.http ? 'http' : 'stdio',
-      host: cfg.host,
-      port: cfg.port,
-      token: cfg.extToken,
-      lan: lanIPv4s(),
-      mcpPath: MCP_HTTP_PATH,
-    }),
-  );
-}
-
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
 // a browser_script that leaves a promise rejected must not take the server down (D73);
 // only the type is logged — stringifying a script's value could run its own toString
@@ -309,17 +233,17 @@ async function main(): Promise<void> {
   sweepStaleInboxes(); // inboxes of sessions that died without cleanup (D53)
   becomeOwner();
   await wsServerReady();
-  logToken();
+  logToken(cfg);
   if (!isLoopback(cfg.host)) log.warn(`bound to ${cfg.host} — ${CLEARTEXT_WARNING}`);
   if (cfg.http) {
     // daemon mode: no stdio (stdin is usually closed under Docker/systemd)
     log.info('MCP ready', { transport: 'http' });
-    showBanner();
+    showBanner(cfg);
     return;
   }
   await makeMcpServer().connect(new StdioServerTransport());
   log.info('MCP ready', { transport: 'stdio' });
-  showBanner();
+  showBanner(cfg);
 }
 
 try {
