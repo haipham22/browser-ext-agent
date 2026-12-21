@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "dependencies": {
     "@haipham22/browser-ext-agent-shared": "workspace:*",
