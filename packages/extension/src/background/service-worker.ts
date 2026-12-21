@@ -88,9 +88,9 @@ const dialogs = createDialogArms({
     return () => debuggerEvents.delete(fn);
   },
 });
-chrome.debugger.onDetach.addListener((src) => {
+chrome.debugger.onDetach.addListener((src, reason) => {
   if (src.tabId == null) return;
-  debuggers.detached(src.tabId);
+  debuggers.detached(src.tabId, reason);
   dialogs.disarm(src.tabId);
 });
 const openDialogs = createOpenDialogs();
@@ -883,6 +883,7 @@ async function trustedScroll(
 // ---- popup events ----
 chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
   if (msg?.type === 'popup_enabled_changed') {
+    debuggers.reset(); // the user's toggle is the explicit re-allow after a dismissed banner (D69)
     void syncConnection(true);
   }
   if (msg?.type === 'activity_clear') {
