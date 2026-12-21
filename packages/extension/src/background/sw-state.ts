@@ -1,0 +1,86 @@
+import { type SecretConfig, secretConfigSchema } from '@haipham22/browser-ext-agent-shared';
+import { STORAGE_KEYS } from '../shared/types.js';
+import { createDebuggerPool } from './debugger-pool.js';
+import { createDialogArms } from './dialog-arm.js';
+import { createOpenDialogs } from './open-dialogs.js';
+import { createFocusEmulation } from './background-tabs.js';
+import { createTabOwners } from './tab-owners.js';
+
+/**
+ * Service-worker singletons shared by the router and the page/tab/debugger helpers:
+ * one debugger attach per tab, armed dialogs, open dialogs, tab owners, the secret config.
+ */
+
+// storage.session holds the activity log, secret-field hashes and the secret config:
+// extension pages only — content scripts get the config with each command (A5, D49)
+void chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+
+export const swState: { secretConfig: SecretConfig | null } = { secretConfig: null };
+
+// a restarted SW must not run a command with NO blockedDomains before the server re-pushes them
+export const configLoaded: Promise<void> = chrome.storage.session.get(STORAGE_KEYS.SECRET_CONFIG).then(
+  (o) => {
+    const parsed = secretConfigSchema.safeParse(o[STORAGE_KEYS.SECRET_CONFIG]);
+    if (!swState.secretConfig && parsed.success) swState.secretConfig = parsed.data;
+  },
+  (e: unknown) => console.error('secret config load', e),
+);
+
+// one debugger attach per tab, shared by trusted input, eval_js and armed dialogs (R6)
+export const debuggers = createDebuggerPool({
+  attach: (tabId) => chrome.debugger.attach({ tabId }, '1.3'),
+  detach: (tabId) => chrome.debugger.detach({ tabId }),
+});
+
+export const debuggerEvents = new Set<(tabId: number, method: string, params: unknown) => void>();
+
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  if (src.tabId != null) for (const fn of debuggerEvents) fn(src.tabId, method, params);
+});
+
+export const dialogs = createDialogArms({
+  acquire: (tabId) => debuggers.acquire(tabId),
+  send: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  onEvent: (fn) => {
+    debuggerEvents.add(fn);
+    return () => debuggerEvents.delete(fn);
+  },
+});
+
+chrome.debugger.onDetach.addListener((src, reason) => {
+  if (src.tabId == null) return;
+  debuggers.detached(src.tabId, reason);
+  dialogs.disarm(src.tabId);
+});
+
+export const openDialogs = createOpenDialogs();
+
+export const tabOwners = createTabOwners();
+
+chrome.tabs.onRemoved.addListener((tabId) => tabOwners.forget(tabId));
+
+// background-tab input (R5, D46): focus emulation over the shared debugger attach
+export const focus = createFocusEmulation(
+  {
+    acquire: (tabId) => debuggers.acquire(tabId),
+    send: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  },
+  (e) => console.error('focus emulation', e),
+);
+
+export const BACKGROUND_CAPTURE_MS = 8_000;
+
+export const EVAL_TIMEOUT_MS = 25_000;
+
+export const CDP_KEY = 'Input.dispatchKeyEvent';
+
+export const CDP_MOUSE = 'Input.dispatchMouseEvent';
+
+export const CDP_EVALUATE = 'Runtime.evaluate';
+
+export class PageError extends Error {
+  constructor(public code: string, public detail: string) {
+    // content-script messages often already start with the code — don't print it twice
+    super(detail.startsWith(code) ? detail : `${code}: ${detail}`);
+  }
+}
