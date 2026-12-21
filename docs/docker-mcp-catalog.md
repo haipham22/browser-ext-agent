@@ -22,9 +22,11 @@ docker build -t haipham22/browser-ext-agent:dev -f deployment/local/Dockerfile .
 A builder stage bundles `packages/server/bin/mcp.js` from source (the bundle is
 not committed, D39); the runtime image ships that bundle plus `playwright-core` (its only esbuild external
 — the lazy `browser_eval` CDP fallback, D21/D22). The container defaults
-`HOST=0.0.0.0` and runs with `--http`. With no `EXT_TOKEN` the server generates
-a token into `/root/.config/browser-ext-agent/token` (D31) — it changes whenever
-the container is recreated, so pass `-e EXT_TOKEN=...` or mount that directory.
+`HOST=0.0.0.0`, `EXT_TOKEN=auto` and runs with `--http`. The image generates a
+token into `/root/.config/browser-ext-agent/token` (D31) — it changes whenever
+the container is recreated, so pass `-e EXT_TOKEN=...` or mount that directory
+(`-e EXT_TOKEN=off` runs without a token; the server default outside the image
+is off, D59).
 
 ## 2. The working path: `docker run` + MCP client over HTTP
 

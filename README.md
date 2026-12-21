@@ -89,7 +89,7 @@ claude mcp add browser-ext-agent -- node /absolute/path/packages/server/dist/ind
 
 Server options: `--port`, `--host`, `--token`, `--http`, `--attach-dir <folder>` (repeatable; folders `browser_attach_files` may read — with none given, each agent session gets a private staging inbox under the system tmpdir instead), or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL` / `ATTACH_DIRS`.
 
-**Token** — always on by default. With no `--token`, the server generates one on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own, or `--token off` to disable it (localhost only). Web pages can never connect, token or not: the WebSocket refuses any `Origin` other than the extension's, and `/mcp` refuses any request that has an `Origin` header. With `--token off`, every local program can still drive the browser.
+**Token** — off by default; you decide, independently of `--host` and `--http`. Pass bare `--token` to require one: the server generates it on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own. Web pages can never connect, token or not: the WebSocket refuses any `Origin` other than the extension's, and `/mcp` refuses any request that has an `Origin` header. Without a token, every local program — and, off localhost, anyone who can reach the port — can drive the browser; the server logs a warning in that case.
 
 **2. Install the extension**
 
@@ -97,7 +97,7 @@ Install from the **[Chrome Web Store](https://chromewebstore.google.com/detail/b
 
 **3. Connect**
 
-Click the extension icon → server URL (default is already right for localhost) → paste the token → **Enable**. The badge shows **ON** while connected. The Enabled flag survives extension reloads (stored in `chrome.storage.local`).
+Click the extension icon → server URL (default is already right for localhost) → paste the token if you started the server with `--token` (leave it empty otherwise) → **Enable**. The badge shows **ON** while connected. The Enabled flag survives extension reloads (stored in `chrome.storage.local`).
 
 Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `browser_console_logs`.
 
@@ -113,7 +113,7 @@ Run the server next to Chrome with `--http`: MCP is served at `/mcp` on the same
 
 ```bash
 # machine with Chrome
-npx -y browser-ext-agent --http --host 0.0.0.0
+npx -y browser-ext-agent --http --host 0.0.0.0 --token
 # prints the token and a ready-to-copy "claude mcp add" line
 
 # machine with the agent
@@ -121,7 +121,7 @@ claude mcp add --transport http browser-ext-agent http://<chrome-machine>:8765/m
   --header "Authorization: Bearer <token>"
 ```
 
-The extension keeps `ws://localhost:8765` and the same token. `/mcp` requires the bearer token and refuses any request carrying an `Origin` header, so web pages cannot reach it.
+The extension keeps `ws://localhost:8765` and the same token. With `--token`, `/mcp` requires the bearer token (drop `--token` and the `--header` if you do not want one); it always refuses any request carrying an `Origin` header, so web pages cannot reach it.
 
 > **Unencrypted traffic.** Off localhost, everything goes over plain `ws://` and `http://`: the token, page snapshots, screenshots, and text typed into password fields. The server prints a warning when you bind outside loopback. Use it only on a trusted network. Otherwise keep the default localhost bind and reach it through an SSH tunnel from the agent machine:
 >

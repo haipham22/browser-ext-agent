@@ -79,7 +79,7 @@ Full list in `deployment/.env.example`.
 |---|---|---|---|
 | PORT | WS port (default 8765) | server | No |
 | HOST | Bind address (default localhost) | server | No |
-| EXT_TOKEN | Shared secret (extension WS + Bearer cho /mcp). Trống/`auto` = tự gen + lưu `~/.config/browser-ext-agent/token`; `off` = tắt (chỉ localhost) — D31 | server + extension | No (auto) |
+| EXT_TOKEN | Shared secret (extension WS + Bearer for /mcp). Empty/`off` = no token (default, D59); `auto` = generate + persist `~/.config/browser-ext-agent/token` (D31); other = that value. Independent of HOST/MCP_HTTP | server + extension | No (off) |
 | MCP_HTTP | `1`/`true` = phục vụ MCP qua HTTP `/mcp` thay vì stdio (D31) | server | No |
 | SECRET_CONFIG_PATH | Đường dẫn secret-config.json (blockedDomains/sensitivePatterns) | server | No |
 

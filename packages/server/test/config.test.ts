@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, statSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -36,36 +36,43 @@ describe('normalizeArgs', () => {
 });
 
 describe('loadConfig token', () => {
-  it('no flag = auto: generates, persists (0600) and reuses the same token', () => {
-    const a = load();
+  it('no flag = token off, no token file written (D59)', () => {
+    const c = load();
+    expect(c.extToken).toBeUndefined();
+    expect(c.autoToken).toBeUndefined();
+    expect(existsSync(tokenFile)).toBe(false);
+  });
+
+  it('bare --token = auto: generates, persists (0600) and reuses the same token', () => {
+    const a = load('--token');
     expect(a.extToken).toMatch(/^[\w-]{43}$/);
     expect(a.autoToken?.generated).toBe(true);
     expect(readFileSync(tokenFile, 'utf8').trim()).toBe(a.extToken);
     expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
-    const b = load('--token');
+    const b = load('--token', 'auto');
     expect(b.extToken).toBe(a.extToken);
     expect(b.autoToken?.generated).toBe(false);
   });
 
-  it('explicit --token / EXT_TOKEN wins over the file', () => {
+  it('explicit --token / EXT_TOKEN value is used as-is, flag wins over env', () => {
     expect(load('--token', 'abc').extToken).toBe('abc');
     process.env.EXT_TOKEN = 'envtok';
     expect(load().extToken).toBe('envtok');
     expect(load('--token', 'flag').extToken).toBe('flag');
   });
 
-  it('EXT_TOKEN=auto behaves like no token given', () => {
+  it('EXT_TOKEN=auto behaves like bare --token', () => {
     process.env.EXT_TOKEN = 'auto';
     expect(load().autoToken).toBeDefined();
   });
 
-  it('--token off: allowed on localhost, refused on 0.0.0.0', () => {
+  it('token, host and http are independent: no combination is refused (D59)', () => {
     expect(load('--token', 'off').extToken).toBeUndefined();
-    expect(() => load('--host', '0.0.0.0', '--token', 'off')).toThrow(/only allowed on localhost/);
-  });
-
-  it('non-local host without --token gets an auto token instead of failing', () => {
-    expect(load('--host', '0.0.0.0').extToken).toBeTruthy();
+    expect(load('--host', '0.0.0.0').extToken).toBeUndefined();
+    expect(load('--host', '0.0.0.0', '--http').extToken).toBeUndefined();
+    expect(load('--host', '0.0.0.0', '--token', 'off').extToken).toBeUndefined();
+    expect(load('--host', '0.0.0.0', '--token').extToken).toBeTruthy();
+    expect(load('--http', '--token', 'abc').extToken).toBe('abc');
   });
 
   it('--http flag or MCP_HTTP=1 turns HTTP mode on', () => {

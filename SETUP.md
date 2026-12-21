@@ -39,27 +39,27 @@ cd ../..
 node packages/server/dist/index.js
 ```
 
-Expected log (stderr): timestamped lines such as `07:53:05 INFO  listening ws=ws://localhost:8765 mcp=stdio` and `MCP ready transport=stdio`, then — when started from a terminal or with `--http` — a block listing the Server URL + token for the extension and the `claude mcp add` command for agents (with this machine's LAN IPs when bound to `0.0.0.0`). `extension connected` / `extension rejected: wrong token` / `agent connected` lines follow as clients come and go; `refused a WebSocket from origin …` means a web page tried to connect and was blocked. Bound outside loopback, the server also warns that traffic is unencrypted: use a trusted network, or an SSH tunnel (`ssh -N -L 8765:localhost:8765 <host>`) with the default localhost bind.
+Expected log (stderr): timestamped lines such as `07:53:05 INFO  listening ws=ws://localhost:8765 mcp=stdio` and `MCP ready transport=stdio`, then — when started from a terminal or with `--http` — a block listing the Server URL + token for the extension and the `claude mcp add` command for agents (with this machine's LAN IPs when bound to `0.0.0.0`). `extension connected` / `connection rejected: wrong token` / `agent connected` lines follow as clients come and go; `refused a WebSocket from origin …` means a web page tried to connect and was blocked. Bound outside loopback, the server also warns that traffic is unencrypted: use a trusted network, or an SSH tunnel (`ssh -N -L 8765:localhost:8765 <host>`) with the default localhost bind.
 
-The first start generates a token and saves it to `~/.config/browser-ext-agent/token`; later starts reuse it. Show it with `cat ~/.config/browser-ext-agent/token` — you paste it into the extension once.
+No token by default (D59). Add `--token` to require one: the first start generates it and saves it to `~/.config/browser-ext-agent/token`; later starts reuse it. Show it with `cat ~/.config/browser-ext-agent/token` — you paste it into the extension once.
 
 Different port/bind:
 
 ```bash
 node packages/server/dist/index.js --port 9000              # different port
-node packages/server/dist/index.js --host 0.0.0.0                   # browser on another machine (auto token)
+node packages/server/dist/index.js --host 0.0.0.0 --token           # browser on another machine (auto token)
 node packages/server/dist/index.js --host 0.0.0.0 --token <secret>  # ...or choose your own token
-node packages/server/dist/index.js --http --host 0.0.0.0            # agent on another machine: MCP at http://<host>:8765/mcp
+node packages/server/dist/index.js --http --host 0.0.0.0 --token    # agent on another machine: MCP at http://<host>:8765/mcp
 ```
 
-Env equivalents: `PORT`, `HOST`, `EXT_TOKEN`, `MCP_HTTP` (see `deployment/.env.example`). `--token off` disables the token (localhost only).
+Env equivalents: `PORT`, `HOST`, `EXT_TOKEN`, `MCP_HTTP` (see `deployment/.env.example`). `--token`, `--host` and `--http` are independent: any combination runs; without a token the server only logs a warning.
 
 ## 4. Connect the extension to the server
 
 Click the **Browser Ext Agent** icon in the toolbar:
 
 - **Server URL**: keep the default `ws://localhost:8765` (change it if the server runs on another machine)
-- **Token**: paste the server's token (`cat ~/.config/browser-ext-agent/token`)
+- **Token**: paste the server's token if it runs with `--token` (`cat ~/.config/browser-ext-agent/token`); leave empty otherwise
 - Press **Enable** → badge shows **ON** when connected
 
 > The extension is OFF by default. The agent cannot enable itself — by design, you are the gatekeeper.

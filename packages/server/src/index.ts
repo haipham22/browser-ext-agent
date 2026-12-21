@@ -80,7 +80,7 @@ function onExtensionChange(event: ExtensionEvent, detail?: string): void {
       return log.warn(`refused a WebSocket from origin ${detail} — only the extension (or a local program without Origin) may connect`);
     case 'rejected':
       return log.warn(
-        'extension rejected: wrong token — the popup token must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
+        'connection rejected: wrong token — the popup token (or a proxy server\'s --token) must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
       );
   }
 }
@@ -176,8 +176,11 @@ async function wsServerReady(): Promise<void> {
 
 /** Token source on one log line; the secret itself goes into the banner. */
 function logToken(): void {
-  // web pages cannot (WS Origin check, A1; /mcp refuses Origin) — but any local program can
-  if (!cfg.extToken) return log.warn('token off — any local process (not web pages) can drive the browser');
+  // token off is the default (D59) — web pages still cannot connect (WS Origin check, A1; /mcp refuses Origin)
+  if (!cfg.extToken) {
+    if (isLoopback(cfg.host)) return log.info('token off (default) — any local process can drive the browser; pass --token to require one');
+    return log.warn(`token off on ${cfg.host} — anyone who can reach port ${cfg.port} can drive the browser; pass --token to require one`);
+  }
   const a = cfg.autoToken;
   if (!a) return log.info('token from --token / EXT_TOKEN');
   if (!a.persisted) return log.warn(`could not write ${a.path} — token changes on every restart`);

@@ -31,7 +31,8 @@ Usage:
 Options:
   -p, --port <n>          WebSocket/HTTP port (default: 8765, env: PORT)
   -H, --host <addr>       Bind address (default: localhost, env: HOST)
-  -t, --token [val]       Shared auth token: auto (default), custom value, or off (localhost only, env: EXT_TOKEN)
+  -t, --token [val]       Shared auth token, off by default. Bare --token = auto (generated once, saved,
+                          reused); --token <value> = custom (env: EXT_TOKEN)
       --http              Serve MCP over streamable HTTP at /mcp instead of stdio (env: MCP_HTTP=1)
       --cdp <url>         Chrome DevTools fallback URL for browser_eval (env: CDP_URL)
       --attach-dir <dir>  Allowlisted folder for browser_attach_files (repeatable, env: ATTACH_DIRS)
@@ -77,13 +78,11 @@ export function normalizeArgs(args: string[]): string[] {
   return out;
 }
 
-function isLocalHost(host: string): boolean {
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
-}
-
 /**
  * Config: CLI flag wins over env (D12/D13). Default localhost:8765.
- * Token defaults to `auto` (D31): generated once, persisted, reused.
+ * Token is off unless asked for (D59): bare `--token` / `auto` = generated
+ * once, persisted, reused (D31); any other value is used as-is. Token, host
+ * and transport are independent — no combination is refused.
  */
 export function loadConfig(
   argv: string[] = process.argv,
@@ -118,12 +117,8 @@ export function loadConfig(
     throw new ExtAgentError('INVALID_PARAMS', `bad port: ${port}`);
   }
 
-  const token = rawToken.trim() || 'auto';
-  if (token === 'off') {
-    // opting out of the token is only safe on a loopback bind (D13)
-    if (!isLocalHost(host)) {
-      throw new ExtAgentError('INVALID_PARAMS', `--token off is only allowed on localhost (host is ${host})`);
-    }
+  const token = rawToken.trim();
+  if (!token || token === 'off') {
     return { port, host, extToken: undefined, cdpUrl, http, attachDirs };
   }
   if (token === 'auto') {

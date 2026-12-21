@@ -2,7 +2,7 @@
 type: prd
 tier: T0
 status: DRAFT
-last_reviewed: "2026-12-10"
+last_reviewed: "2026-12-21"
 ---
 
 # PRD — browser-ext-agent
@@ -89,7 +89,7 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 
 | Item | Locked |
 |---|---|
-| Login | Không có — dùng cá nhân; token shared secret luôn bật mặc định (tự gen + lưu, D31), `--token off` chỉ khi localhost |
+| Login | None — personal use; shared-secret token is off by default and enabled only with `--token` (bare = auto-generated + persisted, D31; or a custom value), independent of `--host` / `--http` (D59) |
 | Charging money | Không (v1) |
 | Core data model | Command/Response/SecretConfig/Scenario/ScenarioRun (run journal, D44) — ARCHITECTURE §6 |
 | Edge cases | 2 connections, timeout 30s, mất nối giữa command, ref stale, server/SW dies mid-scenario → run `interrupted` + last confirmed step, never replayed (D44) — ARCHITECTURE §6 bảng edge cases |
@@ -120,3 +120,4 @@ Loop này không đo lường sản phẩm — done nghĩa là đạt AC-1..AC-4
 | 2026-12-09 | §5: scenario save/list/run line removed — saved scenarios ship | D42 — ROADMAP R8 done |
 | 2026-12-09 | §5: select-option removed from out-of-scope (ships with press/set_checked/dialogs/frames); stale eval_js entry removed (`browser_eval` ships since D22) | D43 — ROADMAP R6 done |
 | 2026-12-10 | §7: Core data model adds ScenarioRun; Edge cases add "server/SW dies mid-scenario" | D44 — ROADMAP R9 done (checkpointed scenario runs) |
+| 2026-12-21 | §7 Login: token off by default, only on with `--token`; no longer coupled to the bind host or `--http` (replaces the 2026-12-09 default-on row) | D59 — owner decides how to run the server; tool should not force auth by bind address/transport |

@@ -115,8 +115,8 @@ Response di nguoc lai dung duong nay.
 |---|---|
 | 2 connection extension | Moi nhat thang; cu bi close(4000), pending bi reject (EXTENSION_NOT_CONNECTED); server log `extension replaced by new connection` (>=3 lan/10s -> 1 canh bao contention). Client bi thay KHONG tu noi lai — popup bao "replaced", user toggle off/on de gianh lai (D30) |
 | Server tra close(4001) sai token | Extension khong noi lai; popup bao token sai (D30) |
-| `/mcp` thieu/sai Bearer, co header Origin | 401 / 403 — web page khong bao gio goi duoc /mcp (D31) |
-| WebSocket upgrade from a web page (`Origin` http/https/null) | Refused with 403 before the upgrade, even with `--token off`; only no Origin (Node peer) or `chrome-extension://` / `moz-extension://` may connect; the token check stays after the upgrade so the extension still gets close 4001 (D50) |
+| `/mcp` missing/wrong Bearer (only when the server runs with `--token`), or any `Origin` header | 401 / 403 — a web page can never call /mcp (D31, D59) |
+| WebSocket upgrade from a web page (`Origin` http/https/null) | Refused with 403 before the upgrade, even without a token; only no Origin (Node peer) or `chrome-extension://` / `moz-extension://` may connect; the token check stays after the upgrade so the extension still gets close 4001 (D50) |
 | `apply_config` / `cancel` from a tool call, a scenario step or a peer | Server-internal only: the bridge refuses them (INVALID_PARAMS, never a 30s wait), scenario steps use an allowlist of page/tab actions (`SCENARIO_STEP_ACTIONS`), a peer's `apply_config` is dropped and it may cancel only its own commands; the SW also ignores an `apply_config` whose id is not `cfg-`/`ka-` (D50) |
 | Page / tab on a blocked domain | Every page-touching command checks the tab's CURRENT url + pendingUrl (`background/domain-guard.ts`) -> `DOMAIN_BLOCKED` naming no url/title; navigate re-checks after redirects; tab_new checks its url; tab_list shows `{id, active, blocked}`; a content script refuses to act in a frame on a blocked domain; snapshots print a blocked iframe as `src=[blocked domain]` (D49) |
 | `browser_eval` via the extension fails | CDP fallback only for EXTENSION_NOT_CONNECTED / EXTENSION_OUTDATED; the CDP path refuses blocked domains too (D51) |
@@ -203,7 +203,7 @@ Ground rules:
 - Secret redact chi o content script (D8) — server/agent khong co code path thay ban goc.
 - Content scripts are built as IIFE (`compile.mjs`): MAIN-world scripts share the page's global scope, so esm top-level names leaked and collided (D49).
 - stdout cua server la kenh MCP stdio — log chi ra stderr qua `src/log.ts` (`HH:MM:SS LEVEL msg k=v`, mau chi khi TTY); banner "paste gi vao dau" o `src/banner.ts`.
-- Token mac dinh `auto`: gen 1 lan, luu `~/.config/browser-ext-agent/token` (600), dung chung cho extension WS, peer proxy va /mcp (D31).
+- Token is off by default (D59); `--token` (bare = `auto`: generated once, saved to `~/.config/browser-ext-agent/token` (600), D31) or `--token <value>` turns it on for the extension WS, peer proxy and /mcp alike. Independent of `--host` / `--http`.
 - Ref registry + console buffer song theo trang; navigation lam moi (D10/D11).
 
 Ground rules that never change:

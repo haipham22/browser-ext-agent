@@ -33,10 +33,13 @@ RUN wget -qO /tmp/pc.tgz https://registry.npmjs.org/playwright-core/-/playwright
   && rm /tmp/pc.tgz
 
 # 0.0.0.0 is required so the host's Chrome extension can reach the published
-# port. No EXT_TOKEN -> auto-generated token (D31), new per container unless
-# -e EXT_TOKEN=... or a volume on /root/.config/browser-ext-agent.
+# port. The server's own token default is off (D59); this image presets
+# EXT_TOKEN=auto (generated token, new per container unless a volume on
+# /root/.config/browser-ext-agent). Override with -e EXT_TOKEN=<value>, or
+# -e EXT_TOKEN=off to run without one.
 ENV HOST=0.0.0.0 \
-    PORT=8765
+    PORT=8765 \
+    EXT_TOKEN=auto
 
 ENTRYPOINT ["node", "/app/mcp.js"]
 # MCP over HTTP at /mcp on the same port (D31). CMD rather than ENV so that
