@@ -1,15 +1,12 @@
-import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
-import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 
 import {
-  COMMAND_ACTIONS,
   MIN_EXTENSION_PROTOCOL,
   PROTOCOL_VERSION,
   actionIssue,
   capabilitiesSchema,
-  commandSchema,
   connectionIssue,
   responseSchema,
   secretConfigSchema,
@@ -20,8 +17,13 @@ import {
   type SecretConfig,
 } from '@haipham22/browser-ext-agent-shared';
 
-import { CLOSE_HANDOVER, OWNER_VERSION_FRAME, isNewerVersion } from './peer-client.js';
+import { CLOSE_HANDOVER, OWNER_VERSION_FRAME } from './peer-client.js';
+import { rawDataToText, servePeer, shouldYieldToPeer } from './ws-peer-socket.js';
 import { localExtensionRevision } from './revision.js';
+import { PendingCommands } from './pending-commands.js';
+import { WS_MAX_PAYLOAD, wsOriginAllowed, wsTokenOk } from './ws-auth.js';
+
+export { WS_MAX_PAYLOAD, wsOriginAllowed, wsTokenOk } from './ws-auth.js';
 
 /**
  * Port handover (D60): the owner yields the port to a strictly newer peer.
@@ -35,11 +37,7 @@ export interface HandoverOptions {
   onYielded?: () => void;
 }
 
-export interface PendingEntry {
-  resolve: (r: AgentResponse) => void;
-  reject: (e: Error) => void;
-  timer: NodeJS.Timeout;
-}
+export type { PendingEntry } from './pending-commands.js';
 
 export type ExtensionEvent =
   | 'connected'
@@ -62,40 +60,13 @@ const defaultServerSide: ServerCapabilities = () => ({
 // server-internal frames: never blocked by the compatibility check
 const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel', 'session_end']);
 
-// largest frame the server accepts (screenshots are base64 PNG, a few MB); ws default is 100 MiB
-export const WS_MAX_PAYLOAD = 32 * 1024 * 1024;
-
-/**
- * A web page must never open the WS (A1): browsers always send Origin, so only
- * a missing Origin (Node peer, tests) or an extension origin may upgrade.
- */
-export function wsOriginAllowed(origin: string | undefined): boolean {
-  if (!origin) return true;
-  return /^(chrome|moz)-extension:\/\/[^/]+\/?$/i.test(origin);
-}
-
-/** Constant-time token compare (same as bearerOk in mcp-http.ts). */
-function rawDataToText(data: RawData): string {
-  if (typeof data === 'string') return data;
-  if (Buffer.isBuffer(data)) return data.toString('utf8');
-  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
-  return Buffer.from(data).toString('utf8');
-}
-
-export function wsTokenOk(got: string | null, want: string): boolean {
-  if (got === null) return false;
-  const a = Buffer.from(got);
-  const b = Buffer.from(want);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 /** Replacements within this window that count as two clients fighting. */
 const CONTENTION_WINDOW_MS = 10_000;
 const CONTENTION_THRESHOLD = 3;
 
 export class WsServer {
   private socket: WebSocket | null = null;
-  private readonly pending = new Map<string, PendingEntry>();
+  private readonly pending: PendingCommands;
   private readonly peers = new Set<WebSocket>();
   private readonly wss: WebSocketServer;
   private readonly httpServer: Server;
@@ -112,13 +83,15 @@ export class WsServer {
     port: number,
     host: string,
     private readonly extToken?: string,
-    private readonly commandTimeoutMs = 30_000,
+    commandTimeoutMs = 30_000,
     private readonly onExtensionChange: (event: ExtensionEvent, detail?: string) => void = () => {},
     // plain HTTP requests on the WS port (MCP over HTTP, D31); none -> 404
     httpHandler?: (req: IncomingMessage, res: ServerResponse) => void,
     private readonly serverSide: ServerCapabilities = defaultServerSide,
     private readonly handover?: HandoverOptions,
   ) {
+    // a timed-out command may still be queued/waiting in the extension — tell it to stop (R4)
+    this.pending = new PendingCommands(commandTimeoutMs, (id) => this.sendCancel(id));
     this.httpServer = createServer((req, res) => {
       if (httpHandler) httpHandler(req, res);
       else res.writeHead(404).end();
@@ -208,21 +181,7 @@ export class WsServer {
       fail(new Error(`EXTENSION_OUTDATED: ${issue}`)); // never reaches the page
       return;
     }
-    // Fail cleanly if an older command has the same id (should not happen).
-    const prev = this.pending.get(command.id);
-    if (prev) {
-      clearTimeout(prev.timer);
-      prev.reject(new Error('COMMAND_TIMEOUT'));
-    }
-
-    const timer = setTimeout(() => {
-      this.pending.delete(command.id);
-      // the extension may still be waiting/queued on it — tell it to stop (R4)
-      this.sendCancel(command.id);
-      fail(new Error('COMMAND_TIMEOUT'));
-    }, this.commandTimeoutMs);
-
-    this.pending.set(command.id, { resolve: reply, reject: fail, timer });
+    this.pending.add(command.id, reply, fail);
     this.socket!.send(JSON.stringify(command));
   }
 
@@ -248,12 +207,7 @@ export class WsServer {
    * retries a command on its own.
    */
   cancel(id: string): void {
-    const entry = this.pending.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    this.pending.delete(id);
-    this.sendCancel(id);
-    entry.reject(new Error('COMMAND_CANCELLED'));
+    if (this.pending.fail(id, 'COMMAND_CANCELLED')) this.sendCancel(id);
   }
 
   /** Fire-and-forget (R19, D70): the extension releases the tabs this MCP session claimed. */
@@ -291,66 +245,10 @@ export class WsServer {
         // answer the handshake so the peer can tell "declined" from "owner too old to answer" (D60)
         ws.send(JSON.stringify({ type: OWNER_VERSION_FRAME, version: this.handover.ownerVersion }));
       }
-      // commands this peer is still waiting on — cancelled if the peer goes away
-      const inflight = new Set<string>();
-      ws.on('message', (data) => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(rawDataToText(data));
-        } catch {
-          return;
-        }
-        const r = commandSchema.safeParse(parsed);
-        if (!r.success) {
-          // a newer proxy may send an action this owner does not know: answer instead of letting it time out
-          const p = parsed as { id?: unknown; action?: unknown } | null;
-          if (typeof p?.id === 'string' && p.id && ws.readyState === 1) {
-            const action = String(p.action).slice(0, 60);
-            const known = (COMMAND_ACTIONS as readonly unknown[]).includes(p.action);
-            const code = known ? 'INVALID_PARAMS' : 'EXTENSION_OUTDATED';
-            const message = known
-              ? `INVALID_PARAMS: malformed params for "${action}"`
-              : `EXTENSION_OUTDATED: the server that owns the port does not accept "${action}" — restart it on the same version as this one`;
-            ws.send(JSON.stringify({ id: p.id, ok: false, error: { code, message } }));
-          }
-          return;
-        }
-        if (r.data.action === 'cancel') {
-          // a peer may only cancel its own in-flight commands (A2)
-          const target = String(r.data.params.id);
-          if (inflight.has(target)) this.cancel(target);
-          return;
-        }
-        // apply_config is server-internal: a peer must never replace the
-        // extension's secret config (A2); dropped without an answer
-        // session_end too (D73): a peer must not release another session's tab claims
-        if (r.data.action === 'apply_config' || r.data.action === 'session_end') return;
-        inflight.add(r.data.id);
-        this.dispatch(
-          r.data,
-          (response) => {
-            inflight.delete(r.data.id);
-            // dispatch resolves the extension's full {id, ok, result} — forward it as-is under the peer's id, not wrapped again
-            if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ ...response, id: r.data.id }));
-            }
-          },
-          (err) => {
-            inflight.delete(r.data.id);
-            if (ws.readyState === 1) {
-              const code = err.message.split(':')[0] ?? 'COMMAND_TIMEOUT';
-              ws.send(JSON.stringify({ id: r.data.id, ok: false, error: { code, message: err.message } }));
-            }
-          },
-        );
-      });
-      ws.on('close', () => {
-        this.peers.delete(ws);
-        for (const id of inflight) this.cancel(id);
-      });
-      // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)
-      ws.on('error', () => {
-        // ws closes the socket after the error; cleanup happens in 'close'
+      servePeer(ws, {
+        dispatch: (cmd, reply, fail) => this.dispatch(cmd, reply, fail),
+        cancel: (id) => this.cancel(id),
+        gone: () => this.peers.delete(ws),
       });
       this.peers.add(ws);
       return;
@@ -392,11 +290,7 @@ export class WsServer {
       }
       const r = responseSchema.safeParse(parsed);
       if (!r.success) return;
-      const entry = this.pending.get(r.data.id);
-      if (!entry) return;
-      clearTimeout(entry.timer);
-      this.pending.delete(r.data.id);
-      entry.resolve(r.data);
+      this.pending.settle(r.data);
     });
 
     ws.on('close', () => {
@@ -414,13 +308,7 @@ export class WsServer {
 
   /** D60: does this peer's handshake make the owner yield? Equal/older or http mismatch = no. */
   private peerTriggersHandover(url: URL): boolean {
-    if (this.yielded) return false;
-    const own = this.handover?.ownerVersion;
-    const peer = url.searchParams.get('version');
-    if (!own || !peer) return false; // no version exchange (older peer): keep the current behavior
-    // an --http owner keeps serving /mcp — yield only to a peer that serves it too
-    if (this.handover?.ownerHttp && url.searchParams.get('http') !== '1') return false;
-    return isNewerVersion(peer, own);
+    return !this.yielded && shouldYieldToPeer(url, this.handover?.ownerVersion, this.handover?.ownerHttp === true);
   }
 
   /**
@@ -454,11 +342,7 @@ export class WsServer {
   }
 
   private rejectPending(code: string): void {
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer);
-      entry.reject(new Error(code));
-    }
-    this.pending.clear();
+    this.pending.failAll(code);
   }
 
   close(): void {

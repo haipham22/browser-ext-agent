@@ -1,0 +1,96 @@
+import type { RawData, WebSocket } from 'ws';
+
+import { COMMAND_ACTIONS, commandSchema, type AgentResponse, type Command } from '@haipham22/browser-ext-agent-shared';
+import { isNewerVersion } from './peer-client.js';
+
+/**
+ * Owner side of a peer connection (D23): another MCP server in proxy mode forwards its
+ * agent's commands here; internal frames are dropped, a peer only cancels its own commands.
+ */
+
+export interface PeerOwner {
+  dispatch(cmd: Command, reply: (r: AgentResponse) => void, fail: (e: Error) => void): void;
+  cancel(id: string): void;
+  /** the peer socket closed */
+  gone(): void;
+}
+
+/** ws frames arrive as string, Buffer, Buffer[] or ArrayBuffer — always decoded as UTF-8. */
+export function rawDataToText(data: RawData): string {
+  if (typeof data === 'string') return data;
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
+}
+
+/** D60: yield the port only to a strictly newer peer; an --http owner only to a peer that serves /mcp too. */
+export function shouldYieldToPeer(url: URL, ownVersion: string | undefined, ownerHttp: boolean): boolean {
+  const peer = url.searchParams.get('version');
+  if (!ownVersion || !peer) return false; // no version exchange (older peer): keep the current behavior
+  if (ownerHttp && url.searchParams.get('http') !== '1') return false;
+  return isNewerVersion(peer, ownVersion);
+}
+
+export function servePeer(ws: WebSocket, owner: PeerOwner): void {
+  // commands this peer is still waiting on — cancelled if the peer goes away
+  const inflight = new Set<string>();
+  ws.on('message', (data) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawDataToText(data));
+    } catch {
+      return;
+    }
+    const r = commandSchema.safeParse(parsed);
+    if (!r.success) {
+      // a newer proxy may send an action this owner does not know: answer instead of letting it time out
+      const p = parsed as { id?: unknown; action?: unknown } | null;
+      if (typeof p?.id === 'string' && p.id && ws.readyState === 1) {
+        const action = String(p.action).slice(0, 60);
+        const known = (COMMAND_ACTIONS as readonly unknown[]).includes(p.action);
+        const code = known ? 'INVALID_PARAMS' : 'EXTENSION_OUTDATED';
+        const message = known
+          ? `INVALID_PARAMS: malformed params for "${action}"`
+          : `EXTENSION_OUTDATED: the server that owns the port does not accept "${action}" — restart it on the same version as this one`;
+        ws.send(JSON.stringify({ id: p.id, ok: false, error: { code, message } }));
+      }
+      return;
+    }
+    if (r.data.action === 'cancel') {
+      // a peer may only cancel its own in-flight commands (A2)
+      const target = String(r.data.params.id);
+      if (inflight.has(target)) owner.cancel(target);
+      return;
+    }
+    // apply_config is server-internal: a peer must never replace the
+    // extension's secret config (A2); dropped without an answer
+    // session_end too (D73): a peer must not release another session's tab claims
+    if (r.data.action === 'apply_config' || r.data.action === 'session_end') return;
+    inflight.add(r.data.id);
+    owner.dispatch(
+      r.data,
+      (response) => {
+        inflight.delete(r.data.id);
+        // dispatch resolves the extension's full {id, ok, result} — forward it as-is under the peer's id, not wrapped again
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ ...response, id: r.data.id }));
+        }
+      },
+      (err) => {
+        inflight.delete(r.data.id);
+        if (ws.readyState === 1) {
+          const code = err.message.split(':')[0] ?? 'COMMAND_TIMEOUT';
+          ws.send(JSON.stringify({ id: r.data.id, ok: false, error: { code, message: err.message } }));
+        }
+      },
+    );
+  });
+  ws.on('close', () => {
+    owner.gone();
+    for (const id of inflight) owner.cancel(id);
+  });
+  // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)
+  ws.on('error', () => {
+    // ws closes the socket after the error; cleanup happens in 'close'
+  });
+}
