@@ -323,7 +323,8 @@ export class WsServer {
         }
         // apply_config is server-internal: a peer must never replace the
         // extension's secret config (A2); dropped without an answer
-        if (r.data.action === 'apply_config') return;
+        // session_end too (D73): a peer must not release another session's tab claims
+        if (r.data.action === 'apply_config' || r.data.action === 'session_end') return;
         inflight.add(r.data.id);
         this.dispatch(
           r.data,
@@ -346,6 +347,10 @@ export class WsServer {
       ws.on('close', () => {
         this.peers.delete(ws);
         for (const id of inflight) this.cancel(id);
+      });
+      // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)
+      ws.on('error', () => {
+        // ws closes the socket after the error; cleanup happens in 'close'
       });
       this.peers.add(ws);
       return;

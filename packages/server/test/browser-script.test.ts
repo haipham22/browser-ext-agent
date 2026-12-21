@@ -81,4 +81,31 @@ describe('R14 browser_script', () => {
     const busy = await run(ctx, `while (true) {}`, { timeoutMs: 1000 });
     expect(busy).toMatchObject({ ok: false, state: 'stopped', error: expect.stringMatching(/timed out/) });
   });
+
+  it('D73: no route back to the host realm (breaker escapes)', async () => {
+    const { ctx } = fakeCtx((a) => (a === 'click' ? new ExtAgentError('ELEMENT_NOT_FOUND', 'nope') : null));
+    for (const code of [
+      "return this.constructor.constructor('return process')().pid",
+      "return browser.click.constructor('return process')().pid",
+      "return log.constructor('return process')().pid",
+      "return Object.getPrototypeOf(browser.click).constructor('return process')().pid",
+      "const p = browser.tabs(); return p.constructor.constructor('return process')().pid",
+      "try { await browser.click({}); } catch (e) { return e.constructor.constructor('return process')().pid }",
+    ]) {
+      const out = await run(ctx, code);
+      expect(out.ok, code).toBe(false);
+      expect(out.error, code).toMatch(/Code generation from strings disallowed/);
+    }
+  });
+
+  it('D73: an un-awaited call does not crash, value traps cannot hang the server', async () => {
+    const { ctx } = fakeCtx();
+    expect(await run(ctx, 'browser.tabs(); return 1')).toMatchObject({ ok: true, result: 1 });
+    const t = Date.now();
+    const j = await run(ctx, 'return { toJSON() { while (true) {} } }');
+    const s = await run(ctx, 'throw { toString() { while (true) {} }, get message() { while (true) {} } }');
+    expect(Date.now() - t).toBeLessThan(4000);
+    expect(j.ok).toBe(false);
+    expect(s.ok).toBe(false);
+  });
 });

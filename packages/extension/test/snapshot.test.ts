@@ -107,7 +107,10 @@ describe('buildSnapshot (DOM)', () => {
         <p data-top="3000">Far down</p>
         <p data-top="4000">Further down</p>
       </main>`;
+    // scrolled down: what sits above the viewport can be scrolled back to (at scrollY 0 it is "off", not "above")
+    Object.defineProperty(window, 'scrollY', { value: 600, configurable: true });
     const res = buildSnapshot(cfg);
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
     expect(res.scope).toBe('viewport');
     expect(res.outline).toContain('- main');
     expect(res.outline).toContain('- ul');

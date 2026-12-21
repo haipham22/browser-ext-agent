@@ -8,7 +8,7 @@ import { registerRef } from './refs.js';
  */
 
 /** where the element's box sits relative to the viewport; 'none' = no box (display:contents) */
-export type ViewPos = 'in' | 'above' | 'below' | 'none';
+export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off';
 
 export interface SnapshotEntry {
   depth: number;
@@ -49,6 +49,8 @@ export function makeViewPos(): (el: Element) => ViewPos {
       right = Math.min(right, c.right);
     }
     if (bottom > top && right > left) return 'in';
+    // nothing scrolls up to a box above the page top (off-screen ad slots at y=-10000): not "omitted above" (dogfood)
+    if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
     return r.bottom <= clipTop ? 'above' : 'below';
   };
 }
@@ -59,24 +61,25 @@ export function viewPos(el: Element): ViewPos {
 
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
 export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number } {
-  const keep = new Array<boolean>(entries.length).fill(false);
+  const keep = Array.from({ length: entries.length }, () => false);
   const stack: number[] = [];
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     while (stack.length && entries[stack.at(-1)!]!.depth >= e.depth) stack.pop();
     if (e.pos === 'in') {
       keep[i] = true;
       for (let s = stack.length - 1; s >= 0 && !keep[stack[s]!]; s--) keep[stack[s]!] = true;
     }
     stack.push(i);
-  });
+  }
   let above = 0;
   let below = 0;
   const kept: SnapshotEntry[] = [];
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     if (keep[i]) kept.push(e);
+    else if (e.pos === 'off') continue;
     else if (e.pos === 'above') above++;
     else below++;
-  });
+  }
   return { kept, above, below };
 }
 
@@ -97,22 +100,22 @@ export function applyBudget(entries: SnapshotEntry[], limit: number): { lines: s
   const cut = new Map<number, number>();
   const stack: number[] = [];
   let orphans = 0;
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     while (stack.length && entries[stack.at(-1)!]!.depth >= e.depth) stack.pop();
     if (keep.has(i)) {
       stack.push(i);
-      return;
+      continue;
     }
     const parent = stack.at(-1);
     if (parent === undefined) orphans++;
     else cut.set(parent, (cut.get(parent) ?? 0) + 1);
-  });
+  }
   const lines: string[] = [];
-  entries.forEach((e, i) => {
-    if (!keep.has(i)) return;
+  for (const [i, e] of entries.entries()) {
+    if (!keep.has(i)) continue;
     const n = cut.get(i);
     lines.push(n ? `${withRef(e)} (truncated, ${n} more)` : e.line);
-  });
+  }
   if (orphans) lines.push(`(truncated, ${orphans} more at top level)`);
   return { lines, truncated: entries.length - limit };
 }

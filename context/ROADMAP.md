@@ -51,6 +51,8 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
+| R26 | Viewport outline skips content covered by an overlay (open drawer / modal) — sample the centre point of on-screen interactive lines | Dogfood (user-mobile): GitHub drawer left ~60 covered lines, the next click hit ELEMENT_OBSCURED | `[next-ext]` |
+| R27 | `browser_frames` hung once (30 s) on tinhte.vn after a find; trim ad-tracking URLs in its output | Dogfood (user-mobile), 1 of 3 runs | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
