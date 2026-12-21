@@ -12,7 +12,7 @@ import {
   targetSchema,
 } from '@haipham22/browser-ext-agent-shared';
 import { unstageFiles, withAttachments } from '../file-attach.js';
-import { TARGET_HELP, elementParams, scoped, withSnapshot, type ToolCtx } from './tool-helpers.js';
+import { TARGET_HELP, elementParams, scoped, sendAction, withSnapshot, type ToolCtx } from './tool-helpers.js';
 
 const EXPECT_HELP =
   'expect:"navigation" waits (listener armed before dispatch) until this tab finished loading a new URL and returns navigation:{tabId,url,title}; expect:"popup" waits for a NEW tab opened by this one and returns popup:{tabId,url,title} (then tab_select / pass that tabId). Not reached within expectTimeoutMs (default 10000) -> WAIT_TIMEOUT: the action WAS dispatched, never repeat it blindly.';
@@ -34,7 +34,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     } },
     async ({ ref, target, tabId, frameId, trusted, expect, expectTimeoutMs }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('click', { ...elementParams(ref, target), tabId, frameId, trusted, expect, expectTimeoutMs });
+      const r = await sendAction(ctx, 'click', { ...elementParams(ref, target), tabId, frameId, trusted, expect, expectTimeoutMs });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -64,7 +64,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     } },
     async ({ ref, target, text, submit, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('type', { ...elementParams(ref, target), text, submit, tabId, frameId });
+      const r = await sendAction(ctx, 'type', { ...elementParams(ref, target), text, submit, tabId, frameId });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -106,7 +106,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
       parseKeyCombo(key); // fail fast with INVALID_PARAMS
       if (ref !== undefined && target !== undefined) throw new ExtAgentError('INVALID_PARAMS', 'pass at most one of ref or target');
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('press', { key, ref, target, tabId, frameId, expect, expectTimeoutMs });
+      const r = await sendAction(ctx, 'press', { key, ref, target, tabId, frameId, expect, expectTimeoutMs });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -122,7 +122,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     } },
     async ({ ref, target, option, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('select_option', { ...elementParams(ref, target), option, tabId, frameId });
+      const r = await sendAction(ctx, 'select_option', { ...elementParams(ref, target), option, tabId, frameId });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -138,7 +138,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     } },
     async ({ ref, target, checked, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('set_checked', { ...elementParams(ref, target), checked, tabId, frameId });
+      const r = await sendAction(ctx, 'set_checked', { ...elementParams(ref, target), checked, tabId, frameId });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -170,7 +170,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
       const allowed = ctx.attachDirs();
       const dirs = allowed.length > 0 ? allowed : [await ctx.attachInbox(ctx.sessionId)];
       const params = await withAttachments({ paths, ...elementParams(ref, target), mode, tabId, frameId }, dirs);
-      const r = await ctx.send('attach_files', params);
+      const r = await sendAction(ctx, 'attach_files', params);
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );

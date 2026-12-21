@@ -32,6 +32,7 @@ last_reviewed: "2026-12-21"
 | R13 | expect `navigation` / `popup` on `browser_click` / `browser_press` `[next-ext]` | D62 |
 | R14 | `browser_script`: agent JS run server-side in `node:vm` over the scenario `ctx.send`, journaled + cancellable | D63 |
 | R15 | `browser_find`: every match of a semantic target as `{ref, role, name, rect, visible, inViewport}` `[next-ext]` | D64 |
+| R16 | Action evidence `[evidence: NOT_DISPATCHED \| DISPATCHED_UNCONFIRMED]` on single-tool action errors (server-only) | D65 |
 
 ## 2. Backlog
 
@@ -41,7 +42,6 @@ check this list before every extension release and clear the tag once shipped.
 | Item | What | Why | Tag |
 |---|---|---|---|
 | R11 | Popup token field reflects D59: label "Token (optional)", placeholder "Only if the server runs with --token" (`packages/extension/popup/popup.html:84-85`); keep the 4001 "server rejected the token" message | Server token is off by default since D59 (server 0.5.0); the popup still says "Paste token from server banner", which no longer prints one by default | `[next-ext]` |
-| R16 | Single-tool errors carry action evidence `NOT_DISPATCHED` / `DISPATCHED_UNCONFIRMED` | The agent cannot tell whether a retry is safe | `[next-ext]` |
 | R17 | MCP `instructions`: short version-matched agent guide from the server | Every client gets the snapshot→ref→act→verify loop without a skill | |
 | R18 | Store gate in CI before the `cws` job: no remote code / `eval` / `new Function` in the bundle | Catch CWS rejections before upload | |
 | R19 | Tab ownership per MCP session (HTTP mode) | Two HTTP sessions can drive the same tab | `[next-ext]` |

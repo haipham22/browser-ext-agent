@@ -126,7 +126,7 @@ export function createPeerClient(
     // unique across proxies: the owner keys its pending map by this id
     const id = `peer-${randomUUID()}`;
     const { signal, run } = opts;
-    if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED'));
+    if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED: aborted before it was sent (not performed)'));
     return new Promise<{ result?: unknown }>((resolve, reject) => {
       // owner cancels on the extension side and answers COMMAND_CANCELLED (R4)
       const cancel = (): void => {

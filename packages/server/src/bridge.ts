@@ -47,10 +47,10 @@ export function makeSendCommand(ws: WsServer) {
       return Promise.reject(new ExtAgentError('INVALID_PARAMS', `"${action}" is server-internal`));
     }
     if (!ws.isExtensionConnected) {
-      return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED'));
+      return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED', 'not sent (not performed)'));
     }
     const { signal, run } = opts;
-    if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED'));
+    if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED', 'aborted before it was sent (not performed)'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const onAbort = (): void => ws.cancel(id);

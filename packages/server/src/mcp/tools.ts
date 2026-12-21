@@ -7,7 +7,7 @@ import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
 import { registerElementTools } from './element-tools.js';
 import { codeOf, registerScenarioTools } from './scenario-tools.js';
-import { scoped, snapshotFooter, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
+import { scoped, sendAction, snapshotFooter, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
 
 export type { SendCommand, ToolCtx } from './tool-helpers.js';
 
@@ -47,7 +47,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     { description: 'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.', inputSchema: { url: z.url(), tabId: z.number().int().optional() } },
     async ({ url, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('navigate', { url, tabId });
+      const r = await sendAction(ctx, 'navigate', { url, tabId });
       return withSnapshot(ctx, { tabId }, r.result);
     },
   );
@@ -82,7 +82,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     } },
     async ({ direction, amount, method, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('scroll', { direction, amount, method, tabId });
+      const r = await sendAction(ctx, 'scroll', { direction, amount, method, tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );
