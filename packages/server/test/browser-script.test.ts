@@ -78,8 +78,9 @@ describe('R14 browser_script', () => {
     const p = run(ctx, `await browser.sleep(5000);`, { signal: ac.signal });
     ac.abort();
     expect(await p).toMatchObject({ ok: false, state: 'interrupted', error: expect.stringMatching(/aborted/) });
+    // D74: the child process is killed at the run's timeout, a busy loop included
     const busy = await run(ctx, `while (true) {}`, { timeoutMs: 1000 });
-    expect(busy).toMatchObject({ ok: false, state: 'stopped', error: expect.stringMatching(/timed out/) });
+    expect(busy).toMatchObject({ ok: false, state: 'interrupted', error: expect.stringMatching(/still running after 1000ms/) });
   });
 
   it('D73: no route back to the host realm (breaker escapes)', async () => {
@@ -101,11 +102,29 @@ describe('R14 browser_script', () => {
   it('D73: an un-awaited call does not crash, value traps cannot hang the server', async () => {
     const { ctx } = fakeCtx();
     expect(await run(ctx, 'browser.tabs(); return 1')).toMatchObject({ ok: true, result: 1 });
+    // a trap hangs only the child, which dies at the run's timeout — the server thread never runs it
     const t = Date.now();
-    const j = await run(ctx, 'return { toJSON() { while (true) {} } }');
-    const s = await run(ctx, 'throw { toString() { while (true) {} }, get message() { while (true) {} } }');
+    const j = await run(ctx, 'return { toJSON() { while (true) {} } }', { timeoutMs: 1000 });
+    const s = await run(ctx, 'throw { toString() { while (true) {} }, get message() { while (true) {} } }', { timeoutMs: 1000 });
     expect(Date.now() - t).toBeLessThan(4000);
     expect(j.ok).toBe(false);
     expect(s.ok).toBe(false);
+  });
+
+  it('D74: the child process cannot read files, run commands, import modules or see the env', async () => {
+    const { ctx } = fakeCtx();
+    for (const code of [
+      "return process.getBuiltinModule('fs').readFileSync('/etc/hosts', 'utf8')",
+      "return require('child_process').execSync('id').toString()",
+      "return (await import('node:fs')).readFileSync('/etc/hosts', 'utf8')",
+      "return (await import('node:net')).connect(9, '127.0.0.1')",
+      "return fetch('http://127.0.0.1:9/')",
+      "return globalThis.constructor.constructor('return process')().env",
+    ]) {
+      const out = await run(ctx, code);
+      expect(out.ok, code).toBe(false);
+    }
+    const env = await run(ctx, 'return typeof process === "undefined" ? "no process" : Object.keys(process.env)');
+    expect(env.result).toBe('no process');
   });
 });

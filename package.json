@@ -15,7 +15,7 @@
     "storecheck": "0.1.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "files": [
     "packages/server/bin",
