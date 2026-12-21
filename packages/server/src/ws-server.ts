@@ -200,7 +200,7 @@ export class WsServer {
     fail: (e: Error) => void,
   ): void {
     if (!this.isExtensionConnected) {
-      fail(new Error('EXTENSION_NOT_CONNECTED'));
+      fail(new Error('EXTENSION_NOT_CONNECTED: not sent (not performed)'));
       return;
     }
     const issue = this.compatIssue(command.action);

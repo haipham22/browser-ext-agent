@@ -70,6 +70,8 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |
 | `browser_console_logs` | Captured console logs / exceptions per tab |
 
+A failed action says whether it could have reached the page: `[evidence: NOT_DISPATCHED]` (safe to retry) or `[evidence: DISPATCHED_UNCONFIRMED]` (look before repeating).
+
 ## Setup
 
 Zero-to-running guide: **[SETUP.md](SETUP.md)**. Quick version:

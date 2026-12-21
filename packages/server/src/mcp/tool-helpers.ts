@@ -1,4 +1,6 @@
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import { ACTION_EVIDENCE, ExtAgentError, actionEvidence } from '@haipham22/browser-ext-agent-shared';
+
+import { codeOf } from './scenario-runner.js';
 
 export type SendCommand = (
   action: Parameters<ReturnType<typeof import('../bridge.js').makeSendCommand>>[0],
@@ -69,7 +71,7 @@ export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: 
 }
 
 export const TARGET_HELP =
-  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one).';
+  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). An action error ends with [evidence: NOT_DISPATCHED] (nothing reached the page, safe to retry) or [evidence: DISPATCHED_UNCONFIRMED] (inspect before repeating).';
 
 /** Exactly one of ref / target (R1). */
 export function elementParams(ref: string | undefined, target: unknown): Record<string, unknown> {
@@ -77,4 +79,25 @@ export function elementParams(ref: string | undefined, target: unknown): Record<
     throw new ExtAgentError('INVALID_PARAMS', 'pass exactly one of ref or target');
   }
   return ref !== undefined ? { ref } : { target };
+}
+
+/**
+ * Send a page ACTION and tag its error with action evidence (R16, D65): the agent learns
+ * whether anything could have reached the page, so it knows whether a retry is safe.
+ */
+export async function sendAction(
+  ctx: ToolCtx,
+  action: Parameters<SendCommand>[0],
+  params: Record<string, unknown>,
+): Promise<{ result?: unknown }> {
+  try {
+    return await ctx.send(action, params);
+  } catch (e) {
+    const code = codeOf(e);
+    const raw = e instanceof ExtAgentError ? (e.detail ?? '') : e instanceof Error ? e.message : String(e);
+    const ev = code ? actionEvidence(code, raw) : 'DISPATCHED_UNCONFIRMED';
+    const tagged = `${raw ? raw + ' ' : ''}[evidence: ${ev} — ${ACTION_EVIDENCE[ev]}]`;
+    if (code) throw new ExtAgentError(code, tagged);
+    throw new Error(tagged);
+  }
 }

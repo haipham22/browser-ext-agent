@@ -139,7 +139,7 @@ function becomeOwner(): void {
   transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
 }
 
-const noOwner: SendFn = () => Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable'));
+const noOwner: SendFn = () => Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable (not performed)'));
 // consecutive proxy attempts that never reached an owner (B3)
 let proxyFailures = 0;
 // the owner refused our token: say so once, not on every retry (D59)
