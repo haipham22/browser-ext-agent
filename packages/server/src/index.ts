@@ -6,7 +6,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { HELP_TEXT, loadConfig } from './config.js';
 import { WsServer, type ExtensionEvent } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
-import { createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl } from './peer-client.js';
+import { CLOSE_BAD_TOKEN, TOKEN_REJECTED_RETRY_MS, createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl } from './peer-client.js';
 import { registerTools } from './mcp/tools.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
@@ -121,6 +121,14 @@ function becomeOwner(): void {
 const noOwner: SendFn = () => Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable'));
 // consecutive proxy attempts that never reached an owner (B3)
 let proxyFailures = 0;
+// the owner refused our token: say so once, not on every retry (D59)
+let tokenRejected = false;
+const tokenRejectedSend: SendFn = () =>
+  Promise.reject(
+    new Error(
+      'EXTENSION_NOT_CONNECTED: the browser-ext-agent server that owns the port rejected this server\'s token — start this one with the same --token, or stop the other one',
+    ),
+  );
 
 function becomeProxy(): Promise<void> {
   transport.ws = null;
@@ -131,16 +139,24 @@ function becomeProxy(): Promise<void> {
       onOpen: () => {
         proxyFailures = 0;
         transport.send = client.send;
-        log.info('proxy mode — another browser-ext-agent owns the port', { forward: url.replace(/token=[^&]*/, 'token=***') });
+        // after a token rejection the owner will most likely close us again — stay quiet until it does not
+        if (!tokenRejected) log.info('proxy mode — another browser-ext-agent owns the port', { forward: url.replace(/token=[^&]*/, 'token=***') });
         if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
         resolveProxyReady();
       },
-      onClose: (wasOpen) => {
+      onClose: (wasOpen, code) => {
         // closed before open — resolve anyway so main does not hang; tool calls fail cleanly meanwhile
         resolveProxyReady();
-        transport.send = noOwner; // B4: never write into the dead link
+        const rejected = code === CLOSE_BAD_TOKEN;
+        transport.send = rejected ? tokenRejectedSend : noOwner; // B4: never write into the dead link
+        if (rejected && !tokenRejected) {
+          log.error(
+            `the server that owns port ${cfg.port} rejected this server's token (${cfg.extToken ? 'token set here' : 'no --token here'}) — start this one with the same --token as the owner (an older version defaults to --token auto: pass bare --token), or stop the owner; tool calls fail until then`,
+          );
+        }
+        tokenRejected = rejected;
         if (!wasOpen) proxyFailures++;
-        const delay = nextAttemptDelay(proxyFailures, wasOpen);
+        const delay = rejected ? TOKEN_REJECTED_RETRY_MS : nextAttemptDelay(proxyFailures, wasOpen);
         if (delay === null) {
           log.error(`giving up: port ${cfg.port} is taken but no owner answers at ${ownerDialHost(cfg.host)} after ${proxyFailures} attempts — free the port or fix --host, then restart`);
           return;

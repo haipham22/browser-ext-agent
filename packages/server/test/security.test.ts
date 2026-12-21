@@ -9,7 +9,7 @@ import { WsServer, wsOriginAllowed, wsTokenOk } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { runSteps } from '../src/mcp/scenario-tools.js';
 import { evalTool, registerTools, type ToolCtx } from '../src/mcp/tools.js';
-import { createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl, MAX_PROXY_FAILURES } from '../src/peer-client.js';
+import { CLOSE_BAD_TOKEN, createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl, MAX_PROXY_FAILURES } from '../src/peer-client.js';
 import { createMcpHttpHandler } from '../src/mcp-http.js';
 import { buildBanner } from '../src/banner.js';
 import { COMMAND_ACTIONS, ExtAgentError, capabilitiesFrame, scenarioStepSchema } from '@haipham22/browser-ext-agent-shared';
@@ -228,6 +228,20 @@ describe('B3 — proxy dials the host the owner is bound to', () => {
       const c = createPeerClient(peerUrl('127.0.0.1', port), { onOpen: () => (c.close(), resolve(true)), onClose: (o) => !o && resolve(false) });
     });
     expect(opened).toBe(true);
+  });
+});
+
+describe('D59 — proxy without the owner\'s token', () => {
+  it('reports the owner\'s 4001 close code so the proxy can stop the 2s reconnect loop', async () => {
+    port = nextPort++;
+    ws = new WsServer(port, 'localhost', 'owner-secret', 500, () => {}, undefined, EXPECTED);
+    await ws.waitForListening();
+    const close = (token?: string) =>
+      new Promise<{ wasOpen: boolean; code?: number }>((resolve) => {
+        createPeerClient(peerUrl('localhost', port, token), { onOpen: () => {}, onClose: (wasOpen, code) => resolve({ wasOpen, code }) });
+      });
+    expect(await close()).toEqual({ wasOpen: true, code: CLOSE_BAD_TOKEN });
+    expect(await close('wrong')).toEqual({ wasOpen: true, code: CLOSE_BAD_TOKEN });
   });
 });
 

@@ -48,7 +48,7 @@ const notConnected = (detail: string): Error => new Error(`EXTENSION_NOT_CONNECT
  */
 export function createPeerClient(
   url: string,
-  hooks: { onOpen(): void; onClose(wasOpen: boolean): void },
+  hooks: { onOpen(): void; onClose(wasOpen: boolean, code?: number): void },
   timeoutMs = 30_000,
 ): PeerClient {
   const peer = new WebSocket(url);
@@ -75,7 +75,7 @@ export function createPeerClient(
     open = true;
     hooks.onOpen();
   });
-  peer.on('close', () => {
+  peer.on('close', (code: number) => {
     if (closed) return;
     closed = true;
     const wasOpen = open;
@@ -85,7 +85,7 @@ export function createPeerClient(
       entry.reject(notConnected('the owner server went away'));
     }
     pending.clear();
-    hooks.onClose(wasOpen);
+    hooks.onClose(wasOpen, code);
   });
   peer.on('error', () => {
     // 'close' follows every error — cleanup happens there
@@ -142,3 +142,8 @@ export function nextAttemptDelay(failures: number, wasOpen: boolean): number | n
 }
 
 export const MAX_PROXY_FAILURES = 8;
+
+/** Close code the owner sends on a token mismatch (same as the extension's, D30). */
+export const CLOSE_BAD_TOKEN = 4001;
+/** An owner that rejects our token is alive: retry slowly, only to take the port if it dies (D59). */
+export const TOKEN_REJECTED_RETRY_MS = 30_000;
