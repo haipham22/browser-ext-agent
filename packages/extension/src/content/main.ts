@@ -1,6 +1,7 @@
 import { ExtAgentError, isBlockedUrl, wireMessage, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import { STORAGE_KEYS, commandConfig, type PageCommand, type PageCancel, type CommandResult } from '../shared/types.js';
-import { buildSnapshot } from './snapshot.js';
+import { buildSnapshot, type SnapshotScope } from './snapshot.js';
+import { resolveElement } from './locate.js';
 import {
   clickElement,
   clickCoords,
@@ -43,8 +44,12 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
     case 'snapshot':
       return buildSnapshot(
         { sensitivePatterns: patterns, blockedSelectors: blocked, blockedDomains: config.blockedDomains },
-        (p.offset as number | undefined) ?? 0,
-        p.limit as number | undefined,
+        {
+          offset: p.offset as number | undefined,
+          limit: p.limit as number | undefined,
+          scope: p.scope as SnapshotScope | undefined,
+          root: p.ref !== undefined || p.target !== undefined ? resolveElement(p) : undefined,
+        },
       );
     case 'click':
       return clickElement(p);

@@ -14,6 +14,8 @@ function stubVisibleLayout(): void {
   });
 }
 
+const cfg = { blockedSelectors: [], sensitivePatterns: [] };
+
 describe('buildSnapshot (DOM)', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
@@ -82,10 +84,59 @@ describe('buildSnapshot (DOM)', () => {
 
   it('paginates outline with offset and limit', () => {
     document.body.innerHTML = '<h1>One</h1><h2>Two</h2><h3>Three</h3><p>Four</p>';
-    const page1 = buildSnapshot({ blockedSelectors: [], sensitivePatterns: [] }, 0, 2);
+    const page1 = buildSnapshot(cfg, { scope: 'full', offset: 0, limit: 2 });
     expect(page1.total).toBeGreaterThanOrEqual(4);
     expect(page1.nextOffset).toBe(2);
-    const page2 = buildSnapshot({ blockedSelectors: [], sensitivePatterns: [] }, 2, 10);
+    const page2 = buildSnapshot(cfg, { scope: 'full', offset: 2, limit: 10 });
     expect(page2.nextOffset).toBeNull();
+  });
+
+  it('R12: viewport scope keeps on-screen nodes + ancestors and counts the rest', () => {
+    vi.restoreAllMocks();
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ display: 'block', visibility: 'visible' } as CSSStyleDeclaration);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const top = Number(this.getAttribute('data-top') ?? 0);
+      const h = this.tagName === 'MAIN' || this.tagName === 'BODY' ? 5000 : 20;
+      return { x: 0, y: top, width: 100, height: h, top, left: 0, bottom: top + h, right: 100, toJSON: () => ({}) } as DOMRect;
+    });
+    document.body.innerHTML = `
+      <main data-top="-2000">
+        <p data-top="-500">Gone up</p>
+        <ul data-top="-10"><li data-top="-100">Up item</li><li data-top="100">Seen item</li></ul>
+        <button data-top="200">Act</button>
+        <p data-top="3000">Far down</p>
+        <p data-top="4000">Further down</p>
+      </main>`;
+    const res = buildSnapshot(cfg);
+    expect(res.scope).toBe('viewport');
+    expect(res.outline).toContain('- main');
+    expect(res.outline).toContain('- ul');
+    expect(res.outline).toContain('"Seen item"');
+    expect(res.outline).toContain('button "Act"');
+    expect(res.outline).not.toContain('Gone up');
+    expect(res.outline).not.toContain('Far down');
+    expect(res.omittedAbove).toBe(2);
+    expect(res.omittedBelow).toBe(2);
+    expect(res.outline.split('\n')[0]).toBe('↑ 2 omitted above (scroll up, or scope:"full")');
+    expect(res.outline.split('\n').at(-1)).toBe('↓ 2 omitted below (scroll down, or scope:"full")');
+    expect(buildSnapshot(cfg, { scope: 'full' }).outline).toContain('Far down');
+  });
+
+  it('R12: node budget cuts breadth-first, marks cut nodes, and a ref expands one subtree', () => {
+    document.body.innerHTML = `
+      <nav aria-label="Menu"><ul><li>A1</li><li>A2</li><li>A3</li></ul></nav>
+      <h1>Title</h1>`;
+    const res = buildSnapshot(cfg, { limit: 3 });
+    expect(res.truncated).toBe(3);
+    expect(res.outline).toContain('h1 "Title"');
+    const cutLine = res.outline.split('\n').find((l) => l.includes('truncated'))!;
+    expect(cutLine).toMatch(/- \[ref=e\d+\] ul \(truncated, 3 more\)/);
+    const ref = /ref=(e\d+)/.exec(cutLine)![1]!;
+    const ul = document.querySelector('ul')!;
+    const sub = buildSnapshot(cfg, { root: ul });
+    expect(sub.scope).toBe('subtree');
+    expect(sub.outline).toContain('"A3"');
+    expect(sub.outline).not.toContain('Title');
+    expect(ref).toMatch(/^e\d+$/);
   });
 });

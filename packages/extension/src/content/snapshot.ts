@@ -6,6 +6,7 @@ import {
 } from './redact.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
+import { applyBudget, viewPos, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -131,20 +132,38 @@ function formatNonInteractiveLine(
   return text ? `  ${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
 }
 
+export type SnapshotScope = 'viewport' | 'full';
+
+export interface SnapshotOptions {
+  offset?: number;
+  limit?: number;
+  /** 'viewport' (default): on-screen nodes + ancestors, BFS budget; 'full': every node, line paging */
+  scope?: SnapshotScope;
+  /** expand only this subtree (every node under it, BFS budget) */
+  root?: Element;
+}
+
 export function buildSnapshot(
   config: {
     sensitivePatterns: RegExp[];
     blockedSelectors: string[];
     blockedDomains?: string[];
   },
-  offset = 0,
-  limit = SNAPSHOT_PAGE_SIZE,
+  opts: SnapshotOptions = {},
 ): {
   outline: string;
   total: number;
   nextOffset: number | null;
+  scope?: SnapshotScope | 'subtree';
+  omittedAbove?: number;
+  omittedBelow?: number;
+  truncated?: number;
 } {
-  const lines: string[] = [];
+  const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
+  const entries: SnapshotEntry[] = [];
+  const push = (el: Element, depth: number, line: string): void => {
+    entries.push({ depth, line, el, pos: scope === 'viewport' && !root ? viewPos(el) : 'in' });
+  };
   visited = 0;
 
   const walkChildren = (el: Element, depth: number, suppress: boolean): void => {
@@ -162,13 +181,13 @@ export function buildSnapshot(
     if (SKIP_TAGS.has(tag) || !isVisible(el)) return;
 
     if (tag === 'iframe' || tag === 'frame') {
-      lines.push(formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
+      push(el, depth, formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
       return;
     }
 
     if (isInteractiveEl(el)) {
       const { line, suppressChildren } = formatInteractiveLine(el, tag, depth, config);
-      lines.push(line);
+      push(el, depth, line);
       walkChildren(el, depth, suppressChildren);
       return;
     }
@@ -176,15 +195,34 @@ export function buildSnapshot(
     const text = directTextOf(el, config.sensitivePatterns);
     if (shouldSkipEmptyLeaf(el, tag, text, suppressText)) return;
     const line = formatNonInteractiveLine(el, tag, depth, text, config.sensitivePatterns);
-    if (line) lines.push(line);
+    if (line) push(el, depth, line);
     walkChildren(el, depth, suppressText);
   };
 
-  walk(document.body, 0);
+  walk(root ?? document.body, 0);
+  if (root) {
+    const { lines, truncated } = applyBudget(entries, limit);
+    return { outline: lines.join('\n'), total: entries.length, nextOffset: null, scope: 'subtree', truncated };
+  }
+  if (scope === 'viewport') {
+    const { kept, above, below } = viewportFilter(entries);
+    const { lines, truncated } = applyBudget(kept, limit);
+    if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
+    if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
+    return {
+      outline: lines.join('\n'),
+      total: entries.length,
+      nextOffset: null,
+      scope,
+      omittedAbove: above,
+      omittedBelow: below,
+      truncated,
+    };
+  }
   // offset pagination: walk the full DOM before slicing so refs stay stable,
   // and the agent fetches the next page by offset (independent of scroll position)
-  const total = lines.length;
-  const page = lines.slice(offset, offset + limit);
+  const total = entries.length;
+  const page = entries.slice(offset, offset + limit).map((e) => e.line);
   const nextOffset = offset + limit < total ? offset + limit : null;
-  return { outline: page.join('\n'), total, nextOffset };
+  return { outline: page.join('\n'), total, nextOffset, scope };
 }
