@@ -264,6 +264,9 @@ function showBanner(): void {
 }
 
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
+// a browser_script that leaves a promise rejected must not take the server down (D73);
+// only the type is logged — stringifying a script's value could run its own toString
+process.on('unhandledRejection', (reason) => log.error('unhandled rejection — server keeps running', { type: typeof reason }));
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 // D60: stdio mode only — when the MCP client goes away its pipe closes; without

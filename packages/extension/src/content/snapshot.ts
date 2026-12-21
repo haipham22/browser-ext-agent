@@ -184,6 +184,10 @@ export function buildSnapshot(
     if (SKIP_TAGS.has(tag) || !isVisible(el)) return;
 
     if (tag === 'iframe' || tag === 'frame') {
+      // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)
+      const r = el.getBoundingClientRect();
+      const transparent = typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true });
+      if (transparent || r.width <= 2 || r.height <= 2) return;
       push(el, depth, formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
       return;
     }

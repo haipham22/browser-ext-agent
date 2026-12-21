@@ -19,7 +19,7 @@ export const ERROR_CODES = {
     'command targets a non-active tab — run tab_select first (or the user turns on "Also act in background tabs" in the extension popup)',
   REF_STALE: 'element ref is stale after navigation — take a new snapshot',
   ELEMENT_NOT_FOUND:
-    'element not found for the given ref/target — browser_find (exact:false) lists close matches; browser_snapshot scope:"full" shows off-screen ones',
+    'element not found for the given ref/target — an unknown/stale ref needs a new snapshot; for a target, browser_find (exact:false) lists close matches and browser_snapshot scope:"full" shows off-screen ones',
   AMBIGUOUS_TARGET:
     'target matches more than one element — narrow it (role + name, exact) or use one of the listed refs',
   ELEMENT_NOT_VISIBLE: 'element is not visible (zero size, hidden or display:none) — not performed, safe to retry',
