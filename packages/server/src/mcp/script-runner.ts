@@ -27,6 +27,7 @@ const METHODS = {
   newTab: 'tab_new',
   selectTab: 'tab_select',
   frames: 'frame_list',
+  find: 'find',
 } as const;
 
 export interface TraceEntry {

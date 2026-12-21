@@ -40,6 +40,19 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
   );
 
   server.registerTool(
+    'browser_find',
+    { description: 'List EVERY element matching a target — {role, name} / {text} / {selector}, exact:false = case-insensitive substring — as {total, matches:[{ref, role, name, rect:{x,y,w,h}, visible, inViewport}]} (first 50; [] when none). Read-only: nothing is clicked. Use it when a target is AMBIGUOUS_TARGET or to count/compare rows, then act on the ref you chose.', inputSchema: {
+      target: targetSchema,
+      tabId: z.number().int().optional(),
+      frameId: z.number().int().min(0).optional(),
+    } },
+    async ({ target, tabId, frameId }, extra) => {
+      const r = await scoped(baseCtx, extra).send('find', { target, tabId, frameId });
+      return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
+    },
+  );
+
+  server.registerTool(
     'browser_type',
     { description: `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_HELP} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot; after a submit, confirm the outcome before moving on. Result sensitive:true = a secret field — never put that value in a saved scenario (use a {{param}}).`, inputSchema: {
       ref: z.string().optional(),

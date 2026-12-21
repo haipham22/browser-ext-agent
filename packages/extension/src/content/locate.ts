@@ -2,6 +2,7 @@ import { targetSchema, type Target } from '@haipham22/browser-ext-agent-shared';
 
 import { accessibleName, ariaRole, isInteractive, isVisible, oneLine } from './a11y.js';
 import { registerRef, resolveRef } from './refs.js';
+import { viewPos } from './snapshot-scope.js';
 
 /**
  * Element lookup for page actions (ROADMAP R1): a snapshot ref, or a semantic
@@ -120,4 +121,34 @@ export function resolveElement(p: Record<string, unknown>): Element {
   if (picked.kind === 'ambiguous') throw ambiguousError(t, picked.visible);
   // a hidden-only match is handed over so the pre-checks report ELEMENT_NOT_VISIBLE
   return picked.el;
+}
+
+export const MAX_FOUND = 50;
+
+export interface FoundElement {
+  ref: string;
+  role: string;
+  name: string;
+  rect: { x: number; y: number; w: number; h: number };
+  visible: boolean;
+  inViewport: boolean;
+}
+
+/** Every match of a target (R15, D64) — `[]` when none; the agent picks, nothing is acted on. */
+export function findAll(p: Record<string, unknown>, redact: (s: string) => string): { total: number; matches: FoundElement[] } {
+  const parsed = targetSchema.safeParse(p.target);
+  if (!parsed.success) throw new Error(`INVALID_PARAMS: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+  const found = findTarget(parsed.data);
+  const matches = found.slice(0, MAX_FOUND).map((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      ref: registerRef(el),
+      role: ariaRole(el),
+      name: redact(accessibleName(el)).slice(0, 80),
+      rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+      visible: isVisible(el),
+      inViewport: viewPos(el) === 'in',
+    };
+  });
+  return { total: found.length, matches };
 }
