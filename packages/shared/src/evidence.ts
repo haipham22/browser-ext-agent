@@ -6,8 +6,8 @@ import type { ErrorCode } from './errors.js';
  * is safe. A success means dispatched and acknowledged.
  */
 export const ACTION_EVIDENCE = {
-  NOT_DISPATCHED: 'nothing reached the page — safe to retry after fixing the cause',
-  DISPATCHED_UNCONFIRMED: 'the action may have reached the page — inspect it (snapshot / wait_for) before repeating',
+  NOT_DISPATCHED: 'safe to retry once the cause is fixed',
+  DISPATCHED_UNCONFIRMED: 'may have run — check the page before repeating',
 } as const;
 export type ActionEvidence = keyof typeof ACTION_EVIDENCE;
 
@@ -27,6 +27,7 @@ const NOT_DISPATCHED_CODES: ReadonlySet<ErrorCode> = new Set([
   'FRAME_NOT_FOUND',
   'DEBUGGER_DISMISSED',
   'TAB_OWNED',
+  'PAGE_NOT_ACCESSIBLE',
   'DOMAIN_BLOCKED',
   'INVALID_URL',
   'INVALID_PARAMS',

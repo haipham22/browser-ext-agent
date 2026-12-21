@@ -61,6 +61,11 @@ export function armExpect(
           const url = tab.url || tab.pendingUrl || '';
           // window.open() first commits about:blank as "complete": wait for the real document
           if (!final && kind === 'popup' && (!url || url === 'about:blank')) return;
+          // the title often lands just after "complete": one short re-read instead of title:""
+          if (!final && kind === 'popup' && !tab.title) {
+            setTimeout(() => finish(id, true), 300);
+            return;
+          }
           dispose();
           resolve({ [kind]: view(tab, deps.isBlocked) });
         },

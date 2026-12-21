@@ -138,15 +138,22 @@ export interface FoundElement {
 export function findAll(p: Record<string, unknown>, redact: (s: string) => string): { total: number; matches: FoundElement[] } {
   const parsed = targetSchema.safeParse(p.target);
   if (!parsed.success) throw new Error(`INVALID_PARAMS: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
-  const found = findTarget(parsed.data);
-  const matches = found.slice(0, MAX_FOUND).map((el) => {
+  // visible first, by the same test click's pre-check uses — a hidden-first list is useless on link-heavy pages (dogfood)
+  const shown = (el: Element): boolean => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true }));
+  };
+  const found = findTarget(parsed.data)
+    .map((el) => ({ el, vis: shown(el) }))
+    .sort((a, b) => Number(b.vis) - Number(a.vis));
+  const matches = found.slice(0, MAX_FOUND).map(({ el, vis }) => {
     const r = el.getBoundingClientRect();
     return {
       ref: registerRef(el),
       role: ariaRole(el),
       name: redact(accessibleName(el)).slice(0, 80),
       rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
-      visible: isVisible(el),
+      visible: vis,
       inViewport: viewPos(el) === 'in',
     };
   });

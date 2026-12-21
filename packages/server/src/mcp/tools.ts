@@ -67,8 +67,9 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
       const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('snapshot', { tabId, scope, limit, offset, ref, target, frameId });
       const s = (r.result ?? {}) as SnapshotResult;
-      const outline = s.outline ?? '(empty page)';
-      return { content: [{ type: 'text', text: outline + snapshotFooter(s) }] };
+      let outline = s.outline || '(empty page — nothing visible to outline)';
+      if (!s.outline && s.total && offset) outline = `(offset ${offset} is past the last entry — the page has ${s.total})`;
+      return { content: [{ type: 'text', text: outline + snapshotFooter(s, offset) }] };
     },
   );
 
@@ -111,7 +112,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     { description: 'List the frames of the active tab: [{frameId, url, title, name}] — frameId 0 is the top page. Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.', inputSchema: { tabId: z.number().int().optional() } },
     async ({ tabId }, extra) => {
       const r = await scoped(baseCtx, extra).send('frame_list', { tabId });
-      return { content: [{ type: 'text', text: JSON.stringify(r.result, null, 1) }] };
+      return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );
 
@@ -121,7 +122,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     async (_args, extra) => {
       const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('tab_list', {});
-      return { content: [{ type: 'text', text: JSON.stringify(r.result, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );
 
@@ -165,7 +166,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     async ({ tabId, level, since }, extra) => {
       const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('console_logs', { tabId, level, since });
-      return { content: [{ type: 'text', text: JSON.stringify(r.result, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );
 

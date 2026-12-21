@@ -13,6 +13,9 @@ describe('R15 findAll', () => {
       const top = Number(this.getAttribute('data-top') ?? 10);
       return { x: 5, y: top, width: 50, height: 20, top, left: 5, bottom: top + 20, right: 55, toJSON: () => ({}) } as DOMRect;
     });
+    vi.spyOn(Element.prototype, 'checkVisibility').mockImplementation(function (this: Element) {
+      return !(this as HTMLElement).hidden;
+    });
   });
 
   it('lists every match with ref, rect, visibility; [] when none; names redacted', () => {
@@ -25,15 +28,16 @@ describe('R15 findAll', () => {
     const redact = (s: string) => s.replace(/sk-[a-z]+/g, '[redacted]');
     const r = findAll({ target: { role: 'button', name: 'buy', exact: false } }, redact);
     expect(r.total).toBe(4);
+    // visible first (click's own test), hidden last
     expect(r.matches.map((m) => [m.visible, m.inViewport])).toEqual([
       [true, true],
       [true, false],
-      [false, true],
       [true, true],
+      [false, true],
     ]);
     expect(r.matches[0]).toMatchObject({ role: 'button', name: 'Buy', rect: { x: 5, y: 10, w: 50, h: 20 } });
     expect(r.matches[0]!.ref).toMatch(/^e\d+$/);
-    expect(r.matches[3]!.name).toBe('Buy [redacted]');
+    expect(r.matches[2]!.name).toBe('Buy [redacted]');
     expect(findAll({ target: { role: 'link', name: 'Nope' } }, redact)).toEqual({ total: 0, matches: [] });
     expect(() => findAll({ target: {} }, redact)).toThrow(/INVALID_PARAMS/);
   });

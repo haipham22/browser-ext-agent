@@ -111,6 +111,7 @@ const focus = createFocusEmulation(
 // never returns (R5 E2E: 1 of 4), while a plain capture of a hidden tab returned 4 of 4
 const FOCUS_ACTIONS = new Set(['click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'eval_js', 'attach_files']);
 const BACKGROUND_CAPTURE_MS = 8_000;
+const EVAL_TIMEOUT_MS = 25_000;
 
 /** Lane = the tab the command will act on, resolved when it arrives. */
 async function laneFor(cmd: Command): Promise<string | null> {
@@ -220,8 +221,10 @@ async function handleApplyConfig(cmd: Command): Promise<void> {
 }
 
 function toCommandError(e: unknown): { code: string; message: string } {
-  const code =
+  let code =
     e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
+  // chrome.tabs.* on a closed/unknown tab: not a timeout (dogfood)
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /^No tab with id/i.test(e.message)) code = 'TAB_NOT_FOUND';
   let message: string;
   if (e instanceof ExtAgentError) message = wireMessage(e);
   else if (e instanceof Error) message = e.message;
@@ -654,6 +657,8 @@ async function sendToPage(tabId: number, command: PageCommand, frameId = 0): Pro
       await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
+      // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
+      if (/cannot access|cannot be scripted|cannot script/i.test(m)) throw new PageError('PAGE_NOT_ACCESSIBLE', `${m} (not performed)`);
       if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
       throw e;
     }
@@ -749,10 +754,13 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
   // releasing the last hold detaches, which aborts a pending Runtime.evaluate
   // (e.g. a never-settling promise); the rejection answers the caller at once
   let onAbort = (): void => {};
+  let terminating = false;
   const aborted = new Promise<never>((_, reject) => {
     onAbort = (): void => {
-      release();
-      reject(new PageError('COMMAND_CANCELLED', 'eval_js cancelled'));
+      // a busy loop keeps the page frozen after a detach: stop the script itself first, detach after (dogfood)
+      terminating = true;
+      void chrome.debugger.sendCommand(target, 'Runtime.terminateExecution').catch(() => undefined).finally(release);
+      reject(new PageError('COMMAND_CANCELLED', 'eval_js cancelled — the page script was terminated'));
     };
   });
   signal.addEventListener('abort', onAbort, { once: true });
@@ -761,8 +769,17 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
       expression,
       returnByValue: true,
       awaitPromise: true,
+      // V8 itself stops a busy loop: a terminate sent over chrome.debugger queues behind the busy evaluate,
+      // so without this a `while(true)` froze the tab for good (dogfood). Under the server's 30 s dispatch timeout.
+      timeout: EVAL_TIMEOUT_MS,
     });
-    const r = (await Promise.race([openDialogs.guard(tabId, evaluation), aborted])) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } };
+    const guarded = openDialogs.guard(tabId, evaluation).catch((e: unknown) => {
+      if (Date.now() - started >= EVAL_TIMEOUT_MS - 50) {
+        throw new PageError('EVAL_FAILED', `the expression ran ${EVAL_TIMEOUT_MS / 1000}s and was terminated (busy loop?) — the page is responsive again`);
+      }
+      throw e;
+    });
+    const r = (await Promise.race([guarded, aborted])) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } };
     if (r.exceptionDetails) {
       throw new PageError(
         'EVAL_FAILED',
@@ -773,7 +790,7 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
     return withHandledDialog(tabId, started, { value: typeof v === 'string' ? v : JSON.stringify(v) ?? 'undefined' });
   } finally {
     signal.removeEventListener('abort', onAbort);
-    release();
+    if (!terminating) release();
   }
 }
 

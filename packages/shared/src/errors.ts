@@ -18,7 +18,8 @@ export const ERROR_CODES = {
   TAB_NOT_ACTIVE:
     'command targets a non-active tab — run tab_select first (or the user turns on "Also act in background tabs" in the extension popup)',
   REF_STALE: 'element ref is stale after navigation — take a new snapshot',
-  ELEMENT_NOT_FOUND: 'element not found for the given ref/target',
+  ELEMENT_NOT_FOUND:
+    'element not found for the given ref/target — browser_find (exact:false) lists close matches; browser_snapshot scope:"full" shows off-screen ones',
   AMBIGUOUS_TARGET:
     'target matches more than one element — narrow it (role + name, exact) or use one of the listed refs',
   ELEMENT_NOT_VISIBLE: 'element is not visible (zero size, hidden or display:none) — not performed, safe to retry',
@@ -29,6 +30,8 @@ export const ERROR_CODES = {
     'the control was changed but does not hold the requested state afterwards (page reverted it) — inspect before retrying',
   DIALOG_OPEN:
     'a JS dialog (alert/confirm/prompt) is open and blocks the page — it opened before browser_handle_dialog was armed, so the user must answer it in the browser; next time arm browser_handle_dialog before the action',
+  PAGE_NOT_ACCESSIBLE:
+    'the extension cannot read or act on this page (about:, chrome://, data:, the Web Store, other extensions) — not performed; navigate to an http(s) page first',
   TAB_OWNED:
     'another agent session is driving this tab — not performed; open your own tab (browser_tab_new) or wait; reading it (snapshot / find) still works',
   DEBUGGER_DISMISSED:
