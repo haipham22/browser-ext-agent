@@ -2,7 +2,7 @@
 type: roadmap
 tier: T0
 status: ACTIVE
-last_reviewed: "2026-12-10"
+last_reviewed: "2026-12-21"
 ---
 
 # ROADMAP — browser-ext-agent
@@ -31,7 +31,12 @@ last_reviewed: "2026-12-10"
 
 ## 2. Backlog
 
-_Empty — every item from the upstream review has shipped._
+Items tagged `[next-ext]` ship with the next extension bump (`packages/extension/public/manifest.json`) —
+check this list before every extension release and clear the tag once shipped.
+
+| Item | What | Why | Tag |
+|---|---|---|---|
+| R11 | Popup token field reflects D59: label "Token (optional)", placeholder "Only if the server runs with --token" (`packages/extension/popup/popup.html:84-85`); keep the 4001 "server rejected the token" message | Server token is off by default since D59 (server 0.5.0); the popup still says "Paste token from server banner", which no longer prints one by default | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
