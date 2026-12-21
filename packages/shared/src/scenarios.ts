@@ -108,10 +108,10 @@ function targetText(p: Record<string, unknown>): string {
  * checks them against values it saw typed into sensitive fields (D8).
  */
 export function typedLiterals(steps: ScenarioStep[]): { step: number; text: string }[] {
+  const literal = (s: ScenarioStep): s is ScenarioStep & { params: { text: string } } =>
+    s.action === 'type' && typeof s.params.text === 'string' && s.params.text !== '';
   return steps.flatMap((s, i) =>
-    s.action === 'type' && typeof s.params.text === 'string' && s.params.text !== '' && !hasPlaceholder(s.params.text)
-      ? [{ step: i + 1, text: s.params.text }]
-      : [],
+    literal(s) && !hasPlaceholder(s.params.text) ? [{ step: i + 1, text: s.params.text }] : [],
   );
 }
 

@@ -49,7 +49,10 @@ export function armExpect(
     let started = false;
     const timer = setTimeout(() => {
       // the popup DID open but never left about:blank (window.open + document.write) — report it as is
-      if (kind === 'popup' && watched !== null) return finish(watched, true);
+      if (kind === 'popup' && watched !== null) {
+        finish(watched, true);
+        return;
+      }
       dispose();
       const what = kind === 'popup' && watched === null ? 'no new tab opened' : `the ${kind} did not finish loading`;
       reject(deps.fail('WAIT_TIMEOUT', `expect ${kind}: ${what} within ${timeoutMs}ms — the action WAS dispatched; do not repeat it, inspect the page/tabs first`));
@@ -108,14 +111,19 @@ export function armExpect(
  * Wrap a click/press dispatch. A dispatch error passes through untouched (the
  * action failed before or while dispatching — its own error says whether a retry is safe).
  */
+export interface ExpectSpec {
+  kind: ExpectKind | undefined;
+  tabId: number;
+  timeoutMs?: number;
+}
+
 export async function withExpect<T>(
   deps: ExpectDeps,
-  kind: ExpectKind | undefined,
-  tabId: number,
-  timeoutMs: number | undefined,
+  spec: ExpectSpec,
   signal: AbortSignal,
   dispatch: () => Promise<T>,
 ): Promise<T | Record<string, unknown>> {
+  const { kind, tabId, timeoutMs } = spec;
   if (!kind) return dispatch();
   const armed = armExpect(deps, kind, tabId, timeoutMs ?? DEFAULT_EXPECT_MS, signal);
   let result: T;

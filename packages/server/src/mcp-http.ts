@@ -176,8 +176,14 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'https://localhost');
-    if (url.pathname !== MCP_HTTP_PATH) { rpcError(res, 404, 'not found'); return; }
-    if (req.headers.origin) { rpcError(res, 403, 'cross-origin requests are not allowed'); return; }
+    if (url.pathname !== MCP_HTTP_PATH) {
+      rpcError(res, 404, 'not found');
+      return;
+    }
+    if (req.headers.origin) {
+      rpcError(res, 403, 'cross-origin requests are not allowed');
+      return;
+    }
     if (opts.token && !bearerOk(req.headers.authorization, opts.token)) {
       rpcError(res, 401, 'missing or invalid bearer token', { 'www-authenticate': 'Bearer' });
       return;
@@ -192,9 +198,15 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
       return;
     }
     if (req.method === 'GET' || req.method === 'DELETE') {
-      if (!sessionId) { rpcError(res, 400, 'missing mcp-session-id'); return; }
+      if (!sessionId) {
+        rpcError(res, 400, 'missing mcp-session-id');
+        return;
+      }
       const t = session(sessionId, res);
-      if (!t) { rpcError(res, 404, 'unknown session'); return; }
+      if (!t) {
+        rpcError(res, 404, 'unknown session');
+        return;
+      }
       await t.handleRequest(req, res);
       return;
     }

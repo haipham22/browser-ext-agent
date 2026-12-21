@@ -59,12 +59,17 @@ export function viewPos(el: Element): ViewPos {
   return makeViewPos()(el);
 }
 
+/** Pop the outline-ancestor stack down to the parent of an entry at `depth`. */
+function popTo(stack: number[], entries: SnapshotEntry[], depth: number): void {
+  while (stack.length && entries[stack.at(-1)!]!.depth >= depth) stack.pop();
+}
+
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
 export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number } {
   const keep = Array.from({ length: entries.length }, () => false);
   const stack: number[] = [];
   for (const [i, e] of entries.entries()) {
-    while (stack.length && entries[stack.at(-1)!]!.depth >= e.depth) stack.pop();
+    popTo(stack, entries, e.depth);
     if (e.pos === 'in') {
       keep[i] = true;
       for (let s = stack.length - 1; s >= 0 && !keep[stack[s]!]; s--) keep[stack[s]!] = true;
@@ -76,9 +81,8 @@ export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[
   const kept: SnapshotEntry[] = [];
   for (const [i, e] of entries.entries()) {
     if (keep[i]) kept.push(e);
-    else if (e.pos === 'off') continue;
     else if (e.pos === 'above') above++;
-    else below++;
+    else if (e.pos !== 'off') below++;
   }
   return { kept, above, below };
 }
@@ -101,7 +105,7 @@ export function applyBudget(entries: SnapshotEntry[], limit: number): { lines: s
   const stack: number[] = [];
   let orphans = 0;
   for (const [i, e] of entries.entries()) {
-    while (stack.length && entries[stack.at(-1)!]!.depth >= e.depth) stack.pop();
+    popTo(stack, entries, e.depth);
     if (keep.has(i)) {
       stack.push(i);
       continue;

@@ -112,6 +112,10 @@ const focus = createFocusEmulation(
 const FOCUS_ACTIONS = new Set(['click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'eval_js', 'attach_files']);
 const BACKGROUND_CAPTURE_MS = 8_000;
 const EVAL_TIMEOUT_MS = 25_000;
+const JOURNAL_LOG = 'run journal';
+const CDP_KEY = 'Input.dispatchKeyEvent';
+const CDP_MOUSE = 'Input.dispatchMouseEvent';
+const CDP_EVALUATE = 'Runtime.evaluate';
 
 /** Lane = the tab the command will act on, resolved when it arrives. */
 async function laneFor(cmd: Command): Promise<string | null> {
@@ -195,7 +199,7 @@ const conn = createConnection({
       // queued by a dead runner never runs later (R9, D44)
       queue.cancelAll();
       // the runner lives in the server: without the socket no step result can reach it
-      void runs.interruptOpen(`connection to the server lost (${status})`).catch((e) => console.error('run journal', e));
+      void runs.interruptOpen(`connection to the server lost (${status})`).catch((e) => console.error(JOURNAL_LOG, e));
     }
     if (status !== 'disconnected' || prevConnStatus != null) activity.note(status);
     prevConnStatus = status;
@@ -232,6 +236,24 @@ function toCommandError(e: unknown): { code: string; message: string } {
   return { code, message };
 }
 
+/** Server-internal frames, never answered: true when cmd was one of them. */
+async function handleInternalFrame(cmd: Command): Promise<boolean> {
+  switch (cmd.action) {
+    case 'apply_config':
+      await handleApplyConfig(cmd);
+      return true;
+    case 'session_end':
+      if (typeof cmd.params?.session === 'string') tabOwners.release(cmd.params.session);
+      return true;
+    case 'cancel':
+      // server gave up (timeout / agent abort): skip if queued, stop waits if running
+      queue.cancel(typeof cmd.params?.id === 'string' ? cmd.params.id : '');
+      return true;
+    default:
+      return false;
+  }
+}
+
 async function handleServerMessage(raw: string): Promise<void> {
   let cmd: Command;
   try {
@@ -239,19 +261,7 @@ async function handleServerMessage(raw: string): Promise<void> {
   } catch {
     return;
   }
-  if (cmd.action === 'apply_config') {
-    await handleApplyConfig(cmd);
-    return;
-  }
-  if (cmd.action === 'session_end') {
-    if (typeof cmd.params?.session === 'string') tabOwners.release(cmd.params.session);
-    return;
-  }
-  if (cmd.action === 'cancel') {
-    // server gave up (timeout / agent abort): skip if queued, stop waits if running
-    queue.cancel(typeof cmd.params?.id === 'string' ? cmd.params.id : '');
-    return;
-  }
+  if (await handleInternalFrame(cmd)) return;
   let response: { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
   const logId = shouldLog(cmd.action) ? activity.start(cmd) : null;
   let journaled = false;
@@ -266,7 +276,7 @@ async function handleServerMessage(raw: string): Promise<void> {
       return routeWithFocus(cmd, signal);
     });
     // the step already acted on the page: a journal write failure must not turn it into an error
-    if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error('run journal', err));
+    if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error(JOURNAL_LOG, err));
     response = { id: cmd.id, ok: true, result };
     if (cmd.action === 'type' && (result as { sensitive?: boolean } | undefined)?.sensitive && typeof cmd.params?.text === 'string') {
       await rememberSecretTyped(cmd.params.text);
@@ -276,7 +286,7 @@ async function handleServerMessage(raw: string): Promise<void> {
     const error = toCommandError(e);
     response = { id: cmd.id, ok: false, error };
     if (logId) activity.finish(logId, { ok: false, error: error.message });
-    if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error('run journal', err));
+    if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error(JOURNAL_LOG, err));
   }
   conn.send(JSON.stringify(response));
 }
@@ -406,7 +416,7 @@ async function expecting(p: Record<string, unknown>, signal: AbortSignal, dispat
   const kind = p.expect as ExpectKind | undefined;
   if (kind !== undefined && !EXPECT_KINDS.includes(kind)) throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
   const tabId = kind ? await getPageTabId(p) : 0;
-  return withExpect(expectDeps, kind, tabId, p.expectTimeoutMs as number | undefined, signal, dispatch);
+  return withExpect(expectDeps, { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined }, signal, dispatch);
 }
 
 async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
@@ -731,7 +741,7 @@ async function press(cmdId: string, p: Record<string, unknown>, signal: AbortSig
       nativeVirtualKeyCode: k.keyCode,
     };
     const send = (params: Record<string, unknown>): Promise<unknown> =>
-      openDialogs.guard(tabId, chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...base, ...params }));
+      openDialogs.guard(tabId, chrome.debugger.sendCommand({ tabId }, CDP_KEY, { ...base, ...params }));
     await send(k.text ? { type: 'keyDown', text: k.text, unmodifiedText: k.text } : { type: 'rawKeyDown' });
     await send({ type: 'keyUp' });
   } finally {
@@ -767,7 +777,7 @@ async function evalJs(tabId: number, expression: string, signal: AbortSignal): P
   });
   signal.addEventListener('abort', onAbort, { once: true });
   try {
-    const evaluation = chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
+    const evaluation = chrome.debugger.sendCommand(target, CDP_EVALUATE, {
       expression,
       returnByValue: true,
       awaitPromise: true,
@@ -820,12 +830,12 @@ async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknow
     clickedRef = coords.ref;
     // last point where nothing was dispatched yet — cancelled here = not performed
     if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the click was dispatched');
-    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+    await chrome.debugger.sendCommand(target, CDP_MOUSE, {
       type: 'mouseMoved',
       x: coords.x,
       y: coords.y,
     });
-    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+    await chrome.debugger.sendCommand(target, CDP_MOUSE, {
       type: 'mousePressed',
       x: coords.x,
       y: coords.y,
@@ -835,7 +845,7 @@ async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknow
     // the release runs the page's click handler — an unarmed dialog blocks it
     await openDialogs.guard(
       tabId,
-      chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+      chrome.debugger.sendCommand(target, CDP_MOUSE, {
         type: 'mouseReleased',
         x: coords.x,
         y: coords.y,
@@ -866,7 +876,7 @@ async function trustedScroll(
   try {
     if (signal?.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before scrolling');
     const readY = () =>
-      chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
+      chrome.debugger.sendCommand(target, CDP_EVALUATE, {
         expression: 'String(scrollY)',
         returnByValue: true,
       }) as Promise<{ result?: { value?: string } }>;
@@ -877,14 +887,14 @@ async function trustedScroll(
       const vk = direction === 'up' ? 33 : 34;
       const presses = Math.max(1, Math.round((amount ?? 600) / 600));
       for (let i = 0; i < presses; i++) {
-        await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+        await chrome.debugger.sendCommand(target, CDP_KEY, {
           type: 'rawKeyDown',
           windowsVirtualKeyCode: vk,
           nativeVirtualKeyCode: vk,
           key,
           code: key,
         });
-        await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+        await chrome.debugger.sendCommand(target, CDP_KEY, {
           type: 'keyUp',
           windowsVirtualKeyCode: vk,
           nativeVirtualKeyCode: vk,
@@ -893,13 +903,13 @@ async function trustedScroll(
         });
       }
     } else {
-      const dims = (await chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
+      const dims = (await chrome.debugger.sendCommand(target, CDP_EVALUATE, {
         expression: 'JSON.stringify({w: innerWidth, h: innerHeight})',
         returnByValue: true,
       })) as { result?: { value?: string } };
       const { w = 800, h = 600 } = JSON.parse(dims.result?.value ?? '{}');
       const delta = (direction === 'up' ? -1 : 1) * (amount ?? 600);
-      await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+      await chrome.debugger.sendCommand(target, CDP_MOUSE, {
         type: 'mouseWheel',
         x: Math.round(w / 2),
         y: Math.round(h / 2),
@@ -966,7 +976,7 @@ async function syncConnection(userGesture: boolean): Promise<void> {
 // MV3 service workers disallow top-level await; run async wake-up tasks via a sync entrypoint
 function bootstrap(): void {
   // a run still "running" on SW start lost its worker (and its socket) mid-step
-  void runs.interruptOpen('extension service worker restarted mid-run').catch((e) => console.error('run journal', e));
+  void runs.interruptOpen('extension service worker restarted mid-run').catch((e) => console.error(JOURNAL_LOG, e));
   // worker wake-up: reconnect right away if the user still has it enabled
   void syncConnection(false);
 }
