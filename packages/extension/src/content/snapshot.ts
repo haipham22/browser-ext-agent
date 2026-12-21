@@ -26,6 +26,8 @@ const STRUCTURAL_TAGS = new Set([
   'section',
 ]);
 const MAX_TEXT = 80;
+const ARIA_LABEL = 'aria-label';
+const TEXT_LEAF_TAGS = new Set(['p', 'li', 'span']);
 // No depth cap: modern sites nest 40+ levels (tinhte 16, Facebook 40) and a
 // fixed cap silently drops content per-site. Guard total work instead —
 // only interactive/text-bearing nodes print, so depth itself costs no noise.
@@ -62,8 +64,8 @@ function formatFrameLine(f: HTMLIFrameElement, tag: string, depth: number, block
 }
 
 function directTextOf(el: Element, patterns: RegExp[]): string {
-  const raw = el.hasAttribute('aria-label')
-    ? el.getAttribute('aria-label')!
+  const raw = el.hasAttribute(ARIA_LABEL)
+    ? el.getAttribute(ARIA_LABEL)!
     : oneLine(
         Array.from(el.childNodes)
           .filter((n) => n.nodeType === 3)
@@ -76,7 +78,7 @@ function directTextOf(el: Element, patterns: RegExp[]): string {
 function shouldSkipEmptyLeaf(el: Element, tag: string, text: string, suppressText: boolean): boolean {
   // element already printed a name -> only drop truly empty leaf descendants
   if (!suppressText || el.children.length > 0 || text) return false;
-  return !STRUCTURAL_TAGS.has(tag) && !TEXT_TAGS.has(tag) && tag !== 'p' && tag !== 'li' && tag !== 'span';
+  return !STRUCTURAL_TAGS.has(tag) && !TEXT_TAGS.has(tag) && !TEXT_LEAF_TAGS.has(tag);
 }
 
 function formatInteractiveLine(
@@ -114,7 +116,7 @@ function formatNonInteractiveLine(
 ): string | null {
   const pad = '  '.repeat(depth);
   if (STRUCTURAL_TAGS.has(tag)) {
-    const shallow = oneLine(el.getAttribute('aria-label') ?? '');
+    const shallow = oneLine(el.getAttribute(ARIA_LABEL) ?? '');
     const suffix = shallow ? ` "${shallow.slice(0, MAX_TEXT)}"` : '';
     if (tag === 'form' || tag === 'table' || tag === 'details') {
       return `${pad}- [ref=${registerRef(el)}] ${tag}${suffix}`;
@@ -124,7 +126,7 @@ function formatNonInteractiveLine(
   if (TEXT_TAGS.has(tag) && text) {
     return `${pad}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`;
   }
-  if (tag === 'p' || tag === 'li' || tag === 'span') {
+  if (TEXT_LEAF_TAGS.has(tag)) {
     const ownText = text || (el.children.length === 0 ? (el.textContent ?? '') : '');
     const t = redactText(oneLine(ownText), patterns);
     return t ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
@@ -186,8 +188,7 @@ export function buildSnapshot(
     if (tag === 'iframe' || tag === 'frame') {
       // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)
       const r = el.getBoundingClientRect();
-      const transparent = typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true });
-      if (transparent || r.width <= 2 || r.height <= 2) return;
+      if (r.width <= 2 || r.height <= 2 || el.checkVisibility?.({ opacityProperty: true }) === false) return;
       push(el, depth, formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
       return;
     }

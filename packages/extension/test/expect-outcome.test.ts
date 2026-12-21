@@ -37,7 +37,7 @@ describe('R13 expect navigation/popup', () => {
   it('navigation: armed before dispatch, returns the loaded url', async () => {
     const f = fakeTabs();
     f.tabs.set(1, { id: 1, url: 'https://a.test/', status: 'complete' });
-    const r = await withExpect(f.deps, 'navigation', 1, 1000, signal(), async () => {
+    const r = await withExpect(f.deps, { kind: 'navigation', tabId: 1, timeoutMs: 1000 }, signal(), async () => {
       // a fast navigation that finishes before dispatch returns is still caught
       f.update(1, { status: 'loading', url: 'https://a.test/next' });
       f.update(1, { status: 'complete' });
@@ -50,7 +50,7 @@ describe('R13 expect navigation/popup', () => {
 
   it('popup: new tab with openerTabId, blocked domain reported by id only', async () => {
     const f = fakeTabs();
-    const p = withExpect(f.deps, 'popup', 1, 1000, signal(), async () => ({ clicked: 'e2' }));
+    const p = withExpect(f.deps, { kind: 'popup', tabId: 1, timeoutMs: 1000 }, signal(), async () => ({ clicked: 'e2' }));
     f.create({ id: 9, openerTabId: 2, status: 'loading' }); // someone else's tab: ignored
     f.create({ id: 7, openerTabId: 1, status: 'loading' });
     f.update(7, { url: 'https://new.test/', title: 'New' } as { url: string });
@@ -58,7 +58,7 @@ describe('R13 expect navigation/popup', () => {
     expect(await p).toMatchObject({ popup: { tabId: 7, url: 'https://new.test/' } });
 
     const g = fakeTabs();
-    const q = withExpect(g.deps, 'popup', 1, 1000, signal(), async () => ({}));
+    const q = withExpect(g.deps, { kind: 'popup', tabId: 1, timeoutMs: 1000 }, signal(), async () => ({}));
     g.create({ id: 8, openerTabId: 1, status: 'complete', url: 'https://bank.example/x' });
     expect(await q).toEqual({ popup: { tabId: 8, blocked: true } });
   });
@@ -67,14 +67,14 @@ describe('R13 expect navigation/popup', () => {
     const f = fakeTabs();
     let calls = 0;
     await expect(
-      withExpect(f.deps, 'popup', 1, 50, signal(), async () => {
+      withExpect(f.deps, { kind: 'popup', tabId: 1, timeoutMs: 50 }, signal(), async () => {
         calls++;
         return {};
       }),
     ).rejects.toThrow(/WAIT_TIMEOUT: .*WAS dispatched/);
     expect(calls).toBe(1); // never re-dispatched
     await expect(
-      withExpect(f.deps, 'navigation', 1, 1000, signal(), async () => {
+      withExpect(f.deps, { kind: 'navigation', tabId: 1, timeoutMs: 1000 }, signal(), async () => {
         throw new Error('ELEMENT_OBSCURED: covered');
       }),
     ).rejects.toThrow('ELEMENT_OBSCURED');
@@ -85,14 +85,14 @@ describe('R13 expect navigation/popup', () => {
 describe('R13 popup via window.open', () => {
   it('skips the initial about:blank commit, reports the opened tab on timeout', async () => {
     const f = fakeTabs();
-    const p = withExpect(f.deps, 'popup', 1, 1000, signal(), async () => ({}));
+    const p = withExpect(f.deps, { kind: 'popup', tabId: 1, timeoutMs: 1000 }, signal(), async () => ({}));
     f.create({ id: 5, openerTabId: 1, status: 'complete', url: 'about:blank' });
     f.update(5, { status: 'loading', url: 'https://real.test/' });
     f.update(5, { status: 'complete' });
     expect(await p).toMatchObject({ popup: { tabId: 5, url: 'https://real.test/' } });
 
     const g = fakeTabs();
-    const q = withExpect(g.deps, 'popup', 1, 60, signal(), async () => ({}));
+    const q = withExpect(g.deps, { kind: 'popup', tabId: 1, timeoutMs: 60 }, signal(), async () => ({}));
     g.create({ id: 6, openerTabId: 1, status: 'complete', url: 'about:blank' });
     expect(await q).toMatchObject({ popup: { tabId: 6, url: 'about:blank' } });
   });

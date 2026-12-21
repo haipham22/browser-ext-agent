@@ -105,7 +105,9 @@ export async function sendAction(
     return await ctx.send(action, params);
   } catch (e) {
     const code = codeOf(e);
-    const raw = e instanceof ExtAgentError ? (e.detail ?? '') : e instanceof Error ? e.message : String(e);
+    let raw: string;
+    if (e instanceof ExtAgentError) raw = e.detail ?? '';
+    else raw = e instanceof Error ? e.message : String(e);
     const ev = code ? actionEvidence(code, raw) : 'DISPATCHED_UNCONFIRMED';
     const tagged = `${raw ? raw + ' ' : ''}[evidence: ${ev} — ${ACTION_EVIDENCE[ev]}]`;
     if (code) throw new ExtAgentError(code, tagged);
