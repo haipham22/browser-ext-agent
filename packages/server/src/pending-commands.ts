@@ -44,7 +44,7 @@ export class PendingCommands {
   }
 
   failAll(code: string): void {
-    for (const id of [...this.entries.keys()]) this.fail(id, code);
+    for (const id of this.entries.keys()) this.fail(id, code); // deleting the current key while iterating a Map is safe
   }
 
   private take(id: string): PendingEntry | undefined {
