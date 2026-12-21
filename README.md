@@ -57,7 +57,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_wait_for` | Wait for text or a selector to appear |
 | `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome) |
 | `browser_scenario` | Multi-step flow server-side; returns per-step summaries + a JS `extract` — the context saver |
-| `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first |
+| `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first; click/press take `expect: "navigation" \| "popup"` to wait for (and return) the page or new tab they open |
 | `browser_select_option` / `browser_set_checked` | Native `<select>` options; checkbox / radio / switch to a state — both read back |
 | `browser_handle_dialog` | Arm the answer to the next alert / confirm / prompt / beforeunload before the action that opens it |
 | `browser_attach_files` + `browser_attach_inbox` / `browser_unstage_files` | Attach local files to a file input, or paste / drop them into a chat box — no file picker, no clipboard, works in background tabs. By default each agent session gets a private staging inbox: the agent copies files there and passes the names (no config). With `--attach-dir` the server reads from those folders instead |
