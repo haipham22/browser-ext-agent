@@ -163,7 +163,7 @@ function scriptContext(session: ScriptSession, timeoutMs: number): vm.Context {
   // null prototype: the sandbox object is the script's `this`/globalThis — a host {} hands out the host Object/Function
   const context = vm.createContext(Object.create(null) as object, { name: 'browser_script', codeGeneration: { strings: false, wasm: false } });
   // the host callbacks live only in the bootstrap's closure (dogfood: shell access via this.constructor.constructor)
-  (vm.runInContext(CONTEXT_BOOTSTRAP, context, { timeout: 1000 }) as (b: typeof bridge, l: typeof log, s: typeof sleep, m: string) => void)(
+  (vm.runInContext(CONTEXT_BOOTSTRAP, context, { timeout: 1000 }) as (b: typeof bridge, l: typeof log, s: typeof sleep, m: string) => void)( // NOSONAR S1523 — fixed bootstrap source from script-context-sources.ts
     bridge,
     log,
     sleep,
@@ -174,7 +174,7 @@ function scriptContext(session: ScriptSession, timeoutMs: number): vm.Context {
 
 /** Run the script; its value or its own throw come back as text serialized inside the vm. */
 async function evaluate(context: vm.Context, code: string, timeoutMs: number, stop: Promise<never>): Promise<unknown> {
-  const script = new vm.Script(`(async () => {\n${code}\n})().then((v) => { __bea.out = v; }, (e) => { __bea.err = e; __bea.failed = true; });`, {
+  const script = new vm.Script(`(async () => {\n${code}\n})().then((v) => { __bea.out = v; }, (e) => { __bea.err = e; __bea.failed = true; });`, { // NOSONAR S1523 — running the agent's script is the tool's purpose (D63); sandbox per D73
     filename: 'browser_script.js',
     lineOffset: -1,
   });
@@ -182,7 +182,7 @@ async function evaluate(context: vm.Context, code: string, timeoutMs: number, st
   const run = script.runInContext(context, { timeout: Math.min(timeoutMs, 10_000) }) as Promise<unknown>;
   await Promise.race([run, stop]);
   // serialized inside the vm under a timeout: a script's own toJSON / toString / getters must not run on the server thread
-  const packed: unknown = vm.runInContext(CONTEXT_SERIALIZE, context, { timeout: 1000 });
+  const packed: unknown = vm.runInContext(CONTEXT_SERIALIZE, context, { timeout: 1000 }); // NOSONAR S1523 — fixed serializer source from script-context-sources.ts
   const out = typeof packed === 'string' ? (JSON.parse(packed) as { result?: unknown; failed?: boolean; error?: string }) : { failed: true, error: 'result could not be read' };
   if (out.failed) throw new ScriptError(String(out.error));
   return out.result ?? null;
