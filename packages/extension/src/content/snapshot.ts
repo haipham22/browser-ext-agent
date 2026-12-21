@@ -6,7 +6,7 @@ import {
 } from './redact.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
-import { applyBudget, viewPos, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
+import { applyBudget, makeViewPos, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -161,6 +161,7 @@ export function buildSnapshot(
 } {
   const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
   const entries: SnapshotEntry[] = [];
+  const viewPos = makeViewPos();
   const push = (el: Element, depth: number, line: string): void => {
     entries.push({ depth, line, el, pos: scope === 'viewport' && !root ? viewPos(el) : 'in' });
   };

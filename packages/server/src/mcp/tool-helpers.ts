@@ -78,6 +78,9 @@ export function sessionTag(sessionId: string): string {
   return createHash('sha256').update(sessionId).digest('hex').slice(0, 12);
 }
 
+/** R25: the full rules live once, in browser_click (and the MCP instructions) — the tool list was ~30k chars. */
+export const TARGET_SEE_CLICK = 'Element: ref or target, same rules as browser_click.';
+
 export const TARGET_HELP =
   'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). exact defaults to true. An action error carries [evidence: NOT_DISPATCHED] (nothing reached the page, safe to retry) or [evidence: DISPATCHED_UNCONFIRMED] (inspect before repeating).';
 

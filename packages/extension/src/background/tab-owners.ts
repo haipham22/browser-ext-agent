@@ -8,7 +8,8 @@ import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
  * In memory only: an SW restart drops every claim (fail open, like D35's queue).
  */
 
-export const OWNER_IDLE_MS = 10 * 60_000;
+// short on purpose: an agent that restarts gets a NEW session and must not be locked out of its own tab for long (dogfood)
+export const OWNER_IDLE_MS = 60_000;
 
 /** Commands that change a page or a tab — the ones a claim protects. */
 export const OWNED_ACTIONS: ReadonlySet<string> = new Set([

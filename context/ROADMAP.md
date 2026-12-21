@@ -37,7 +37,12 @@ last_reviewed: "2026-12-21"
 | R18 | Store gate in CI before the `cws` job (`scripts/check-store-bundle.mjs` + pinned storecheck 0.1.0), readable unminified extension output, zod Function sinks shipped inert `[next-ext]` | D67 |
 | R20 | Dismissed "is being debugged" banner → `DEBUGGER_DISMISSED`, no silent re-attach until the user toggles the extension `[next-ext]` | D69 |
 | R11 | Popup token field reflects D59: "Token (optional)", placeholder "Only if the server runs with --token" `[next-ext]` | D59 |
-| R19 | Tab ownership per MCP session: first page/tab change claims the tab, other sessions refused `TAB_OWNED` (reads open), released on session close / tab close / 10 min idle `[next-ext]` | D70 |
+| R19 | Tab ownership per MCP session: first page/tab change claims the tab, other sessions refused `TAB_OWNED` (reads open), released on session close / tab close / 60 s idle `[next-ext]` | D70 |
+| R21 | `expect` on `browser_type` (submit returns the new URL) `[next-ext]` | D72 |
+| R22 | Strict scenario steps (unknown keys refused up front) | D72 |
+| R23 | Viewport scope clips by scroll containers; unrendered content (closed `<details>`) leaves snapshots `[next-ext]` | D72 |
+| R24 | Web-component roles (`sl-button` → button), host + inner control count once `[next-ext]` | D72 |
+| R25 | Tool list trimmed: target/expect rules once (browser_click + instructions) | D72 |
 
 ## 2. Backlog
 
@@ -46,11 +51,6 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R21 | `expect: "navigation"` on `browser_type` (submit) so a submit returns the new URL like click/press | Dogfood: a submit needed an extra tab_list call to learn where it landed | `[next-ext]` |
-| R22 | Scenario step schema rejects unknown keys (`{action:"click", target:{…}}` without `params` currently fails later with a misleading INVALID_PARAMS) | Dogfood (user-picky) | |
-| R23 | Viewport scope respects clipping by scroll containers (sidebar items hidden by `overflow` count as on screen) | Dogfood: MDN sidebar `ol (truncated, 90 more)` | `[next-ext]` |
-| R24 | Web components: map custom-element roles (`sl-button`) to their ARIA role so `{role:"button"}` finds them | Dogfood (user-edge, Shoelace) | `[next-ext]` |
-| R25 | Shrink the tool list (~27k chars): move repeated TARGET/evidence boilerplate into the MCP instructions once | Dogfood (user-newbie): listing tools cost more than three tasks | |
 
 ## 3. Not taking from upstream
 

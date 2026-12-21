@@ -364,6 +364,8 @@ const COMMAND_ROUTES: Record<string, RouteHandler> = {
   run_list: async () => runs.list(),
   eval_js: async (_cmd, p, signal) => evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal),
   press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
+  // R21: a submit can name the navigation it expects, like click/press (D62)
+  type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal)),
   handle_dialog: async (_cmd, p) => armDialog(p),
   frame_list: async (_cmd, p) => frameList(await getPageTabId(p)),
   click: async (cmd, p, signal) => {
