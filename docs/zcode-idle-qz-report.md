@@ -1,0 +1,50 @@
+# Idle task report — qz-browser-agent ideas (R12–R20) + backlog + dogfood
+
+Date: 2026-12-21. Nothing pushed, tagged, bumped or published. Branches are STACKED (each starts from the previous one,
+not from `main`): every item appends to `context/DECISIONS.md` / `ROADMAP.md`, so parallel branches off `main` would
+all conflict there. Merge the tip (`idle/r11-r19-backlog`) to take everything, or any prefix of the chain.
+
+## Items
+
+| Item | Branch | State | D-id | Tests |
+|---|---|---|---|---|
+| Step 0 | `idle/r12-roadmap` | done — D59 pipes escaped (validator clean), R12–R20 in ROADMAP | — | n/a |
+| R12 viewport snapshot | `idle/r12-viewport-snapshot` | done | D61 (+D71, D72) | green |
+| R13 `expect` navigation/popup | `idle/r13-expect-navigation-popup` | done | D62 | green |
+| R14 `browser_script` | `idle/r14-browser-script` | done; sandbox hardened after dogfood | D63, D73 | green |
+| R15 `browser_find` | `idle/r15-browser-find` | done | D64 (+D71) | green |
+| R16 action evidence | `idle/r16-action-evidence` | done (server-only; `[next-ext]` dropped) | D65 | green |
+| R17 MCP instructions | `idle/r17-mcp-instructions` | done | D66 | green |
+| R18 store gate | `idle/r18-store-gate` | done; the gate failed on the shipped bundle (zod Function sinks, minified code) — fixed | D67 | green |
+| R19 tab ownership | first skipped (D68), then done on owner request | `idle/r11-r19-backlog` | D70 (+D72 TTL) | green |
+| R20 dismissed debugger banner | `idle/r20-debugger-dismissed` | done (was NOT a no-op: it re-attached silently) | D69 | green |
+| R11 popup token wording | `idle/r11-r19-backlog` | done | — (D59) | n/a |
+| R21–R25 (from dogfood) | `idle/r11-r19-backlog` | done | D72 | green |
+
+Final test run (tip): shared 41, extension 95, server 111 — all passed; `pnpm -r build` and extension `tsc --noEmit` clean.
+
+## R12 numbers (chars; old default = full-scope page 1)
+
+| Page | old default | viewport (D61) | after D71/D72 | full page |
+|---|---:|---:|---:|---:|
+| tinhte.vn | 14,013 | 4,934 | — | 28,095 |
+| facebook.com/Meta (logged out) | 14,569 | 6,869 | — | 14,569 |
+| MDN JavaScript | 9,653 | 8,036 | 3,748 | 44,618 |
+
+## Dogfood (2 waves × 3 roles, each role with its own server + Chrome for Testing)
+
+- Plan 1 (server 0.5.1) manual E2E passed: stdio A (fake 0.5.0) → B (0.5.1) took the port, extension reconnected,
+  A answered through the proxy and took the port back when B exited; stdin close freed the port.
+- Wave 1 (edge / newbie / picky) → D71 + R21–R25 (D72). Wave 2 (rushed / breaker / mobile) → D73.
+- Worst finding: `browser_script` sandbox escape to shell (user-breaker) — fixed in D73 with regression tests.
+- Also fixed: 3 server crash/hang paths, a frozen tab after `while(true)` eval, wrong truncated counts, wrong codes
+  for about:/unknown tabs, journal runs stuck "running", hidden content in outlines.
+
+## Open
+
+- R26 covered content (open drawer) still in the viewport outline; R27 `browser_frames` hung 1 of 3 on an ad page.
+- Accepted with token off (D59 trust level, see D73): untagged peer frames bypass tab ownership; any local process can take
+  the extension slot.
+- SonarQube (scan of the tip, SCM off because of the worktree): 0 bugs, 1 intended vulnerability (vm, D63/D73),
+  53 code smells, coverage server 70% / extension 57% (< 80 gate). Which smells to fix is waiting on the owner.
+- Extension bundle is now unminified (~0.8 MB per entry, D67) — intended for store review.
