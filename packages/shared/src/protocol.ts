@@ -27,6 +27,8 @@ export const COMMAND_ACTIONS = [
   'frame_list',
   // local files handed to the page (R10, D52)
   'attach_files',
+  // every match of a semantic target (R15, D64)
+  'find',
   'apply_config',
   // saved scenarios in extension storage (R8, D42)
   'scenario_save',

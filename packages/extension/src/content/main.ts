@@ -1,7 +1,7 @@
 import { ExtAgentError, isBlockedUrl, wireMessage, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import { STORAGE_KEYS, commandConfig, type PageCommand, type PageCancel, type CommandResult } from '../shared/types.js';
 import { buildSnapshot, type SnapshotScope } from './snapshot.js';
-import { resolveElement } from './locate.js';
+import { findAll, resolveElement } from './locate.js';
 import {
   clickElement,
   clickCoords,
@@ -51,6 +51,8 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
           root: p.ref !== undefined || p.target !== undefined ? resolveElement(p) : undefined,
         },
       );
+    case 'find':
+      return findAll(p, (t) => redactText(t, patterns));
     case 'click':
       return clickElement(p);
     case 'click_coords':

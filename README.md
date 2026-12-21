@@ -52,6 +52,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_navigate` | Open a URL (returns title + url + snapshot) |
 | `browser_snapshot` | Text outline of interactive elements + text, each with a `ref`; on-screen part by default (`scope:"full"` = whole page, paginated), `limit` node budget, pass a `ref` to expand one cut branch |
 | `browser_click` / `browser_type` | Act on an element by `ref`; `trusted: true` sends a real mouse event for anti-bot paths |
+| `browser_find` | Every element matching `{role, name}` / `{text}` / `{selector}` with ref, box and visibility — read-only, for ambiguous targets and counting rows |
 | `browser_type` | Typing supports `submit` |
 | `browser_scroll` | Trusted wheel or PageDown/PageUp (`method: "wheel" \| "key"`) |
 | `browser_wait_for` | Wait for text or a selector to appear |
