@@ -14,7 +14,7 @@ Loop: observe -> act -> verify.
 3. Verify: click/type/press return a fresh snapshot — check the effect (new URL, toast, changed list), or
    browser_wait_for it. A returned "ok" is not proof the app saved anything.
 
-Navigation and new tabs: pass expect:"navigation" or expect:"popup" to browser_click / browser_press; the popup's tabId
+Navigation and new tabs: pass expect:"navigation" or expect:"popup" to browser_click / browser_press / browser_type (submit); the popup's tabId
 comes back — pass it on (or browser_tab_select it). Page actions run on the active tab unless the user allowed background tabs.
 
 Errors: an action error carries [evidence: NOT_DISPATCHED] (nothing reached the page — fix the cause and retry) or

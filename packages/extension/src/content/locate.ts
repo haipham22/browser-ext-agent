@@ -78,7 +78,17 @@ export function findTarget(t: Target): Element[] {
     const text = t.text;
     found = all.filter((el) => textMatches(ownText(el), text, exact));
   }
-  return t.role ? found : innermost(found);
+  return dropHostsOfMatches(t.role ? found : innermost(found));
+}
+
+/** A web-component host and the control inside its own shadow root are one widget: keep the inner one (R24). */
+function dropHostsOfMatches(els: Element[]): Element[] {
+  const inShadowOf = (el: Element): Element | null => {
+    const root = el.getRootNode();
+    return root instanceof ShadowRoot ? root.host : null;
+  };
+  const hosts = new Set(els.map(inShadowOf).filter((h): h is Element => h !== null));
+  return els.filter((el) => !hosts.has(el));
 }
 
 export type Picked = { kind: 'none' } | { kind: 'one'; el: Element } | { kind: 'ambiguous'; visible: Element[] };

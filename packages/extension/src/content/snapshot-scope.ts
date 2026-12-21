@@ -17,12 +17,44 @@ export interface SnapshotEntry {
   pos: ViewPos;
 }
 
+/**
+ * Position test for one snapshot: the box is intersected with every clipping ancestor
+ * (overflow auto/scroll/hidden/clip), so items scrolled out of a sidebar are not "on screen" (R23).
+ * Clip boxes are cached per call of makeViewPos — one snapshot.
+ */
+export function makeViewPos(): (el: Element) => ViewPos {
+  const clips = new Map<Element, DOMRect | null>();
+  const clipOf = (a: Element): DOMRect | null => {
+    if (!clips.has(a)) {
+      const s = getComputedStyle(a);
+      clips.set(a, /auto|scroll|hidden|clip/.test(`${s.overflowX} ${s.overflowY}`) ? a.getBoundingClientRect() : null);
+    }
+    return clips.get(a)!;
+  };
+  return (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return 'none';
+    let top = Math.max(r.top, 0);
+    let bottom = Math.min(r.bottom, window.innerHeight);
+    let left = Math.max(r.left, 0);
+    let right = Math.min(r.right, window.innerWidth);
+    let clipTop = 0;
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const c = clipOf(a);
+      if (!c) continue;
+      clipTop = Math.max(clipTop, c.top);
+      top = Math.max(top, c.top);
+      bottom = Math.min(bottom, c.bottom);
+      left = Math.max(left, c.left);
+      right = Math.min(right, c.right);
+    }
+    if (bottom > top && right > left) return 'in';
+    return r.bottom <= clipTop ? 'above' : 'below';
+  };
+}
+
 export function viewPos(el: Element): ViewPos {
-  const r = el.getBoundingClientRect();
-  if (r.width === 0 && r.height === 0) return 'none';
-  if (r.bottom <= 0) return 'above';
-  if (r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) return 'below';
-  return 'in';
+  return makeViewPos()(el);
 }
 
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
