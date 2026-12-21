@@ -1,3 +1,21 @@
+## [0.5.0] (2026-12-21)
+
+### 🚀 Features
+
+* **server:** token is now off by default and only enabled with `--token` — bare `--token` / `EXT_TOKEN=auto` keeps the generated + persisted token (`~/.config/browser-ext-agent/token`), `--token <value>` / `EXT_TOKEN=<value>` uses that value; `--token`, `--host` and `--http` are independent (the "`--token off` only on localhost" refusal is gone), a token-less non-loopback bind only logs a WARN. **Upgrade note:** if you run `--http --host 0.0.0.0` (or any remote setup) without `--token`, add `--token` to keep `/mcp` and the WebSocket authenticated. The Docker image presets `EXT_TOKEN=auto`, so containers keep requiring a token (`D59`)
+
+### 🐞 Bug Fixes
+
+* **server:** resolve inbox symlink in `unstageFiles` on macOS
+
+### ♻️ Code Refactoring
+
+* **quality:** resolve remaining SonarQube code smells across packages
+
+### 📚 Documentation
+
+* add Chrome Web Store listing link to README and SETUP
+
 ## [0.4.2] (2026-12-18)
 
 ### 🐞 Bug Fixes
