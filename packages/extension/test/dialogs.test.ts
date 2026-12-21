@@ -38,6 +38,22 @@ describe('debugger pool (R6)', () => {
     await pool.acquire(1);
     expect(attach).toHaveBeenCalledTimes(2);
   });
+
+  it('R20: a banner the user dismissed is not silently re-attached until reset()', async () => {
+    const attach = vi.fn(async () => {});
+    const pool = createDebuggerPool({ attach, detach: async () => {} });
+    await pool.acquire(1);
+    pool.detached(1, 'canceled_by_user');
+    await expect(pool.acquire(1)).rejects.toMatchObject({ code: 'DEBUGGER_DISMISSED' });
+    await expect(pool.acquire(1)).rejects.toThrow(/not performed/);
+    expect(attach).toHaveBeenCalledTimes(1);
+    await pool.acquire(2); // other tabs are unaffected
+    pool.detached(3, 'target_closed');
+    await pool.acquire(3);
+    pool.reset();
+    await pool.acquire(1);
+    expect(attach).toHaveBeenCalledTimes(4);
+  });
 });
 
 function armSetup() {
