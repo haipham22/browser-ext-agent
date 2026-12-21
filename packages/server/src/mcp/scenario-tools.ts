@@ -69,7 +69,7 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
     { description: 'List flows the user saved earlier (name, description, params with what to pass, step count). Check this before re-doing a routine task by hand — a saved scenario replays it in one call.', inputSchema: {} },
     async (_args, extra) => {
       const r = await scoped(extra).send('scenario_list', {});
-      return text(JSON.stringify(r.result, null, 1));
+      return text(JSON.stringify(r.result));
     },
   );
 
@@ -101,7 +101,7 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
         .filter((x) => !runId || x.runId === runId)
         .map((x) => ({ ...x, lastConfirmedStep: lastConfirmedStep(x.steps) }));
       if (runId && view.length === 0) throw new ExtAgentError('INVALID_PARAMS', `no run ${runId} in the journal`);
-      return text(JSON.stringify(view, null, 1));
+      return text(JSON.stringify(view));
     },
   );
 

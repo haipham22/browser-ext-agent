@@ -46,6 +46,11 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
+| R21 | `expect: "navigation"` on `browser_type` (submit) so a submit returns the new URL like click/press | Dogfood: a submit needed an extra tab_list call to learn where it landed | `[next-ext]` |
+| R22 | Scenario step schema rejects unknown keys (`{action:"click", target:{…}}` without `params` currently fails later with a misleading INVALID_PARAMS) | Dogfood (user-picky) | |
+| R23 | Viewport scope respects clipping by scroll containers (sidebar items hidden by `overflow` count as on screen) | Dogfood: MDN sidebar `ol (truncated, 90 more)` | `[next-ext]` |
+| R24 | Web components: map custom-element roles (`sl-button`) to their ARIA role so `{role:"button"}` finds them | Dogfood (user-edge, Shoelace) | `[next-ext]` |
+| R25 | Shrink the tool list (~27k chars): move repeated TARGET/evidence boilerplate into the MCP instructions once | Dogfood (user-newbie): listing tools cost more than three tasks | |
 
 ## 3. Not taking from upstream
 

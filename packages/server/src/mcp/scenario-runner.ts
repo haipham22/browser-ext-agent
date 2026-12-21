@@ -144,8 +144,5 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
   const failedAt = results.findIndex((r) => !r.ok) + 1;
   const status = formatRunStatus(state, steps.length, lastConfirmed, failedAt, reason);
   return JSON.stringify(
-    { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (extension predates R9)', results, extracted },
-    null,
-    1,
-  );
+    { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (extension predates R9)', results, extracted });
 }

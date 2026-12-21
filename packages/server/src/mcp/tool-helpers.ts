@@ -36,10 +36,9 @@ export interface SnapshotResult {
 }
 
 /** Pagination footer — tells the agent which offset to request next. */
-export function snapshotFooter(s: SnapshotResult): string {
+export function snapshotFooter(s: SnapshotResult, offset = 0): string {
   if (!s.total || !s.nextOffset) return '';
-  const shown = s.nextOffset;
-  return `\n\n(page 1-${shown} of ${s.total} entries — next page: browser_snapshot {offset: ${shown}})`;
+  return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {scope: "full", offset: ${s.nextOffset}})`;
 }
 
 /** Auto-append snapshot after navigate/click/type (D11) — gives agent an observe->act loop. */
@@ -80,7 +79,7 @@ export function sessionTag(sessionId: string): string {
 }
 
 export const TARGET_HELP =
-  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). An action error ends with [evidence: NOT_DISPATCHED] (nothing reached the page, safe to retry) or [evidence: DISPATCHED_UNCONFIRMED] (inspect before repeating).';
+  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). exact defaults to true. An action error carries [evidence: NOT_DISPATCHED] (nothing reached the page, safe to retry) or [evidence: DISPATCHED_UNCONFIRMED] (inspect before repeating).';
 
 /** Exactly one of ref / target (R1). */
 export function elementParams(ref: string | undefined, target: unknown): Record<string, unknown> {

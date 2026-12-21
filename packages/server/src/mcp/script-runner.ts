@@ -43,18 +43,35 @@ export interface ScriptOptions {
   signal: AbortSignal;
 }
 
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+function errText(e: unknown): string {
+  // errors thrown inside the vm come from another realm: instanceof Error is false for them
+  const err = e as { name?: unknown; message?: unknown } | null;
+  if (err && typeof err === 'object' && typeof err.message === 'string') {
+    const name = typeof err.name === 'string' ? err.name : 'Error';
+    return name === 'Error' || err.message.includes(name) ? err.message : `${name}: ${err.message}`;
+  }
+  if (typeof e === 'object' && e !== null) {
+    try {
+      return JSON.stringify(e);
+    } catch {
+      // fall through to String()
+    }
+  }
+  return String(e);
+}
 
 function clip(value: unknown): unknown {
   if (value === undefined) return null;
-  let json: string;
+  const max = SCRIPT_LIMITS.maxResultChars;
+  if (typeof value === 'string') return value.length <= max ? value : `${value.slice(0, max)}… (cut at ${max} chars)`;
+  let json: string | undefined;
   try {
-    json = JSON.stringify(value);
-  } catch {
-    return String(value);
+    json = JSON.stringify(value, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Map ? Object.fromEntries(v) : v instanceof Set ? [...v] : v));
+  } catch (e) {
+    return `(result is not JSON-serializable: ${errText(e)})`;
   }
   if (json === undefined) return String(value);
-  return json.length <= SCRIPT_LIMITS.maxResultChars ? value : `${json.slice(0, SCRIPT_LIMITS.maxResultChars)}… (cut at ${SCRIPT_LIMITS.maxResultChars} chars)`;
+  return json.length <= max ? JSON.parse(json) : `${json.slice(0, max)}… (cut at ${max} chars of JSON)`;
 }
 
 export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): Promise<string> {
@@ -64,6 +81,11 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
   let calls = 0;
   // set once the tool call is over: a script still running in the background must not act on the page
   let closed: string | null = null;
+  // aborted when the script stops: in-flight calls are cancelled in the browser too (a hung eval is terminated)
+  const stopped = new AbortController();
+  const inflight = new Set<string>();
+  let traceDropped = 0;
+  let logsDropped = 0;
   let unknownOutcome: string | null = null;
 
   // the whole script is ONE journaled step: every call is tagged with it, so a call cut off mid-flight leaves it in `intent`
@@ -75,17 +97,20 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
     const p = o.tabId !== undefined && params.tabId === undefined ? { ...params, tabId: o.tabId } : params;
     const t = Date.now();
     calls++;
+    const key = `${calls}:${name}`;
+    inflight.add(key);
     try {
-      const r = await ctx.send(action as Parameters<ToolCtx['send']>[0], p, tag);
-      trace.push({ call: name, ok: true, ms: Date.now() - t });
+      const r = await ctx.send(action as Parameters<ToolCtx['send']>[0], p, { ...tag, signal: AbortSignal.any([o.signal, stopped.signal]) });
+      if (!closed) trace.push({ call: name, ok: true, ms: Date.now() - t });
       return r.result;
     } catch (e) {
-      trace.push({ call: name, ok: false, ms: Date.now() - t, error: errText(e).slice(0, 300) });
+      if (!closed) trace.push({ call: name, ok: false, ms: Date.now() - t, error: errText(e).slice(0, 300) });
       const c = codeOf(e);
       if (c && UNKNOWN_OUTCOME_CODES.has(c)) unknownOutcome ??= `browser.${name} outcome unknown: ${c}`;
       throw e;
     } finally {
-      if (trace.length > SCRIPT_LIMITS.maxTrace) trace.splice(0, trace.length - SCRIPT_LIMITS.maxTrace);
+      inflight.delete(key);
+      if (trace.length > SCRIPT_LIMITS.maxTrace) traceDropped += trace.splice(0, trace.length - SCRIPT_LIMITS.maxTrace).length;
     }
   };
 
@@ -100,7 +125,8 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
   browser.tabs = () => call('tabs', 'tab_list', {});
   browser.sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.min(Math.max(0, ms), timeoutMs)));
   const log = (...a: unknown[]): void => {
-    if (logs.length < 100) logs.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ').slice(0, 500));
+    if (logs.length >= 100) logsDropped++;
+    else logs.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ').slice(0, 500));
   };
 
   const context = vm.createContext({ browser: Object.freeze(browser), log }, {
@@ -134,6 +160,8 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
     if (c === 'COMMAND_TIMEOUT' || c === 'COMMAND_CANCELLED') unknownOutcome ??= error;
   } finally {
     closed = ok ? 'finished' : 'stopped';
+    for (const k of inflight) trace.push({ call: k.split(':')[1]!, ok: false, ms: 0, error: 'still running when the script stopped — cancelled in the browser' });
+    stopped.abort();
     clearTimeout(timer);
     if (onAbort) o.signal.removeEventListener('abort', onAbort);
   }
@@ -150,10 +178,9 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
       ...(state === 'interrupted' ? { note: 'a browser call may have acted on the page — inspect it before running again; nothing is replayed' } : {}),
       // one line per call keeps a long loop's trace cheap in context
       trace: trace.map((t) => `${t.call} ${t.ok ? 'ok' : 'FAIL'} ${t.ms}ms${t.error ? ': ' + t.error : ''}`),
+      ...(traceDropped ? { traceDropped } : {}),
       ...(logs.length ? { logs } : {}),
+      ...(logsDropped ? { logsDropped } : {}),
       runId: runId ?? 'not journaled (extension predates R9)',
-    },
-    null,
-    1,
-  );
+    });
 }
