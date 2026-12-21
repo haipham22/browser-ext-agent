@@ -14,19 +14,27 @@ import {
 import { unstageFiles, withAttachments } from '../file-attach.js';
 import { TARGET_HELP, elementParams, scoped, withSnapshot, type ToolCtx } from './tool-helpers.js';
 
+const EXPECT_HELP =
+  'expect:"navigation" waits (listener armed before dispatch) until this tab finished loading a new URL and returns navigation:{tabId,url,title}; expect:"popup" waits for a NEW tab opened by this one and returns popup:{tabId,url,title} (then tab_select / pass that tabId). Not reached within expectTimeoutMs (default 10000) -> WAIT_TIMEOUT: the action WAS dispatched, never repeat it blindly.';
+const expectSchema = {
+  expect: z.enum(['navigation', 'popup']).optional(),
+  expectTimeoutMs: z.number().int().min(100).max(20_000).optional(),
+};
+
 export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void {
   server.registerTool(
     'browser_click',
-    { description: `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot — check it: a successful click is not a saved/sent result; confirm the effect (toast, new URL, changed list) or browser_wait_for it. The server never retries a click: after a timeout or COMMAND_CANCELLED, look at the page before clicking again (it may have gone through). trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers).`, inputSchema: {
+    { description: `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot — check it: a successful click is not a saved/sent result; confirm the effect (toast, new URL, changed list) or browser_wait_for it. The server never retries a click: after a timeout or COMMAND_CANCELLED, look at the page before clicking again (it may have gone through). trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers). ${EXPECT_HELP}`, inputSchema: {
       ref: z.string().optional(),
       target: targetSchema.optional(),
       tabId: z.number().int().optional(),
       frameId: z.number().int().min(0).optional(),
       trusted: z.boolean().optional(),
+      ...expectSchema,
     } },
-    async ({ ref, target, tabId, frameId, trusted }, extra) => {
+    async ({ ref, target, tabId, frameId, trusted, expect, expectTimeoutMs }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('click', { ...elementParams(ref, target), tabId, frameId, trusted });
+      const r = await ctx.send('click', { ...elementParams(ref, target), tabId, frameId, trusted, expect, expectTimeoutMs });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -73,18 +81,19 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
 
   server.registerTool(
     'browser_press',
-    { description: `Press a key or shortcut as trusted keyboard input: "Enter", "Tab", "Escape", "ArrowDown", "PageDown", "Backspace", "F5", one character ("a", "/"), or a combo with + ("Control+a", "Meta+Shift+K", "Control++"). Optional ref/target (and frameId) focuses that element first; without one the key goes to whatever has focus. Waits for a navigation the key starts (Enter submitting a form). Returns result + fresh snapshot — confirm the effect.`, inputSchema: {
+    { description: `Press a key or shortcut as trusted keyboard input: "Enter", "Tab", "Escape", "ArrowDown", "PageDown", "Backspace", "F5", one character ("a", "/"), or a combo with + ("Control+a", "Meta+Shift+K", "Control++"). Optional ref/target (and frameId) focuses that element first; without one the key goes to whatever has focus. Waits for a navigation the key starts (Enter submitting a form). Returns result + fresh snapshot — confirm the effect. ${EXPECT_HELP}`, inputSchema: {
       key: z.string().min(1),
       ref: z.string().optional(),
       target: targetSchema.optional(),
       tabId: z.number().int().optional(),
       frameId: z.number().int().min(0).optional(),
+      ...expectSchema,
     } },
-    async ({ key, ref, target, tabId, frameId }, extra) => {
+    async ({ key, ref, target, tabId, frameId, expect, expectTimeoutMs }, extra) => {
       parseKeyCombo(key); // fail fast with INVALID_PARAMS
       if (ref !== undefined && target !== undefined) throw new ExtAgentError('INVALID_PARAMS', 'pass at most one of ref or target');
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('press', { key, ref, target, tabId, frameId });
+      const r = await ctx.send('press', { key, ref, target, tabId, frameId, expect, expectTimeoutMs });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );

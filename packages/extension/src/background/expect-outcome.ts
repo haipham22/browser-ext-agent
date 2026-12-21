@@ -1,0 +1,126 @@
+/**
+ * `expect` on click/press (ROADMAP R13, D62): the listener is armed BEFORE the
+ * action is dispatched, so a fast navigation or popup cannot slip past it. A
+ * failed wait never re-dispatches — the action already happened.
+ */
+
+export const EXPECT_KINDS = ['navigation', 'popup'] as const;
+export type ExpectKind = (typeof EXPECT_KINDS)[number];
+export const DEFAULT_EXPECT_MS = 10_000;
+
+type TabInfo = { id?: number; url?: string; title?: string; status?: string; openerTabId?: number; pendingUrl?: string };
+type Listener<A extends unknown[]> = { addListener(fn: (...a: A) => void): void; removeListener(fn: (...a: A) => void): void };
+
+export interface ExpectDeps {
+  get(tabId: number): Promise<TabInfo>;
+  onUpdated: Listener<[number, { status?: string; url?: string }, TabInfo]>;
+  onCreated: Listener<[TabInfo]>;
+  isBlocked(url: string): boolean;
+  /** PageError factory — keeps the module free of the SW's error class */
+  fail(code: string, message: string): Error;
+}
+
+export interface ArmedExpect {
+  /** resolves with the outcome; rejects with WAIT_TIMEOUT / COMMAND_CANCELLED */
+  outcome: Promise<Record<string, unknown>>;
+  dispose(): void;
+}
+
+function view(tab: TabInfo, isBlocked: (u: string) => boolean): Record<string, unknown> {
+  const url = tab.url || tab.pendingUrl || '';
+  // A3/D58: a blocked tab is reported by id only
+  if (url && isBlocked(url)) return { tabId: tab.id, blocked: true };
+  return { tabId: tab.id, url, title: tab.title ?? '' };
+}
+
+export function armExpect(
+  deps: ExpectDeps,
+  kind: ExpectKind,
+  tabId: number,
+  timeoutMs: number,
+  signal: AbortSignal,
+): ArmedExpect {
+  const cleanups: Array<() => void> = [];
+  const dispose = (): void => {
+    for (const c of cleanups.splice(0)) c();
+  };
+  const outcome = new Promise<Record<string, unknown>>((resolve, reject) => {
+    let watched: number | null = kind === 'navigation' ? tabId : null;
+    let started = false;
+    const timer = setTimeout(() => {
+      // the popup DID open but never left about:blank (window.open + document.write) — report it as is
+      if (kind === 'popup' && watched !== null) return finish(watched, true);
+      dispose();
+      const what = kind === 'popup' && watched === null ? 'no new tab opened' : `the ${kind} did not finish loading`;
+      reject(deps.fail('WAIT_TIMEOUT', `expect ${kind}: ${what} within ${timeoutMs}ms — the action WAS dispatched; do not repeat it, inspect the page/tabs first`));
+    }, timeoutMs);
+    cleanups.push(() => clearTimeout(timer));
+    const finish = (id: number, final = false): void => {
+      deps.get(id).then(
+        (tab) => {
+          const url = tab.url || tab.pendingUrl || '';
+          // window.open() first commits about:blank as "complete": wait for the real document
+          if (!final && kind === 'popup' && (!url || url === 'about:blank')) return;
+          dispose();
+          resolve({ [kind]: view(tab, deps.isBlocked) });
+        },
+        (e: unknown) => {
+          dispose();
+          reject(deps.fail('WAIT_TIMEOUT', `expect ${kind}: tab ${id} vanished (${e instanceof Error ? e.message : String(e)})`));
+        },
+      );
+    };
+    const onUpdated = (id: number, change: { status?: string; url?: string }, tab: TabInfo): void => {
+      if (id !== watched) return;
+      if (change.status === 'loading' || change.url) started = true;
+      // a popup counts from its creation; a SPA pushState changes url on an already-complete tab
+      if (tab.status === 'complete' && (started || kind === 'popup')) finish(id);
+    };
+    const onCreated = (tab: TabInfo): void => {
+      if (watched !== null || tab.openerTabId !== tabId || tab.id == null) return;
+      watched = tab.id;
+      if (tab.status === 'complete') finish(tab.id);
+    };
+    const onAbort = (): void => {
+      dispose();
+      reject(deps.fail('COMMAND_CANCELLED', `expect ${kind} cancelled — the action may already have run`));
+    };
+    deps.onUpdated.addListener(onUpdated);
+    cleanups.push(() => deps.onUpdated.removeListener(onUpdated));
+    if (kind === 'popup') {
+      deps.onCreated.addListener(onCreated);
+      cleanups.push(() => deps.onCreated.removeListener(onCreated));
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    cleanups.push(() => signal.removeEventListener('abort', onAbort));
+  });
+  // a dispatch that throws disposes without awaiting: keep the rejection from going unhandled
+  outcome.catch(() => {});
+  return { outcome, dispose };
+}
+
+/**
+ * Wrap a click/press dispatch. A dispatch error passes through untouched (the
+ * action failed before or while dispatching — its own error says whether a retry is safe).
+ */
+export async function withExpect<T>(
+  deps: ExpectDeps,
+  kind: ExpectKind | undefined,
+  tabId: number,
+  timeoutMs: number | undefined,
+  signal: AbortSignal,
+  dispatch: () => Promise<T>,
+): Promise<T | Record<string, unknown>> {
+  if (!kind) return dispatch();
+  const armed = armExpect(deps, kind, tabId, timeoutMs ?? DEFAULT_EXPECT_MS, signal);
+  let result: T;
+  try {
+    result = await dispatch();
+  } catch (e) {
+    armed.dispose();
+    throw e;
+  }
+  const outcome = await armed.outcome;
+  const base = result && typeof result === 'object' ? (result as Record<string, unknown>) : { result };
+  return { ...base, ...outcome };
+}
