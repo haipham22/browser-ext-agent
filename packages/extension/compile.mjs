@@ -1,6 +1,6 @@
 // Bundle 3 entry (service-worker, content, popup) ra release/ cho Chrome load unpacked.
 import { build } from 'esbuild';
-import { mkdirSync, copyFileSync, cpSync } from 'node:fs';
+import { mkdirSync, copyFileSync, cpSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { sourceRevision } from '../shared/revision.mjs';
@@ -9,11 +9,28 @@ const outdir = 'release';
 
 mkdirSync(outdir, { recursive: true });
 
+// D67: zod's JIT and its eval probe alias Function. MV3's CSP already blocks them, but a store
+// reviewer sees a code-generation sink — ship them inert. A zod upgrade that moves them fails here.
+const ZOD_SINK = 'const F = Function;';
+const zodNoFunction = {
+  name: 'zod-no-function',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]core[\\/](compile|doc|util)\.js$/ }, (args) => {
+      const src = readFileSync(args.path, 'utf8');
+      const n = src.split(ZOD_SINK).length - 1;
+      if (n !== 1) throw new Error(`zod patch (D67): expected one "${ZOD_SINK}" in ${args.path}, found ${n} — re-review the zod upgrade`);
+      return { contents: src.replace(ZOD_SINK, 'const F = function () { throw new EvalError("code generation disabled (D67)"); };'), loader: 'js' };
+    });
+  },
+};
+
 const common = {
   bundle: true,
   format: 'esm',
   target: 'chrome116',
-  minify: true,
+  // readable output for the store review (D67): minified bundles without maps are a Red Titanium warning
+  minify: false,
+  plugins: [zodNoFunction],
   sourcemap: 'external',
   outdir,
   logLevel: 'info',
