@@ -148,7 +148,8 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
       state,
       ...(ok ? { result } : { error }),
       ...(state === 'interrupted' ? { note: 'a browser call may have acted on the page — inspect it before running again; nothing is replayed' } : {}),
-      trace,
+      // one line per call keeps a long loop's trace cheap in context
+      trace: trace.map((t) => `${t.call} ${t.ok ? 'ok' : 'FAIL'} ${t.ms}ms${t.error ? ': ' + t.error : ''}`),
       ...(logs.length ? { logs } : {}),
       runId: runId ?? 'not journaled (extension predates R9)',
     },

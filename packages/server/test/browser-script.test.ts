@@ -40,7 +40,7 @@ describe('R14 browser_script', () => {
       { tabId: 7 },
     );
     expect(out).toMatchObject({ ok: true, state: 'ok', result: { seen: ['v:page0', 'v:page1', 'v:page2'], outline: '- [ref=e1] button "Next"' }, logs: ['done 3'] });
-    expect(out.trace.map((t: { call: string }) => t.call)).toEqual(['click', 'eval', 'click', 'eval', 'click', 'eval', 'snapshot']);
+    expect(out.trace.map((t: string) => t.split(' ')[0])).toEqual(['click', 'eval', 'click', 'eval', 'click', 'eval', 'snapshot']);
     expect(sent[0]).toMatchObject({ action: 'run_begin', params: { name: 'browser_script', actions: ['script'] } });
     expect(sent[1]!.params).toMatchObject({ tabId: 7 });
     expect(sent.at(-1)).toMatchObject({ action: 'run_end', params: { state: 'ok' } });
@@ -61,7 +61,7 @@ describe('R14 browser_script', () => {
     expect(caught.result).toMatch(/^branch: .*nope/);
     const uncaught = await run(ctx, `await browser.click({ ref: 'e9' });`);
     expect(uncaught).toMatchObject({ ok: false, state: 'stopped' });
-    expect(uncaught.trace[0]).toMatchObject({ call: 'click', ok: false });
+    expect(uncaught.trace[0]).toMatch(/^click FAIL \d+ms: .*nope/);
   });
 
   it('timeout: state interrupted, later browser calls are refused', async () => {
