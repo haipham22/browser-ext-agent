@@ -17,6 +17,7 @@ import {
   ownerDialHost,
   peerUrl,
 } from './peer-client.js';
+import { agentGuide } from './mcp/agent-guide.js';
 import { registerTools } from './mcp/tools.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
@@ -101,7 +102,7 @@ function onExtensionChange(event: ExtensionEvent, detail?: string): void {
 function makeMcpServer(): McpServer {
   const server = new McpServer(
     { name: 'browser-ext-agent', version: pkgVersion() },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} }, instructions: agentGuide(pkgVersion()) },
   );
   registerTools(server, {
     send: (a, p, o) => transport.send(a, p, o),

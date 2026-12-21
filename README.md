@@ -47,6 +47,8 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 
 ## Tools exposed to the agent
 
+The server also sends a short, version-matched usage guide as MCP `instructions` when a client connects.
+
 | Tool | What it does |
 |---|---|
 | `browser_navigate` | Open a URL (returns title + url + snapshot) |
