@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "packages/extension/{sidepanel,popup}/*.html"
+        ],
+        "createdAt": "2026-12-22T14:22:21.578Z",
+        "reason": "static scan pairs the prefers-color-scheme:dark tokens (--muted #a8a8a8, --ok/--err/--warn) with the light #fff background; measured per scheme every token is >=5:1 (light --muted 6.1-7.0, dark 6.7-7.9)"
+      }
+    ]
+  }
+}
