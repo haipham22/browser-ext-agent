@@ -212,8 +212,11 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
       }),
       pin,
     );
+    // script_run answers ok:true with {ok:false} inside when the SCRIPT failed: the row and the journal step must read as an error (dogfood r2/r4)
+    const scriptFailed =
+      cmd.action === 'script_run' && (result as { ok?: boolean; error?: string } | undefined)?.ok === false;
     // the step already acted on the page: a journal write failure must not turn it into an error
-    if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error(JOURNAL_LOG, err));
+    if (journaled) await runs.result(cmd.run!, !scriptFailed).catch((err) => console.error(JOURNAL_LOG, err));
     response = { id: cmd.id, ok: true, result };
     if (
       cmd.action === 'type' &&
@@ -222,9 +225,6 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     ) {
       await rememberSecretTyped(cmd.params.text);
     }
-    // script_run answers ok:true with {ok:false} inside when the SCRIPT failed: the row must read as an error (dogfood r2)
-    const scriptFailed =
-      cmd.action === 'script_run' && (result as { ok?: boolean; error?: string } | undefined)?.ok === false;
     if (logId)
       activity.finish(
         logId,

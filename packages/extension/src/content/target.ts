@@ -1,4 +1,4 @@
-import { composedContains, deepElementFromPoint } from './hit-test.js';
+import { composedContains, deepElementFromPoint, probePoint } from './hit-test.js';
 import { resolveElement } from './locate.js';
 
 /**
@@ -42,10 +42,13 @@ function isReachable(el: Element): boolean {
   const r = el.getBoundingClientRect();
   const { innerWidth: w, innerHeight: h } = window;
   if (r.width === 0 || r.height === 0 || !shows(r.left, r.right, w) || !shows(r.top, r.bottom, h)) return false;
-  const hit = deepElementFromPoint(
-    (Math.max(r.left, 0) + Math.min(r.right, w)) / 2,
-    (Math.max(r.top, 0) + Math.min(r.bottom, h)) / 2,
-  );
+  const p = probePoint(el, {
+    left: Math.max(r.left, 0),
+    right: Math.min(r.right, w),
+    top: Math.max(r.top, 0),
+    bottom: Math.min(r.bottom, h),
+  });
+  const hit = deepElementFromPoint(p.x, p.y);
   return !!hit && composedContains(el, hit);
 }
 
@@ -78,8 +81,9 @@ export function prepareTarget(
       `ELEMENT_NOT_VISIBLE: ${describeEl(el)} is outside the viewport (clipped scroll container?) — not performed`,
     );
   }
-  const x = Math.round((left + right) / 2);
-  const y = Math.round((top + bottom) / 2);
+  const point = probePoint(el, { left, right, top, bottom });
+  const x = Math.round(point.x);
+  const y = Math.round(point.y);
   assertEnabled(el, opts.forTyping === true);
   if (opts.checkOcclusion) assertNotObscured(el, x, y);
   return { el, x, y };

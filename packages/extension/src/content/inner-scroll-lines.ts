@@ -1,3 +1,4 @@
+import { ariaRole, oneLine } from './a11y.js';
 import { registerRef } from './refs.js';
 
 /**
@@ -29,6 +30,13 @@ function innerScroller(el: Element, dir: Dir, cache: Map<Element, boolean>): Ele
   return null;
 }
 
+/** `nav "Orders"`: the box line's own words, since its ref is not printed on it (dogfood r4) */
+export function boxLabel(box: Element): string {
+  // a box's text is its whole list: only an explicit label names it
+  const name = oneLine(box.getAttribute('aria-label') ?? box.getAttribute('title') ?? '').slice(0, 40);
+  return name ? `${ariaRole(box)} "${name}"` : ariaRole(box);
+}
+
 /** Page-level counts plus one line per inner box and direction, each with the call that reveals it. */
 export function verticalLines(
   above: Element[],
@@ -57,7 +65,7 @@ export function verticalLines(
   groups.sort((a, b) => b.n - a.n);
   const lines = groups.slice(0, MAX_BOX_LINES).map((g) => {
     const args = JSON.stringify({ ref: registerRef(g.box), direction: g.dir });
-    return `${g.dir === 'down' ? '↓' : '↑'} ${g.n} ${g.dir === 'down' ? 'below' : 'above'} inside a scroll box (browser_scroll ${args}, or scope:"full")`;
+    return `${g.dir === 'down' ? '↓' : '↑'} ${g.n} ${g.dir === 'down' ? 'below' : 'above'} inside ${boxLabel(g.box)} (browser_scroll ${args}, or scope:"full")`;
   });
   for (const g of groups.slice(MAX_BOX_LINES)) {
     if (g.dir === 'up') pageAbove += g.n;

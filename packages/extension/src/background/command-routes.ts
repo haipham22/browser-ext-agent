@@ -18,6 +18,7 @@ import { evalJs } from './eval-js.js';
 import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
 import { redactResultUrls } from './secret-urls.js';
+import { compilePatterns, redactText } from '../content/redact.js';
 import { sha256Hex } from './scenario-store.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
@@ -263,5 +264,7 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   const opened = (result as { tabId?: unknown; id?: unknown } | undefined) ?? {};
   const openedId = cmd.action === 'tab_new' ? opened.id : opened.tabId;
   if (session && opensTab && typeof openedId === 'number') tabOwners.claim(openedId, session);
-  return URL_RESULT_ACTIONS.has(cmd.action) ? redactResultUrls(result, await secretHashes(), sha256Hex) : result;
+  if (!URL_RESULT_ACTIONS.has(cmd.action)) return result;
+  const patterns = compilePatterns(swState.secretConfig);
+  return redactResultUrls(result, await secretHashes(), sha256Hex, (u) => redactText(u, patterns));
 }

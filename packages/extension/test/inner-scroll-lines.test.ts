@@ -8,7 +8,8 @@ const box = (top: number, bottom: number) =>
 
 describe('R48 vertical inner scrollers', () => {
   it('groups entries under a scroll box by its ref; the rest stay page counts', () => {
-    document.body.innerHTML = '<nav id="side"><a id="a">A</a><a id="b">B</a></nav><p id="far">far</p>';
+    document.body.innerHTML =
+      '<nav id="side" aria-label="Orders"><a id="a">A</a><a id="b">B</a></nav><p id="far">far</p>';
     const side = document.getElementById('side')!;
     Object.defineProperties(side, {
       scrollHeight: { value: 1000 },
@@ -25,7 +26,7 @@ describe('R48 vertical inner scrollers', () => {
     const v = verticalLines([], els);
     expect(v.pageBelow).toBe(1);
     expect(v.lines).toHaveLength(1);
-    expect(v.lines[0]).toMatch(/^↓ 2 below inside a scroll box \(browser_scroll \{"ref":"e\d+","direction":"down"\}/);
+    expect(v.lines[0]).toMatch(/^↓ 2 below inside nav "Orders" \(browser_scroll \{"ref":"e\d+","direction":"down"\}/);
     // scrolled to the end: nothing more to reveal by scrolling it, so they count as page
     side.scrollTop = 700;
     expect(verticalLines([], els).pageBelow).toBe(3);
