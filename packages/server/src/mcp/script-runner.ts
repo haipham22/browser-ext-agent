@@ -21,6 +21,16 @@ export interface ScriptOptions {
 /** the extension stops the script itself at timeoutMs and answers; this margin only covers a lost answer */
 const ANSWER_MARGIN_MS = 10_000;
 
+/** the Worker packs the value as JSON text; hand it back as JSON, not a string of JSON (dogfood r2) */
+function parsed(v: unknown): unknown {
+  if (typeof v !== 'string') return v ?? null;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+}
+
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): Promise<string> {
@@ -41,7 +51,7 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
     const error = errText(e);
     const c = codeOf(e);
     // the script was (maybe) running when its answer was lost: its calls may have acted on the page
-    const lost = c === 'COMMAND_TIMEOUT' || c === 'COMMAND_CANCELLED' || c === 'EXTENSION_NOT_CONNECTED';
+    const lost = c === 'COMMAND_TIMEOUT' || c === 'COMMAND_CANCELLED' || c === 'EXTENSION_NOT_CONNECTED' || c === 'EXTENSION_NOT_ENABLED';
     r = { ok: false, error, calls: 0, trace: [], ...(lost ? { unknownOutcome: error } : {}) };
   }
 
@@ -52,7 +62,8 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
   return JSON.stringify({
     ok: r.ok,
     state,
-    ...(r.ok ? { result: r.result ?? null } : { error: r.error }),
+    ...(r.ok ? { result: parsed(r.result) } : { error: r.error }),
+    ...(!r.ok && /\b(document|window|location) is not defined/.test(r.error ?? '') ? { hint: 'the script has no DOM — read the page with browser.eval(expression) or browser.snapshot()' } : {}),
     ...(state === 'interrupted' && r.calls > 0 ? { note: 'a browser call may have acted on the page — inspect it before running again; nothing is replayed' } : {}),
     ...(r.ok && r.result == null && !/\breturn\b/.test(code) ? { hint: 'the script returned nothing — end it with return <value> to get data back' } : {}),
     trace: r.trace,

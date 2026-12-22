@@ -22,6 +22,16 @@ async function connect(): Promise<Client> {
 
 const textOf = (r: unknown): string => ((r as { content: Array<{ text: string }> }).content[0]?.text ?? '');
 
+import { snapshotFooter } from '../src/mcp/tool-helpers.js';
+
+describe('paging footer', () => {
+  it('valid JSON hint, end marker, nothing past the end', () => {
+    expect(snapshotFooter({ total: 50, nextOffset: 40 }, 0)).toContain('browser_snapshot {"scope":"full","offset":40}');
+    expect(snapshotFooter({ total: 50, nextOffset: null }, 40)).toContain('(entries 41-50 of 50 — end)');
+    expect(snapshotFooter({ total: 50, nextOffset: null }, 900)).toBe('');
+  });
+});
+
 describe('R30 one error shape', () => {
   it('a misspelled key is refused, not ignored', async () => {
     const c = await connect();

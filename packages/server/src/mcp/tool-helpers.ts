@@ -55,9 +55,9 @@ export function strictTools(server: McpServer): void {
 
 /** Pagination footer — tells the agent which offset to request next. */
 export function snapshotFooter(s: SnapshotResult, offset = 0): string {
-  if (s.total && !s.nextOffset && offset > 0) return `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)`;
+  if (s.total && !s.nextOffset && offset > 0) return offset < s.total ? `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)` : '';
   if (!s.total || !s.nextOffset) return '';
-  return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {scope: "full", offset: ${s.nextOffset}})`;
+  return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {"scope":"full","offset":${s.nextOffset}})`;
 }
 
 /** Auto-append snapshot after navigate/click/type (D11) — gives agent an observe->act loop. */
@@ -106,7 +106,7 @@ export const TARGET_HELP =
 /** Exactly one of ref / target (R1). */
 export function elementParams(ref: string | undefined, target: unknown): Record<string, unknown> {
   if ((ref === undefined) === (target === undefined)) {
-    throw new ExtAgentError('INVALID_PARAMS', 'pass exactly one of ref or target');
+    throw new ExtAgentError('INVALID_PARAMS', 'pass exactly one of ref or target (not performed)');
   }
   return ref !== undefined ? { ref } : { target };
 }

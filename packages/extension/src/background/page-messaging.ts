@@ -51,7 +51,11 @@ export async function sendToPage(tabId: number, command: PageCommand, frameId = 
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
-      if (/cannot access|cannot be scripted|cannot script/i.test(m)) throw new PageError('PAGE_NOT_ACCESSIBLE', `${m} (not performed)`);
+      if (/cannot access|cannot be scripted|cannot script/i.test(m)) {
+        // Chrome names the extension's own URL for about:blank — say which page it was (dogfood r2)
+        const url = await chrome.tabs.get(tabId).then((t) => t.url || t.pendingUrl || '?', () => '?');
+        throw new PageError('PAGE_NOT_ACCESSIBLE', `the extension cannot script ${url.slice(0, 120)} (not performed)`);
+      }
       if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
       throw e;
     }
@@ -96,7 +100,15 @@ export async function frameList(tabId: number): Promise<unknown> {
   const run = chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
     injectImmediately: true,
-    func: () => ({ url: location.href, title: document.title, name: window.name }),
+    func: () => {
+      let frameTitle: string | undefined;
+      try {
+        frameTitle = window.frameElement?.getAttribute('title') ?? undefined;
+      } catch {
+        frameTitle = undefined; // cross-origin parent
+      }
+      return { url: location.href, title: document.title, name: window.name, frameTitle };
+    },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -107,9 +119,9 @@ export async function frameList(tabId: number): Promise<unknown> {
   });
   const res = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));
   return res.map((r) => {
-    const f = (r.result ?? {}) as { url?: string; title?: string; name?: string };
+    const f = (r.result ?? {}) as { url?: string; title?: string; name?: string; frameTitle?: string };
     const blocked = f.url ? isBlockedDomain(f.url) : false;
     const url = blocked ? f.url : frameUrl(f.url, r.frameId);
-    return { frameId: r.frameId, url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined }) };
+    return { frameId: r.frameId, url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined, frameTitle: f.frameTitle || undefined }) };
   });
 }

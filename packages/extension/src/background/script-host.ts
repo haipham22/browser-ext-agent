@@ -190,7 +190,8 @@ export function createScriptHost(deps: ScriptHostDeps) {
     } catch (e) {
       const error = errMessage(e);
       outcome = { ok: false, error };
-      if (/^COMMAND_(TIMEOUT|CANCELLED)/.test(error)) r.unknownOutcome ??= error;
+      // "interrupted" = a browser call's outcome is unknown; a pure-JS loop killed at the deadline only stopped (dogfood r2)
+      if (/^COMMAND_(TIMEOUT|CANCELLED)/.test(error) && r.inflight.size > 0) r.unknownOutcome ??= error;
     } finally {
       clearTimeout(timer);
       if (onAbort) signal.removeEventListener('abort', onAbort);

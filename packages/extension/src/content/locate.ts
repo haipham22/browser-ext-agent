@@ -13,6 +13,12 @@ import { viewPos } from './snapshot-scope.js';
 const MAX_LISTED = 5;
 
 /** exact: whole string, case-sensitive; otherwise case-insensitive substring. Whitespace collapsed. */
+/** ARIA's "heading" is how agents name h1–h6 (snapshots print the tag, dogfood r2) */
+function roleMatches(el: Element, role: string): boolean {
+  const r = ariaRole(el);
+  return r === role || (role === 'heading' && /^h[1-6]$/.test(r));
+}
+
 export function textMatches(actual: string, expected: string, exact: boolean): boolean {
   const a = oneLine(actual);
   const e = oneLine(expected);
@@ -66,7 +72,7 @@ export function findTarget(t: Target): Element[] {
   if (t.selector) return querySelectorAllDeep(t.selector);
   const exact = t.exact !== false;
   const all = allElements();
-  const pool = t.role ? all.filter((el) => ariaRole(el) === t.role) : all.filter(isInteractive);
+  const pool = t.role ? all.filter((el) => roleMatches(el, t.role!)) : all.filter(isInteractive);
   let found = pool.filter(
     (el) =>
       (t.name === undefined || textMatches(accessibleName(el), t.name, exact)) &&

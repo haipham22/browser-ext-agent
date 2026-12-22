@@ -181,7 +181,9 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     if (cmd.action === 'type' && (result as { sensitive?: boolean } | undefined)?.sensitive && typeof cmd.params?.text === 'string') {
       await rememberSecretTyped(cmd.params.text);
     }
-    if (logId) activity.finish(logId, { ok: true, result });
+    // script_run answers ok:true with {ok:false} inside when the SCRIPT failed: the row must read as an error (dogfood r2)
+    const scriptFailed = cmd.action === 'script_run' && (result as { ok?: boolean; error?: string } | undefined)?.ok === false;
+    if (logId) activity.finish(logId, scriptFailed ? { ok: false, error: String((result as { error?: string }).error ?? 'script failed') } : { ok: true, result });
   } catch (e) {
     const error = toCommandError(e);
     response = { id: cmd.id, ok: false, error };
