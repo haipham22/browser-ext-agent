@@ -1,7 +1,7 @@
 import { type Command, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabListView } from './domain-guard.js';
 import { EXPECT_KINDS, type ExpectDeps, type ExpectKind, withExpect } from './expect-outcome.js';
-import { OWNED_ACTIONS } from './tab-owners.js';
+import { FOCUS_GUARD_MS, OWNED_ACTIONS } from './tab-owners.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
@@ -252,17 +252,12 @@ async function assertMayFocus(tabId: number, session: string): Promise<void> {
  */
 async function openActiveFor(session: string): Promise<boolean> {
   const front = await getActiveTabId().catch(() => undefined);
-  if (front === undefined || tabOwners.owns(front, session)) return true;
-  try {
-    tabOwners.assertFree(front, session);
-    return true;
-  } catch {
-    if (await getAllowBackground()) return false;
-    throw new PageError(
-      'TAB_OWNED',
-      `another agent session drives the front tab ${front}; opening a tab would push it into the background — not performed. Wait until it is done, or ask the user to turn on "Also act in background tabs" in the extension popup so both can work`,
-    );
-  }
+  if (front === undefined || !tabOwners.busyFor(front, session, FOCUS_GUARD_MS)) return true;
+  if (await getAllowBackground()) return false;
+  throw new PageError(
+    'TAB_OWNED',
+    `another agent session is driving the front tab ${front} right now; opening a tab would push it into the background — not performed. Retry in ${FOCUS_GUARD_MS / 1000}s, or ask the user to turn on "Also act in background tabs" in the extension popup so both can work`,
+  );
 }
 
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {

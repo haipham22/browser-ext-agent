@@ -76,6 +76,8 @@ last_reviewed: "2026-12-22"
 | R57 | Markers are truthful: box-edge slivers count with their box, unreachable entries get a '⋯ clipped or hidden' line instead of 'scroll down' `[next-ext]` | D104 |
 | R59 | Untagged peer sockets are sessions of their own (claims enforced, released on close); a DELETE-less HTTP session still expires by the 60 s TTL `[next-ext]` | D105 |
 | R60 | Parallel calls answer as each finishes: the action's snapshot is taken in its own lane turn (followUpSnapshot) `[next-ext]` | D106 |
+| R53 | Synthetic clicks fire the full pointer / mouse (and touch) sequence at real coordinates; trusted clicks on touch pages are CDP taps `[next-ext]` | D107 |
+| R54 | Screenshots in CSS pixels (scaled from device pixels, aspect kept) `[next-ext]` | D107 |
 
 ## 2. Backlog
 
@@ -85,8 +87,6 @@ check this list before every extension release and clear the tag once shipped.
 | Item | What | Why | Tag |
 |---|---|---|---|
 | R52 | Remaining secret leaks: screenshot CSS ::before / attr() content, placeholders, iframes redirecting onto a blocked domain or nested in srcdoc; snapshot child lines of a split secret; side-panel params showing URLs with typed secrets; scenario_save keeping typed secrets in URLs / extract / eval and param descriptions; browser_eval reads page secrets (document it) | Dogfood round 4 (user-breaker) | `[next-ext]` |
-| R53 | Touch-only widgets (touchstart / pointerType touch) cannot be operated; synthetic clicks report clientX/Y 0,0 | Dogfood round 4 (user-mobile) | `[next-ext]` |
-| R54 | Screenshot size follows the real window, not the page viewport / emulated DPR | Dogfood round 4 (user-mobile) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 

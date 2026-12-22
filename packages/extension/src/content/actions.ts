@@ -23,22 +23,40 @@ const NON_TEXT_INPUTS = new Set([
 
 /** Synthetic click after the R2 pre-checks (visible, enabled, not covered). p = {ref} | {target}. */
 export function clickElement(p: Record<string, unknown>): unknown {
-  const { el } = prepareTarget(p, { checkOcclusion: true });
+  const { el, x, y } = prepareTarget(p, { checkOcclusion: true });
   // report the ref so a semantic target can be followed up cheaply
   const ref = registerRef(el);
-  if (el instanceof HTMLElement) {
-    el.focus();
-    el.click();
-    return { clicked: ref, tag: el.tagName.toLowerCase() };
+  // R53: the whole sequence a user's press makes, at the element's point — el.click() fired a lone click at (0,0),
+  // so pointerdown / mousedown / touch handlers (menus, sheets, swipe widgets) never ran
+  const at = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, view: window };
+  if (navigator.maxTouchPoints > 0 && typeof Touch === 'function') {
+    const touch = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+    el.dispatchEvent(
+      new TouchEvent('touchstart', { ...at, touches: [touch], targetTouches: [touch], changedTouches: [touch] }),
+    );
+    el.dispatchEvent(new TouchEvent('touchend', { ...at, changedTouches: [touch] }));
   }
-  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-  return { clicked: ref };
+  const pointer = {
+    ...at,
+    pointerId: 1,
+    isPrimary: true,
+    pointerType: navigator.maxTouchPoints > 0 ? 'touch' : 'mouse',
+  };
+  el.dispatchEvent(new PointerEvent('pointerdown', pointer));
+  el.dispatchEvent(new MouseEvent('mousedown', { ...at, button: 0, buttons: 1 }));
+  if (el instanceof HTMLElement) el.focus();
+  el.dispatchEvent(new PointerEvent('pointerup', pointer));
+  el.dispatchEvent(new MouseEvent('mouseup', { ...at, button: 0 }));
+  // a dispatched click runs the element's activation (link, submit, checkbox) like el.click() did
+  el.dispatchEvent(new MouseEvent('click', { ...at, button: 0, detail: 1 }));
+  return el instanceof HTMLElement ? { clicked: ref, tag: el.tagName.toLowerCase() } : { clicked: ref };
 }
 
 /** Viewport coords of the element — SW dispatches a TRUSTED debugger click there. */
 export function clickCoords(p: Record<string, unknown>): unknown {
   const { el, x, y } = prepareTarget(p, { checkOcclusion: true });
-  return { x, y, ref: registerRef(el), tag: el.tagName.toLowerCase() };
+  // R53: a touch screen (or touch emulation) gets a trusted TAP, so touch-only widgets react
+  return { x, y, ref: registerRef(el), tag: el.tagName.toLowerCase(), touch: navigator.maxTouchPoints > 0 };
 }
 
 /** Outermost contenteditable ancestor — rich editors handle input at their root. */
