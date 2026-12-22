@@ -179,6 +179,12 @@ async function clickAtElement(
       button: 'left',
       clickCount: 1,
     });
+    // R49: replaced in the ms between the check and the press — it may have landed on the new page; no release
+    if ((await addressOf(tabId)) !== address)
+      throw new PageError(
+        'COMMAND_CANCELLED',
+        'the page was replaced while the click was being dispatched — the press may have reached the new page; inspect it before repeating',
+      );
     // the release runs the page's click handler — an unarmed dialog blocks it
     await openDialogs.guard(
       tabId,

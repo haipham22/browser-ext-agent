@@ -62,6 +62,7 @@ last_reviewed: "2026-12-22"
 | R41 | A wrong token never shows "connected" first; a URL or token typed in the popup is kept when the popup closes without leaving the field `[next-ext]` | D93 |
 | R37 | Input actions without a tabId are pinned to the tab active when they arrived; their result carries that `tabId` and the auto-snapshot reads that tab `[next-ext]` | D94 |
 | R46 | A call without `tabId` stays on the tab active when it arrived, and its result names that tab (answered with D94; per-session default tab not done) `[next-ext]` | D94 |
+| R49 | A trusted click whose page is replaced between the address check and the press reports COMMAND_CANCELLED (evidence DISPATCHED_UNCONFIRMED), not `clicked` `[next-ext]` | D95 |
 
 ## 2. Backlog
 
@@ -74,7 +75,6 @@ check this list before every extension release and clear the tag once shipped.
 | R39 | Console logs and exceptions from page load (capture starts at document_idle today) | Dogfood round 3: an empty log on a page that warned while loading | `[next-ext]` |
 | R44 | `browser_find` says when a match is covered; a script cut off by a switch-off returns the calls it finished | Dogfood round 3 | `[next-ext]` |
 | R48 | Vertical inner scrollers get a marker with their ref, like sideways ones; the activity log names the agent session | Dogfood round 3 | `[next-ext]` |
-| R49 | A trusted click whose page is replaced in the few ms while it is dispatched still reports `clicked` | Dogfood round 3 (user-rushed) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
