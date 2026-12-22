@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { createTabOwners } from '../src/background/tab-owners.js';
 
 describe('R19 tab ownership', () => {
+  it('assertFree refuses another live session without claiming; owns() is per session', () => {
+    let t = 0;
+    const o = createTabOwners(() => t, 1000);
+    o.claim(1, 'A');
+    expect(() => o.assertFree(1, 'B')).toThrow(expect.objectContaining({ code: 'TAB_OWNED' }));
+    o.assertFree(1, 'A');
+    o.assertFree(2, 'B');
+    expect([o.owns(1, 'A'), o.owns(1, 'B'), o.owns(2, 'B')]).toEqual([true, false, false]);
+    t = 1500;
+    o.assertFree(1, 'B');
+  });
+
   it('first session claims, another is refused (not performed), release and idle TTL free it', () => {
     let t = 0;
     const o = createTabOwners(() => t, 1000);

@@ -5,7 +5,7 @@ import { OWNED_ACTIONS } from './tab-owners.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
-import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
+import { blockedDomains, getActiveTabId, getAllowBackground, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
 import { PageError, configLoaded, focus, swState, tabOwners } from './sw-state.js';
 import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios } from './sw-stores.js';
@@ -122,14 +122,14 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
     if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
     return pageCommand(cmd.id, cmd.action, p, signal);
   },
-  scroll: async (_cmd, p, signal) =>
-    trustedScroll(
-      await getPageTabId(p),
-      typeof p.direction === 'string' ? p.direction : '',
-      p.amount as number | undefined,
-      p.method as string | undefined,
-      signal,
-    ),
+  scroll: async (cmd, p, signal) => {
+    const direction = typeof p.direction === 'string' ? p.direction : '';
+    if (!SCROLL_DIRECTIONS.has(direction)) throw new PageError('INVALID_PARAMS', 'direction must be up, down, left or right (not performed)');
+    if (p.method === 'key' && (direction === 'left' || direction === 'right')) throw new PageError('INVALID_PARAMS', 'method "key" scrolls up/down only (not performed)');
+    // one container (wide table, sidebar): the wheel would hit whatever sits at the viewport centre
+    if (p.ref !== undefined || p.target !== undefined) return pageCommand(cmd.id, cmd.action, p, signal);
+    return trustedScroll(await getPageTabId(p), direction, p.amount as number | undefined, p.method as string | undefined, signal);
+  },
 };
 
 export const expectDeps: ExpectDeps = {
@@ -148,7 +148,20 @@ export async function expecting(p: Record<string, unknown>, signal: AbortSignal,
   return withExpect(expectDeps, { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined }, signal, dispatch);
 }
 
+const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right']);
+
 const URL_RESULT_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'click', 'press', 'type', 'tab_list', 'tab_new']);
+
+/**
+ * Focusing tab Y pushes the active tab X to the background, where its session's calls fail TAB_NOT_ACTIVE:
+ * refused while another live session drives X. Going back to a tab the session already owns stays allowed
+ * (else the two would lock each other out), and with background tabs on nobody needs the focus.
+ */
+async function assertMayFocus(tabId: number, session: string): Promise<void> {
+  if (tabOwners.owns(tabId, session) || (await getAllowBackground())) return;
+  const active = await getActiveTabId();
+  if (active !== tabId) tabOwners.assertFree(active, session);
+}
 
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params;
@@ -157,6 +170,7 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   // R19 (D70): a page/tab change claims the tab; navigate/tab_new without a tabId claim the tab they open
   const opensTab = cmd.action === 'tab_new' || (cmd.action === 'navigate' && p.tabId == null);
   if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
+    if (cmd.action === 'tab_select') await assertMayFocus(p.tabId as number, session);
     const direct = cmd.action === 'tab_close' || cmd.action === 'tab_select';
     tabOwners.claim(direct ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p), session);
   }

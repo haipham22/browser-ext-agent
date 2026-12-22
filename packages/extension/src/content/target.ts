@@ -31,7 +31,7 @@ function assertNotObscured(el: Element, x: number, y: number): void {
   // custom checkbox/radio: the visible label sits on top of its own control
   if (hit.closest('label')?.control === el) return;
   throw new Error(
-    `ELEMENT_OBSCURED: ${describeEl(hit)} covers ${describeEl(el)} at (${x},${y}) — not performed, safe to retry after dismissing it`,
+    `ELEMENT_OBSCURED: ${describeEl(hit)} covers ${describeEl(el)} at (${x},${y}) — not performed`,
   );
 }
 

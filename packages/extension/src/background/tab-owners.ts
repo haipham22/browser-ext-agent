@@ -31,23 +31,31 @@ export const OWNED_ACTIONS: ReadonlySet<string> = new Set([
 export interface TabOwners {
   /** claim tabId for session, or throw TAB_OWNED when another live session holds it */
   claim(tabId: number, session: string): void;
+  /** throw TAB_OWNED when another live session holds tabId; claims nothing */
+  assertFree(tabId: number, session: string): void;
+  owns(tabId: number, session: string): boolean;
   release(session: string): number;
   forget(tabId: number): void;
 }
 
 export function createTabOwners(now: () => number = Date.now, idleMs = OWNER_IDLE_MS): TabOwners {
   const owners = new Map<number, { session: string; at: number }>();
+  const assertFree = (tabId: number, session: string): void => {
+    const o = owners.get(tabId);
+    const t = now();
+    if (o && o.session !== session && t - o.at < idleMs) {
+      throw new ExtAgentError(
+        'TAB_OWNED',
+        `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; it frees ${Math.ceil((idleMs - (t - o.at)) / 1000)}s after that session's last action (a restarted agent counts as a new session), or open your own tab (browser_tab_new)`,
+      );
+    }
+  };
   return {
+    assertFree,
+    owns: (tabId, session) => owners.get(tabId)?.session === session,
     claim(tabId, session) {
-      const o = owners.get(tabId);
-      const t = now();
-      if (o && o.session !== session && t - o.at < idleMs) {
-        throw new ExtAgentError(
-          'TAB_OWNED',
-          `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; it frees ${Math.ceil((idleMs - (t - o.at)) / 1000)}s after that session's last action (a restarted agent counts as a new session), or open your own tab (browser_tab_new)`,
-        );
-      }
-      owners.set(tabId, { session, at: t });
+      assertFree(tabId, session);
+      owners.set(tabId, { session, at: now() });
     },
     release(session) {
       let n = 0;

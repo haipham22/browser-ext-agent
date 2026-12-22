@@ -121,7 +121,7 @@ export async function frameList(tabId: number): Promise<unknown> {
   return res.map((r) => {
     const f = (r.result ?? {}) as { url?: string; title?: string; name?: string; frameTitle?: string };
     const blocked = f.url ? isBlockedDomain(f.url) : false;
-    const url = blocked ? f.url : frameUrl(f.url, r.frameId);
-    return { frameId: r.frameId, url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined, frameTitle: f.frameTitle || undefined }) };
+    // like tab_list: a blocked frame shows only that it exists (A3)
+    return { frameId: r.frameId, ...(blocked ? { blocked: true } : { url: frameUrl(f.url, r.frameId), title: f.title, name: f.name || undefined, frameTitle: f.frameTitle || undefined }) };
   });
 }

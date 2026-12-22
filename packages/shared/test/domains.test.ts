@@ -40,6 +40,10 @@ describe('isBlockedUrl', () => {
     expect(isBlockedUrl('http://[::ffff:127.0.0.1]:4401/', lb)).toBe(true);
     expect(isBlockedUrl('http://[::1]:4401/', lb)).toBe(true);
     expect(isBlockedUrl('http://127.0.0.2:4401/', lb)).toBe(true);
+    expect(isBlockedUrl('http://0.0.0.0:4401/', lb)).toBe(true);
+    expect(isBlockedUrl('http://[::]:4401/', lb)).toBe(true);
+    expect(isBlockedUrl('view-source:http://127.0.0.1:4401/form.html', lb)).toBe(true);
+    expect(isBlockedUrl('view-source:https://example.com/', lb)).toBe(false);
     expect(isBlockedUrl('http://localhost:4400/', lb)).toBe(false);
     expect(isBlockedUrl('http://127.0.0.1:9/', ['localhost'])).toBe(true);
   });

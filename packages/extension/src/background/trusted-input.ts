@@ -170,12 +170,13 @@ export async function trustedScroll(
   const release = await debuggers.acquire(tabId);
   try {
     if (signal?.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before scrolling');
-    const readY = () =>
+    const sideways = direction === 'left' || direction === 'right';
+    const readPos = () =>
       chrome.debugger.sendCommand(target, CDP_EVALUATE, {
-        expression: 'String(scrollY)',
+        expression: sideways ? 'String(scrollX)' : 'String(scrollY)',
         returnByValue: true,
       }) as Promise<{ result?: { value?: string } }>;
-    const before = Number(((await readY()).result?.value) ?? 0);
+    const before = Number(((await readPos()).result?.value) ?? 0);
     if (method === 'key') {
       // PageDown/PageUp key events — some feeds respond to keys but not wheels
       const key = direction === 'up' ? 'PageUp' : 'PageDown';
@@ -203,18 +204,18 @@ export async function trustedScroll(
         returnByValue: true,
       })) as { result?: { value?: string } };
       const { w = 800, h = 600 } = JSON.parse(dims.result?.value ?? '{}');
-      const delta = (direction === 'up' ? -1 : 1) * (amount ?? 600);
+      const delta = (direction === 'up' || direction === 'left' ? -1 : 1) * (amount ?? 600);
       await chrome.debugger.sendCommand(target, CDP_MOUSE, {
         type: 'mouseWheel',
         x: Math.round(w / 2),
         y: Math.round(h / 2),
-        deltaX: 0,
-        deltaY: delta,
+        deltaX: sideways ? delta : 0,
+        deltaY: sideways ? 0 : delta,
       });
     }
     await new Promise((r) => setTimeout(r, 150));
-    const after = Number(((await readY()).result?.value) ?? 0);
-    return { scrollY: after, before, method: method ?? 'wheel' };
+    const after = Number(((await readPos()).result?.value) ?? 0);
+    return { [sideways ? 'scrollX' : 'scrollY']: after, before, method: method ?? 'wheel' };
   } finally {
     release();
   }

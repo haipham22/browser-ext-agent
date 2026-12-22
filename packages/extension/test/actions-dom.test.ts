@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { finishScreenshot, prepareScreenshot, scrollPage, typeInto } from '../src/content/actions.js';
+import { finishScreenshot, prepareScreenshot, scrollContainer, typeInto } from '../src/content/actions.js';
 import { selectOption } from '../src/content/controls.js';
 
 const GUARDS = { blockedSelectors: ['.blocked'], sensitivePatterns: [] };
@@ -13,7 +13,7 @@ function stubInteractableDom(): void {
   Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true });
 }
 
-describe('typeInto, scrollPage & selectOption (DOM)', () => {
+describe('typeInto, scrollContainer & selectOption (DOM)', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     vi.restoreAllMocks();
@@ -73,12 +73,28 @@ describe('typeInto, scrollPage & selectOption (DOM)', () => {
     await expect(typeInto({ target: { selector: '#ro' } }, 'expected', false, GUARDS)).rejects.toThrow(/TYPE_VERIFY_FAILED/);
   });
 
-  it('scrolls page up and down with default and explicit amount', () => {
-    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
-    scrollPage('down');
-    expect(scrollBy).toHaveBeenCalledWith(0, 600);
-    scrollPage('up', 250);
-    expect(scrollBy).toHaveBeenCalledWith(0, -250);
+  it('scrolls the nearest container that can move in that direction, else the page', () => {
+    document.body.innerHTML = '<div id="box" style="overflow-x:auto;overflow-y:hidden"><table><tbody><tr><td id="cell">x</td></tr></tbody></table></div>';
+    const box = document.getElementById('box')!;
+    Object.defineProperty(box, 'scrollWidth', { value: 600, configurable: true });
+    Object.defineProperty(box, 'clientWidth', { value: 300, configurable: true });
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) => ({ overflowX: el === box ? 'auto' : 'visible', overflowY: 'visible' }) as CSSStyleDeclaration);
+    box.scrollBy = ((o: ScrollToOptions) => {
+      box.scrollLeft = Math.min(300, box.scrollLeft + (o.left ?? 0));
+    }) as typeof box.scrollBy;
+    const target = { target: { selector: '#cell' } };
+    expect(scrollContainer(target, 'right')).toMatchObject({ scrollLeft: 300, before: 0, moved: true });
+    expect(scrollContainer(target, 'right')).toMatchObject({ scrollLeft: 300, before: 300, moved: false });
+    expect(scrollContainer(target, 'down', 50)).toMatchObject({ container: 'page' });
+  });
+
+  it('screenshot masking covers text that matches a sensitive pattern', () => {
+    document.body.innerHTML = '<p id="key">key sk-abcdefghij12345</p><p id="plain">hello</p>';
+    expect(prepareScreenshot([], [], [/sk-[a-z0-9]{10,}/g])).toBe(1);
+    expect(document.getElementById('key')!.className).toContain('bea-blur-secret');
+    expect(document.getElementById('bea-mask-style')!.textContent).toContain('opacity:0');
+    finishScreenshot();
+    expect(document.getElementById('key')!.className).toBe('');
   });
 
   it('screenshot masking covers frames on a blocked domain', () => {
