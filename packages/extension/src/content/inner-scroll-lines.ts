@@ -24,8 +24,9 @@ function innerScroller(el: Element, dir: Dir, cache: Map<Element, boolean>): Ele
   for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
     if (!scrollsVertically(a, cache)) continue;
     const c = a.getBoundingClientRect();
-    if (dir === 'down' && r.top >= c.bottom - 1 && a.scrollTop + a.clientHeight < a.scrollHeight - 1) return a;
-    if (dir === 'up' && r.bottom <= c.top + 1 && a.scrollTop > 0) return a;
+    // past the box edge, wholly or partly (a sliver cut by the edge belongs to the box, not the page — R57)
+    if (dir === 'down' && r.bottom > c.bottom + 1 && a.scrollTop + a.clientHeight < a.scrollHeight - 1) return a;
+    if (dir === 'up' && r.top < c.top - 1 && a.scrollTop > 0) return a;
   }
   return null;
 }
@@ -46,6 +47,10 @@ export function verticalLines(
   const groups: Array<{ box: Element; dir: Dir; n: number }> = [];
   let pageAbove = 0;
   let pageBelow = 0;
+  // R57: "scroll down" on a page that cannot scroll further was a dead end (overflow:hidden text, a closed sheet)
+  const pageHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+  const pageCan = { up: window.scrollY > 0, down: window.scrollY + window.innerHeight < pageHeight - 1 };
+  let unreachable = 0;
   for (const [dir, els] of [
     ['up', above],
     ['down', below],
@@ -53,7 +58,8 @@ export function verticalLines(
     for (const el of els) {
       const box = innerScroller(el, dir, cache);
       if (!box) {
-        if (dir === 'up') pageAbove++;
+        if (!pageCan[dir]) unreachable++;
+        else if (dir === 'up') pageAbove++;
         else pageBelow++;
         continue;
       }
@@ -71,5 +77,9 @@ export function verticalLines(
     if (g.dir === 'up') pageAbove += g.n;
     else pageBelow += g.n;
   }
+  if (unreachable)
+    lines.push(
+      `⋯ ${unreachable} clipped or hidden off-screen, scrolling does not reach them — scope:"full" lists them`,
+    );
   return { pageAbove, pageBelow, lines };
 }
