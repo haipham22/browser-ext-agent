@@ -12,6 +12,11 @@ describe('R33 secret values echoed in URLs', () => {
     expect(await redactSecretUrl('not a url', ['h:x'], hash)).toBe('not a url');
   });
 
+  it('masks the parameter after a repeated one', async () => {
+    const masked = await redactSecretUrl('http://x.test/?a=1&a=s3cret&b=s3cret', ['h:s3cret'], hash);
+    expect(masked).not.toContain('s3cret');
+  });
+
   it('covers navigate / expect results and tab lists', async () => {
     const hs = ['h:s3cret'];
     const nav = (await redactResultUrls({ clicked: 'e6', navigation: { url: 'http://x.test/?pw=s3cret' } }, hs, hash)) as { navigation: { url: string } };

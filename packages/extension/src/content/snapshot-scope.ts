@@ -20,6 +20,65 @@ export interface SnapshotEntry {
   pos: ViewPos;
 }
 
+type ClipOf = (a: Element) => DOMRect | null;
+
+/** Box of an ancestor that clips its content, null when it does not; cached for the life of the returned function. */
+function clipCache(): ClipOf {
+  const clips = new Map<Element, DOMRect | null>();
+  return (a) => {
+    if (!clips.has(a)) {
+      const s = getComputedStyle(a);
+      clips.set(a, /auto|scroll|hidden|clip/.test(`${s.overflowX} ${s.overflowY}`) ? a.getBoundingClientRect() : null);
+    }
+    return clips.get(a)!;
+  };
+}
+
+interface VisibleBox {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  /** lowest top edge among the clipping ancestors, 0 without one */
+  clipTop: number;
+}
+
+/** r intersected with the viewport and every clipping ancestor; empty (bottom <= top or right <= left) when nothing shows. */
+function visibleBox(el: Element, r: DOMRect, clipOf: ClipOf): VisibleBox {
+  const box: VisibleBox = {
+    top: Math.max(r.top, 0),
+    bottom: Math.min(r.bottom, window.innerHeight),
+    left: Math.max(r.left, 0),
+    right: Math.min(r.right, window.innerWidth),
+    clipTop: 0,
+  };
+  for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    const c = clipOf(a);
+    if (!c) continue;
+    box.clipTop = Math.max(box.clipTop, c.top);
+    box.top = Math.max(box.top, c.top);
+    box.bottom = Math.min(box.bottom, c.bottom);
+    box.left = Math.max(box.left, c.left);
+    box.right = Math.min(box.right, c.right);
+  }
+  return box;
+}
+
+/**
+ * A sliver CUT by the viewport/clip edge overlaps its neighbour's inline box — not an overlay (D78);
+ * a tiny box shown whole (sr-only 1x1 text) is still probed, or it keeps covered ancestors listed (dogfood).
+ */
+function isCutSliver(r: DOMRect, width: number, height: number): boolean {
+  const cut = r.height - height > 0.5 || r.width - width > 0.5;
+  return cut && (height < MIN_PROBE_PX || width < MIN_PROBE_PX);
+}
+
+function offscreenPos(r: DOMRect, clipTop: number): ViewPos {
+  // nothing scrolls up to a box above the page top (off-screen ad slots at y=-10000): not "omitted above" (dogfood)
+  if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
+  return r.bottom <= clipTop ? 'above' : 'below';
+}
+
 /**
  * Position test for one snapshot: the box is intersected with every clipping ancestor
  * (overflow auto/scroll/hidden/clip), so items scrolled out of a sidebar are not "on screen" (R23).
@@ -28,45 +87,19 @@ export interface SnapshotEntry {
  * is 'covered' — a click there would fail ELEMENT_OBSCURED (R26).
  */
 export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) => ViewPos {
-  const clips = new Map<Element, DOMRect | null>();
-  const clipOf = (a: Element): DOMRect | null => {
-    if (!clips.has(a)) {
-      const s = getComputedStyle(a);
-      clips.set(a, /auto|scroll|hidden|clip/.test(`${s.overflowX} ${s.overflowY}`) ? a.getBoundingClientRect() : null);
-    }
-    return clips.get(a)!;
-  };
+  const clipOf = clipCache();
   return (el) => {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) return 'none';
-    let top = Math.max(r.top, 0);
-    let bottom = Math.min(r.bottom, window.innerHeight);
-    let left = Math.max(r.left, 0);
-    let right = Math.min(r.right, window.innerWidth);
-    let clipTop = 0;
-    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
-      const c = clipOf(a);
-      if (!c) continue;
-      clipTop = Math.max(clipTop, c.top);
-      top = Math.max(top, c.top);
-      bottom = Math.min(bottom, c.bottom);
-      left = Math.max(left, c.left);
-      right = Math.min(right, c.right);
-    }
+    const { top, bottom, left, right, clipTop } = visibleBox(el, r, clipOf);
+    const height = bottom - top;
+    const width = right - left;
     // cut off left/right only: "scroll down" would never bring it back (wide tables lost columns silently)
-    if (bottom - top >= MIN_PROBE_PX && right - left < MIN_PROBE_PX && r.width >= MIN_PROBE_PX && sideScroller(el)) return 'side';
-    if (bottom > top && right > left) {
-      // a sliver CUT by the viewport/clip edge overlaps its neighbour's inline box — not an overlay (D78);
-      // a tiny box shown whole (sr-only 1x1 text) is still probed, or it keeps covered ancestors listed (dogfood)
-      const cut = r.height - (bottom - top) > 0.5 || r.width - (right - left) > 0.5;
-      const sliver = cut && (bottom - top < MIN_PROBE_PX || right - left < MIN_PROBE_PX);
-      // a few px left on screen is not something to act on: count it with the off-screen side it belongs to
-      if (sliver) return r.top < top ? 'above' : 'below';
-      return opts.occlusion && isCovered(el, (left + right) / 2, (top + bottom) / 2) ? 'covered' : 'in';
-    }
-    // nothing scrolls up to a box above the page top (off-screen ad slots at y=-10000): not "omitted above" (dogfood)
-    if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
-    return r.bottom <= clipTop ? 'above' : 'below';
+    if (height >= MIN_PROBE_PX && width < MIN_PROBE_PX && r.width >= MIN_PROBE_PX && sideScroller(el)) return 'side';
+    if (height <= 0 || width <= 0) return offscreenPos(r, clipTop);
+    // a few px left on screen is not something to act on: count it with the off-screen side it belongs to
+    if (isCutSliver(r, width, height)) return r.top < top ? 'above' : 'below';
+    return opts.occlusion && isCovered(el, (left + right) / 2, (top + bottom) / 2) ? 'covered' : 'in';
   };
 }
 

@@ -151,7 +151,7 @@ async function handleInternalFrame(cmd: Command): Promise<boolean> {
       return true;
     case 'compat_status':
       // R28: connected, but every tool call fails EXTENSION_OUTDATED — the popup shows why
-      if (/^compat-/.test(String(cmd.id)) && typeof cmd.params?.issue === 'string') {
+      if (String(cmd.id).startsWith('compat-') && typeof cmd.params?.issue === 'string') {
         await chrome.storage.session.set({ [STORAGE_KEYS.CONN_STATUS]: 'outdated', [STORAGE_KEYS.COMPAT_ISSUE]: cmd.params.issue.slice(0, 300) });
       }
       return true;

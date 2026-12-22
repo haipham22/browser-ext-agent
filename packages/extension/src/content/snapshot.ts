@@ -25,6 +25,8 @@ const STRUCTURAL_TAGS = new Set([
   'details',
   'section',
 ]);
+/** containers worth expanding or scrolling to by ref */
+const REF_CONTAINER_TAGS = new Set(['form', 'table', 'details']);
 const MAX_TEXT = 80;
 const ARIA_LABEL = 'aria-label';
 const TEXT_LEAF_TAGS = new Set(['p', 'li', 'span']);
@@ -89,42 +91,53 @@ function shouldSkipEmptyLeaf(el: Element, tag: string, text: string, suppressTex
   return !STRUCTURAL_TAGS.has(tag) && !TEXT_TAGS.has(tag) && !TEXT_LEAF_TAGS.has(tag);
 }
 
-function formatInteractiveLine(
-  el: Element,
-  tag: string,
-  depth: number,
-  config: SnapshotConfig,
-): { line: string; suppressChildren: boolean } {
+function selectedState(el: HTMLSelectElement): string {
+  // the chosen option is page text, not something the user typed — show it so a form can be verified (R33)
+  const chosen = Array.from(el.selectedOptions).map((o) => oneLine(o.label || o.text)).filter(Boolean);
+  const quoted = chosen.map((c) => `"${c.slice(0, 40)}"`).join(', ');
+  return quoted ? ` (selected: ${quoted})` : '';
+}
+
+function inputState(el: HTMLInputElement): string {
+  // a button input's value is its label (already the name), not user data
+  if (BUTTON_INPUT_TYPES.has(el.type)) return '';
+  // the value of a box is a constant ("on"), its state is what the agent verifies against
+  if (el.type === 'checkbox' || el.type === 'radio') return el.checked ? ' (checked)' : '';
+  const value = el.value ? ` value=${maskInputValue(el.value)}` : '';
+  return el.required ? `${value} (required)` : value;
+}
+
+function controlState(el: Element, blockedSelectors: string[]): string {
+  if (el instanceof HTMLInputElement) return inputState(el);
+  if (el instanceof HTMLTextAreaElement && el.value) return ` value=${maskInputValue(el.value)}`;
+  if (el instanceof HTMLSelectElement && !matchesBlockedSelector(el, blockedSelectors)) return selectedState(el);
+  return el.getAttribute('aria-checked') === 'true' ? ' (checked)' : '';
+}
+
+function formatInteractiveLine(el: Element, depth: number, config: SnapshotConfig): { line: string; suppressChildren: boolean } {
   const ref = registerRef(el);
-  const role = ariaRole(el);
-  let line = `- [ref=${ref}] ${role}`;
   const name = accessibleName(el);
-  if (name) line += ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"`;
-  let masked = false;
-  if (el instanceof HTMLInputElement) {
-    if (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors)) {
-      masked = true;
-      // role + label are page text, not the secret — keep them so the agent can target the field
-      line = `- [ref=${ref}] ${role}${name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : ''} [masked sensitive field]`;
-    } else if (BUTTON_INPUT_TYPES.has(el.type)) {
-      // a button input's value is its label (already the name), not user data
-    } else if (el.type === 'checkbox' || el.type === 'radio') {
-      // the value of a box is a constant ("on"), its state is what the agent verifies against
-      if (el.checked) line += ' (checked)';
-    } else {
-      if (el.value) line += ` value=${maskInputValue(el.value)}`;
-      if (el.required) line += ' (required)';
-    }
-  } else if (el instanceof HTMLTextAreaElement && el.value) {
-    line += ` value=${maskInputValue(el.value)}`;
-  } else if (el instanceof HTMLSelectElement && !matchesBlockedSelector(el, config.blockedSelectors)) {
-    // the chosen option is page text, not something the user typed — show it so a form can be verified (R33)
-    const chosen = Array.from(el.selectedOptions).map((o) => oneLine(o.label || o.text)).filter(Boolean);
-    if (chosen.length) line += ` (selected: ${chosen.map((c) => `"${c.slice(0, 40)}"`).join(', ')})`;
-  } else if (el.getAttribute('aria-checked') === 'true') {
-    line += ' (checked)';
-  }
-  return { line: '  '.repeat(depth) + line, suppressChildren: !masked && !!name };
+  const label = name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : '';
+  const masked = el instanceof HTMLInputElement && (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors));
+  // role + label are page text, not the secret — a masked field keeps them so the agent can target it
+  const state = masked ? ' [masked sensitive field]' : controlState(el, config.blockedSelectors);
+  return { line: `${'  '.repeat(depth)}- [ref=${ref}] ${ariaRole(el)}${label}${state}`, suppressChildren: !masked && !!name };
+}
+
+function formatStructuralLine(el: Element, tag: string, pad: string): string {
+  const label = oneLine(el.getAttribute(ARIA_LABEL) ?? '');
+  const suffix = label ? ` "${label.slice(0, MAX_TEXT)}"` : '';
+  const ref = REF_CONTAINER_TAGS.has(tag) ? `[ref=${registerRef(el)}] ` : '';
+  return `${pad}- ${ref}${tag}${suffix}`;
+}
+
+function textLeafWords(el: Element, tag: string, text: string): string {
+  // a paragraph keeps the words of its inline links/code ("methods (e.g., , , etc.)" lost them, R29)
+  // ...but only when it has words of its own: a <p> that just wraps a link printed it twice (dogfood round 2)
+  const isProse = tag === 'p' || (tag === 'li' && !el.querySelector('ul, ol, div, p, table, pre'));
+  if (isProse && text.trim() !== '') return el.textContent ?? '';
+  if (text) return text;
+  return el.children.length === 0 ? (el.textContent ?? '') : '';
 }
 
 function formatNonInteractiveLine(
@@ -135,25 +148,14 @@ function formatNonInteractiveLine(
   patterns: RegExp[],
 ): string | null {
   const pad = '  '.repeat(depth);
-  if (STRUCTURAL_TAGS.has(tag)) {
-    const shallow = oneLine(el.getAttribute(ARIA_LABEL) ?? '');
-    const suffix = shallow ? ` "${shallow.slice(0, MAX_TEXT)}"` : '';
-    if (tag === 'form' || tag === 'table' || tag === 'details') {
-      return `${pad}- [ref=${registerRef(el)}] ${tag}${suffix}`;
-    }
-    return `${pad}- ${tag}${suffix}`;
-  }
+  if (STRUCTURAL_TAGS.has(tag)) return formatStructuralLine(el, tag, pad);
   if (TEXT_TAGS.has(tag)) {
     // a heading's words include its inline links/code (MDN "Relationship of <code>flexbox</code> to …", dogfood r2)
     const h = redactText(oneLine(el.textContent ?? ''), patterns);
     return h ? `${pad}- ${tag} "${h.slice(0, MAX_TEXT)}"` : null;
   }
   if (TEXT_LEAF_TAGS.has(tag)) {
-    // a paragraph keeps the words of its inline links/code ("methods (e.g., , , etc.)" lost them, R29)
-    // ...but only when it has words of its own: a <p> that just wraps a link printed it twice (dogfood round 2)
-    const prose = (tag === 'p' || (tag === 'li' && !el.querySelector('ul, ol, div, p, table, pre'))) && text.trim() !== '';
-    const ownText = prose ? (el.textContent ?? '') : text || (el.children.length === 0 ? (el.textContent ?? '') : '');
-    const t = redactText(oneLine(ownText), patterns);
+    const t = redactText(oneLine(textLeafWords(el, tag, text)), patterns);
     return hasWords(t) ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
   }
   return hasWords(text) ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
@@ -169,7 +171,19 @@ function formatCodeLine(el: Element, depth: number, patterns: RegExp[]): string 
   const raw = el.textContent ?? '';
   const lines = raw.split('\n').filter((l) => l.trim()).length;
   const t = redactText(oneLine(raw), patterns);
-  return t ? `${'  '.repeat(depth)}- code "${t.slice(0, MAX_TEXT)}"${lines > 1 ? ` (${lines} lines)` : ''}` : null;
+  if (!t) return null;
+  const count = lines > 1 ? ` (${lines} lines)` : '';
+  return `${'  '.repeat(depth)}- code "${t.slice(0, MAX_TEXT)}"${count}`;
+}
+
+/** A frame or a code block is one line and is never walked into; null = leave it out, undefined = an ordinary element. */
+function formatClosedLine(el: Element, tag: string, depth: number, config: SnapshotConfig): string | null | undefined {
+  if (tag === 'pre') return formatCodeLine(el, depth, config.sensitivePatterns);
+  if (tag !== 'iframe' && tag !== 'frame') return undefined;
+  // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)
+  const r = el.getBoundingClientRect();
+  if (r.width <= 2 || r.height <= 2 || el.checkVisibility?.({ opacityProperty: true }) === false) return null;
+  return formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains);
 }
 
 export type SnapshotScope = 'viewport' | 'full';
@@ -183,14 +197,7 @@ export interface SnapshotOptions {
   root?: Element;
 }
 
-export function buildSnapshot(
-  config: {
-    sensitivePatterns: RegExp[];
-    blockedSelectors: string[];
-    blockedDomains?: string[];
-  },
-  opts: SnapshotOptions = {},
-): {
+export interface Snapshot {
   outline: string;
   total: number;
   nextOffset: number | null;
@@ -200,7 +207,54 @@ export function buildSnapshot(
   omittedCovered?: number;
   omittedSide?: number;
   truncated?: number;
-} {
+}
+
+function viewportSnapshot(entries: SnapshotEntry[], limit: number): Snapshot {
+  const { kept, above, below, covered, side } = viewportFilter(entries);
+  const { lines, truncated } = applyBudget(kept, limit);
+  if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
+  if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
+  lines.push(...sideLines(side));
+  if (covered) lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
+  return {
+    outline: lines.join('\n'),
+    total: entries.length,
+    nextOffset: null,
+    scope: 'viewport',
+    omittedAbove: above,
+    omittedBelow: below,
+    omittedCovered: covered,
+    omittedSide: side.length,
+    truncated,
+  };
+}
+
+/** Printed ancestors of entries[index], outermost first. */
+function parentLines(entries: SnapshotEntry[], index: number): string[] {
+  const parents: string[] = [];
+  let depth = entries[index]?.depth ?? 0;
+  for (let i = index - 1; i >= 0 && depth > 0; i--) {
+    const e = entries[i]!;
+    if (e.depth >= depth) continue;
+    parents.unshift(e.line);
+    depth = e.depth;
+  }
+  return parents;
+}
+
+function pagedSnapshot(entries: SnapshotEntry[], offset: number, limit: number): Snapshot {
+  // offset pagination: the full DOM was walked before slicing so refs stay stable,
+  // and the agent fetches the next page by offset (independent of scroll position)
+  const total = entries.length;
+  const page = entries.slice(offset, offset + limit).map((e) => e.line);
+  const nextOffset = offset + limit < total ? offset + limit : null;
+  // a later page starts mid-tree: print the parents of its first entry so it still reads as a tree (R29)
+  const parents = parentLines(entries, offset);
+  if (parents.length) page.unshift(`(context — parents of entry ${offset + 1}:)`, ...parents, '(page:)');
+  return { outline: page.join('\n'), total, nextOffset, scope: 'full' };
+}
+
+export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}): Snapshot {
   const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
   const entries: SnapshotEntry[] = [];
   const viewPos = makeViewPos({ occlusion: true });
@@ -230,22 +284,14 @@ export function buildSnapshot(
       return;
     }
 
-    if (tag === 'iframe' || tag === 'frame') {
-      // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)
-      const r = el.getBoundingClientRect();
-      if (r.width <= 2 || r.height <= 2 || el.checkVisibility?.({ opacityProperty: true }) === false) return;
-      push(el, depth, formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
-      return;
-    }
-
-    if (tag === 'pre') {
-      const line = formatCodeLine(el, depth, config.sensitivePatterns);
-      if (line) push(el, depth, line);
+    const closed = formatClosedLine(el, tag, depth, config);
+    if (closed !== undefined) {
+      if (closed) push(el, depth, closed);
       return;
     }
 
     if (isInteractiveEl(el)) {
-      const { line, suppressChildren } = formatInteractiveLine(el, tag, depth, config);
+      const { line, suppressChildren } = formatInteractiveLine(el, depth, config);
       push(el, depth, line);
       walkChildren(el, depth + 1, suppressChildren);
       return;
@@ -263,41 +309,5 @@ export function buildSnapshot(
     const { lines, truncated } = applyBudget(entries, limit);
     return { outline: lines.join('\n'), total: entries.length, nextOffset: null, scope: 'subtree', truncated };
   }
-  if (scope === 'viewport') {
-    const { kept, above, below, covered, side } = viewportFilter(entries);
-    const { lines, truncated } = applyBudget(kept, limit);
-    if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
-    if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
-    lines.push(...sideLines(side));
-    if (covered) lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
-    return {
-      outline: lines.join('\n'),
-      total: entries.length,
-      nextOffset: null,
-      scope,
-      omittedAbove: above,
-      omittedBelow: below,
-      omittedCovered: covered,
-      omittedSide: side.length,
-      truncated,
-    };
-  }
-  // offset pagination: walk the full DOM before slicing so refs stay stable,
-  // and the agent fetches the next page by offset (independent of scroll position)
-  const total = entries.length;
-  const page = entries.slice(offset, offset + limit).map((e) => e.line);
-  const nextOffset = offset + limit < total ? offset + limit : null;
-  // a later page starts mid-tree: print the parents of its first entry so it still reads as a tree (R29)
-  if (offset > 0 && entries[offset]) {
-    const parents: string[] = [];
-    let d = entries[offset]!.depth;
-    for (let i = offset - 1; i >= 0 && d > 0; i--) {
-      if (entries[i]!.depth < d) {
-        parents.unshift(entries[i]!.line);
-        d = entries[i]!.depth;
-      }
-    }
-    if (parents.length) page.unshift(`(context — parents of entry ${offset + 1}:)`, ...parents, '(page:)');
-  }
-  return { outline: page.join('\n'), total, nextOffset, scope };
+  return scope === 'viewport' ? viewportSnapshot(entries, limit) : pagedSnapshot(entries, offset, limit);
 }

@@ -31,6 +31,12 @@ describe('isBlockedUrl', () => {
     expect(isBlockedUrl('http://bank.example/public', d)).toBe(false);
   });
 
+  it('strips every trailing dot and leaves inner ones', () => {
+    expect(isBlockedUrl('https://example.org/', ['example.org...'])).toBe(true);
+    expect(isBlockedUrl('https://a..example.org/', ['example.org'])).toBe(true);
+    expect(isBlockedUrl('https://x.test/', ['...'])).toBe(false);
+  });
+
   it('a trailing dot and loopback aliases do not get around a rule (dogfood)', () => {
     expect(isBlockedUrl('https://example.org./', ['example.org'])).toBe(true);
     expect(isBlockedUrl('HTTP://EXAMPLE.ORG./x', ['example.org'])).toBe(true);

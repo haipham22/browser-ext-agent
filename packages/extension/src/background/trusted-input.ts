@@ -154,6 +154,42 @@ export async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?:
   return withHandledDialog(tabId, started, { clicked: clickedRef, trusted: true, tag: 'coords-post-attach' });
 }
 
+/** PageDown/PageUp key events — some feeds respond to keys but not wheels */
+async function pressPageKeys(target: chrome.debugger.Debuggee, up: boolean, amount: number): Promise<void> {
+  const key = up ? 'PageUp' : 'PageDown';
+  const vk = up ? 33 : 34;
+  const event = { windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, key, code: key };
+  const presses = Math.max(1, Math.round(amount / 600));
+  for (let i = 0; i < presses; i++) {
+    await chrome.debugger.sendCommand(target, CDP_KEY, { type: 'rawKeyDown', ...event });
+    await chrome.debugger.sendCommand(target, CDP_KEY, { type: 'keyUp', ...event });
+  }
+}
+
+/** One wheel event at the centre of the viewport. */
+async function turnWheel(target: chrome.debugger.Debuggee, deltaX: number, deltaY: number): Promise<void> {
+  const dims = (await chrome.debugger.sendCommand(target, CDP_EVALUATE, {
+    expression: 'JSON.stringify({w: innerWidth, h: innerHeight})',
+    returnByValue: true,
+  })) as { result?: { value?: string } };
+  const { w = 800, h = 600 } = JSON.parse(dims.result?.value ?? '{}');
+  await chrome.debugger.sendCommand(target, CDP_MOUSE, {
+    type: 'mouseWheel',
+    x: Math.round(w / 2),
+    y: Math.round(h / 2),
+    deltaX,
+    deltaY,
+  });
+}
+
+async function readScroll(target: chrome.debugger.Debuggee, axis: 'scrollX' | 'scrollY'): Promise<number> {
+  const reply = (await chrome.debugger.sendCommand(target, CDP_EVALUATE, {
+    expression: `String(${axis})`,
+    returnByValue: true,
+  })) as { result?: { value?: string } };
+  return Number(reply.result?.value ?? 0);
+}
+
 /**
  * Scroll via chrome.debugger wheel event — trusted input (isTrusted
  * true), unlike scrollBy from content script: lazy-feed sites (Facebook)
@@ -171,51 +207,18 @@ export async function trustedScroll(
   try {
     if (signal?.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before scrolling');
     const sideways = direction === 'left' || direction === 'right';
-    const readPos = () =>
-      chrome.debugger.sendCommand(target, CDP_EVALUATE, {
-        expression: sideways ? 'String(scrollX)' : 'String(scrollY)',
-        returnByValue: true,
-      }) as Promise<{ result?: { value?: string } }>;
-    const before = Number(((await readPos()).result?.value) ?? 0);
+    const axis = sideways ? 'scrollX' : 'scrollY';
+    const distance = amount ?? 600;
+    const before = await readScroll(target, axis);
     if (method === 'key') {
-      // PageDown/PageUp key events — some feeds respond to keys but not wheels
-      const key = direction === 'up' ? 'PageUp' : 'PageDown';
-      const vk = direction === 'up' ? 33 : 34;
-      const presses = Math.max(1, Math.round((amount ?? 600) / 600));
-      for (let i = 0; i < presses; i++) {
-        await chrome.debugger.sendCommand(target, CDP_KEY, {
-          type: 'rawKeyDown',
-          windowsVirtualKeyCode: vk,
-          nativeVirtualKeyCode: vk,
-          key,
-          code: key,
-        });
-        await chrome.debugger.sendCommand(target, CDP_KEY, {
-          type: 'keyUp',
-          windowsVirtualKeyCode: vk,
-          nativeVirtualKeyCode: vk,
-          key,
-          code: key,
-        });
-      }
+      await pressPageKeys(target, direction === 'up', distance);
     } else {
-      const dims = (await chrome.debugger.sendCommand(target, CDP_EVALUATE, {
-        expression: 'JSON.stringify({w: innerWidth, h: innerHeight})',
-        returnByValue: true,
-      })) as { result?: { value?: string } };
-      const { w = 800, h = 600 } = JSON.parse(dims.result?.value ?? '{}');
-      const delta = (direction === 'up' || direction === 'left' ? -1 : 1) * (amount ?? 600);
-      await chrome.debugger.sendCommand(target, CDP_MOUSE, {
-        type: 'mouseWheel',
-        x: Math.round(w / 2),
-        y: Math.round(h / 2),
-        deltaX: sideways ? delta : 0,
-        deltaY: sideways ? 0 : delta,
-      });
+      const delta = direction === 'up' || direction === 'left' ? -distance : distance;
+      await turnWheel(target, sideways ? delta : 0, sideways ? 0 : delta);
     }
     await new Promise((r) => setTimeout(r, 150));
-    const after = Number(((await readPos()).result?.value) ?? 0);
-    return { [sideways ? 'scrollX' : 'scrollY']: after, before, method: method ?? 'wheel' };
+    const after = await readScroll(target, axis);
+    return { [axis]: after, before, method: method ?? 'wheel' };
   } finally {
     release();
   }

@@ -33,12 +33,11 @@ function parsed(v: unknown): unknown {
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): Promise<string> {
-  const timeoutMs = Math.min(o.timeoutMs ?? SCRIPT_LIMITS.defaultTimeoutMs, SCRIPT_LIMITS.maxTimeoutMs);
-  // the whole script is ONE journaled step: every call is tagged with it, so a call cut off mid-flight leaves it in `intent`
-  const runId = await beginRun(ctx, ['script'], { name: 'browser_script', signal: o.signal });
+/** the script was (maybe) running when its answer was lost: its calls may have acted on the page */
+const LOST_ANSWER_CODES: ReadonlySet<string> = new Set(['COMMAND_TIMEOUT', 'COMMAND_CANCELLED', 'EXTENSION_NOT_CONNECTED', 'EXTENSION_NOT_ENABLED']);
 
-  let r: ScriptRunResult;
+async function execute(ctx: ToolCtx, code: string, o: ScriptOptions, runId: string | null): Promise<ScriptRunResult> {
+  const timeoutMs = Math.min(o.timeoutMs ?? SCRIPT_LIMITS.defaultTimeoutMs, SCRIPT_LIMITS.maxTimeoutMs);
   try {
     if (o.signal.aborted) throw new ExtAgentError('COMMAND_CANCELLED', 'the agent aborted the call before the script started');
     const reply = await ctx.send(
@@ -46,30 +45,50 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
       { code, timeoutMs, ...(o.tabId !== undefined ? { tabId: o.tabId } : {}), ...(runId ? { journal: { runId, step: 0 } } : {}) },
       { timeoutMs: timeoutMs + ANSWER_MARGIN_MS },
     );
-    r = reply.result as ScriptRunResult;
+    return reply.result as ScriptRunResult;
   } catch (e) {
     const error = errText(e);
-    const c = codeOf(e);
-    // the script was (maybe) running when its answer was lost: its calls may have acted on the page
-    const lost = c === 'COMMAND_TIMEOUT' || c === 'COMMAND_CANCELLED' || c === 'EXTENSION_NOT_CONNECTED' || c === 'EXTENSION_NOT_ENABLED';
-    r = { ok: false, error, calls: 0, trace: [], ...(lost ? { unknownOutcome: error } : {}) };
+    const lost = LOST_ANSWER_CODES.has(codeOf(e) ?? '');
+    return { ok: false, error, calls: 0, trace: [], ...(lost ? { unknownOutcome: error } : {}) };
   }
+}
 
-  let state: RunEndState = 'ok';
-  if (!r.ok) state = r.unknownOutcome ? 'interrupted' : 'stopped';
-  const reason = r.ok ? `${r.calls} browser calls` : `${r.calls} browser calls; ${r.unknownOutcome ?? r.error}`;
+function endState(r: ScriptRunResult): RunEndState {
+  if (r.ok) return 'ok';
+  return r.unknownOutcome ? 'interrupted' : 'stopped';
+}
+
+function hintFor(r: ScriptRunResult, code: string): string | undefined {
+  if (!r.ok) {
+    const noDom = /\b(document|window|location) is not defined/.test(r.error ?? '');
+    return noDom ? 'the script has no DOM — read the page with browser.eval(expression) or browser.snapshot()' : undefined;
+  }
+  const noReturn = r.result == null && !/\breturn\b/.test(code);
+  return noReturn ? 'the script returned nothing — end it with return <value> to get data back' : undefined;
+}
+
+export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): Promise<string> {
+  // the whole script is ONE journaled step: every call is tagged with it, so a call cut off mid-flight leaves it in `intent`
+  const runId = await beginRun(ctx, ['script'], { name: 'browser_script', signal: o.signal });
+  const r = await execute(ctx, code, o, runId);
+  const state = endState(r);
+  const calls = `${r.calls} browser calls`;
+  const reason = r.ok ? calls : `${calls}; ${r.unknownOutcome ?? r.error}`;
   await finishRun(ctx, runId, state, reason.slice(0, 300));
+  // JSON.stringify drops the undefined fields
   return JSON.stringify({
     ok: r.ok,
     state,
     ...(r.ok ? { result: parsed(r.result) } : { error: r.error }),
-    ...(!r.ok && /\b(document|window|location) is not defined/.test(r.error ?? '') ? { hint: 'the script has no DOM — read the page with browser.eval(expression) or browser.snapshot()' } : {}),
-    ...(state === 'interrupted' && r.calls > 0 ? { note: 'a browser call may have acted on the page — inspect it before running again; nothing is replayed' } : {}),
-    ...(r.ok && r.result == null && !/\breturn\b/.test(code) ? { hint: 'the script returned nothing — end it with return <value> to get data back' } : {}),
+    hint: hintFor(r, code),
+    note:
+      state === 'interrupted' && r.calls > 0
+        ? 'a browser call may have acted on the page — inspect it before running again; nothing is replayed'
+        : undefined,
     trace: r.trace,
-    ...(r.traceDropped ? { traceDropped: r.traceDropped } : {}),
-    ...(r.logs?.length ? { logs: r.logs } : {}),
-    ...(r.logsDropped ? { logsDropped: r.logsDropped } : {}),
+    traceDropped: r.traceDropped || undefined,
+    logs: r.logs?.length ? r.logs : undefined,
+    logsDropped: r.logsDropped || undefined,
     runId: runId ?? 'not journaled (the extension has no run journal for this call)',
   });
 }
