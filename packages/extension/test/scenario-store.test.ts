@@ -70,4 +70,26 @@ describe('scenario store (R8)', () => {
   it('sha256Hex is a stable hex digest', async () => {
     expect(await sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
+
+  it('R52: a typed secret in a URL, an extract, an eval step or a param description is refused too', async () => {
+    const { store } = setup({ secrets: ['MyTypedPw-777', 'hunter2hunter2'] });
+    const base = { name: 'x', steps: [{ action: 'navigate', params: { url: 'https://a.example' } }] };
+    const cases = [
+      { ...base, steps: [{ action: 'navigate', params: { url: 'https://a.example/?password=MyTypedPw-777' } }] },
+      { ...base, extract: "document.title + 'MyTypedPw-777'" },
+      {
+        ...base,
+        steps: [
+          { action: 'eval_js', params: { expression: "document.querySelector('#pw').value = 'hunter2hunter2'" } },
+        ],
+      },
+      {
+        ...base,
+        steps: [...base.steps, { action: 'type', params: { target: { role: 'textbox' }, text: '{{pw}}' } }],
+        params: { pw: 'hunter2hunter2' },
+      },
+    ];
+    for (const c of cases) expect(await codeOf(store.save(c, false))).toBe('SCENARIO_SECRET_VALUE');
+    expect(await store.save({ ...base, extract: 'document.title' }, false)).toMatchObject({ name: 'x' });
+  });
 });

@@ -15,7 +15,9 @@ import { getActiveTabId } from './page-tabs.js';
 import { PageError, debuggers, dialogs, openDialogs, swState, tabOwners } from './sw-state.js';
 import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
 import { syncEarlyCapture } from './early-capture.js';
-import { rememberSecretTyped, runs, scenarios } from './sw-stores.js';
+import { rememberSecretTyped, runs, scenarios, secretHashes } from './sw-stores.js';
+import { redactSecretUrl } from './secret-urls.js';
+import { sha256Hex } from './scenario-store.js';
 import { type LocalResponse, createScriptHost } from './script-host.js';
 import { OFFSCREEN_PATH, type ScriptEvent } from '../../sandbox/messages.js';
 
@@ -220,7 +222,13 @@ async function handleInternalFrame(cmd: Command): Promise<boolean> {
 /** One command through the whole pipeline: lane, journal, route, activity log. Never throws. */
 async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
   let response: LocalResponse & { id: string };
-  const logId = shouldLog(cmd.action) ? activity.start(cmd) : null;
+  // R52: a URL carrying a value typed into a secret field is masked before the side panel stores it
+  const url = cmd.params?.url;
+  const logged =
+    typeof url === 'string'
+      ? { ...cmd, params: { ...cmd.params, url: await redactSecretUrl(url, await secretHashes(), sha256Hex) } }
+      : cmd;
+  const logId = shouldLog(cmd.action) ? activity.start(logged) : null;
   let journaled = false;
   try {
     const lane = await laneFor(cmd);

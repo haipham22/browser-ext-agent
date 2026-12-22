@@ -58,7 +58,7 @@ The server also sends a short, version-matched usage guide as MCP `instructions`
 | `browser_type` | Typing supports `submit` |
 | `browser_scroll` | Trusted wheel or PageDown/PageUp (`method: "wheel" \| "key"`) |
 | `browser_wait_for` | Wait for text or a selector to appear |
-| `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome) |
+| `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome). It reads what the page can read — field values and text are not masked here, unlike snapshots and screenshots |
 | `browser_scenario` | Multi-step flow server-side; returns per-step summaries + a JS `extract` — the context saver |
 | `browser_script` | JavaScript against a `browser` object (loops, branches, paging); returns `{ok, result, trace}`, journaled like a scenario. Runs inside the extension, in a Worker of a sandboxed page: no DOM, no extension APIs, no network, killed on timeout — every `browser.*` call goes through the same checks as a tool call |
 | `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first; click/press take `expect: "navigation" \| "popup"` to wait for (and return) the page or new tab they open |

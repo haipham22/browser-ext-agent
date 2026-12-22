@@ -38,6 +38,15 @@ describe('activity log', () => {
     expect(last().map((e) => e.session)).toEqual(['a1b2', undefined]);
   });
 
+  it('R52: the target column is redacted before it is shortened (a JWT cut first escaped its pattern)', async () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlc2lnbmF0dXJl';
+    const redact = (t: string) => t.replace(/eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/g, '[REDACTED]');
+    const { log, last } = setup([], undefined, redact);
+    log.start({ action: 'navigate', params: { url: `https://a.example/cb?token=${jwt}` } });
+    await log.flush();
+    expect(JSON.stringify(last()[0])).not.toContain('eyJhbGci');
+  });
+
   it('finish with an error marks the row as error', async () => {
     const { log, last } = setup();
     const id = log.start({ action: 'click', params: { ref: 'e12' } });

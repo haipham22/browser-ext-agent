@@ -295,4 +295,17 @@ describe('buildSnapshot (DOM)', () => {
     );
     expect(full.outline).toContain('Under drawer');
   });
+
+  it('R52: a secret split over several elements prints as ONE redacted line, its pieces never', () => {
+    document.body.innerHTML = `<p id="c">Card <b>4111</b> <b>1111</b> <b>1111</b> <b>1111</b></p>
+      <div contenteditable="true"><span>sk-SSSSSSSS</span><span>SSSSSSSSSSSSSS</span><button>Copy</button></div>`;
+    const res = buildSnapshot(
+      { ...cfg, sensitivePatterns: [/4111 1111 1111 1111/g, /sk-[A-Z]{20,}/g] },
+      { scope: 'full' },
+    );
+    expect(res.outline).not.toMatch(/"4111"|"1111"|"sk-SSSSSSSS"|SSSSSSSSSSSSSS/);
+    expect(res.outline).toContain('Card [REDACTED]');
+    // controls inside stay listed
+    expect(res.outline).toContain('button "Copy"');
+  });
 });

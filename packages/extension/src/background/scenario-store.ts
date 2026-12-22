@@ -30,6 +30,41 @@ export interface ScenarioStore {
   remove(name: string): Promise<{ deleted: string }>;
 }
 
+const secretAt = (where: string): ExtAgentError =>
+  new ExtAgentError(
+    'SCENARIO_SECRET_VALUE',
+    `${where}: holds a value typed into a secret field or matching a sensitive pattern — make it a {{param}}`,
+  );
+
+/** Every string of a scenario with where it sits (step N, extract, description, param x). */
+function stringsOf(s: SavedScenario): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const walk = (v: unknown, where: string): void => {
+    if (typeof v === 'string') out.push([where, v]);
+    else if (Array.isArray(v)) for (const x of v) walk(x, where);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) walk(x, where);
+  };
+  s.steps.forEach((st, i) => walk(st.params, `step ${i + 1} (${st.action})`));
+  if (s.extract) walk(s.extract, 'extract');
+  if (s.description) walk(s.description, 'description');
+  for (const [k, d] of Object.entries(s.params)) walk(d, `param ${k}`);
+  return out;
+}
+
+/** The string itself, the values inside it when it is a URL, and the quoted literals when it is code. */
+function partsOf(text: string): string[] {
+  const parts = [text];
+  try {
+    const u = new URL(text);
+    parts.push(...u.searchParams.values(), ...u.pathname.split('/').map(decodeURIComponent), u.password);
+    if (u.hash.length > 1) parts.push(...new URLSearchParams(u.hash.slice(1)).values());
+  } catch {
+    // not a URL
+  }
+  for (const m of text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) parts.push(m[2]!);
+  return parts.filter((x) => x.length >= 4);
+}
+
 export function createScenarioStore(deps: ScenarioStoreDeps): ScenarioStore {
   const now = deps.now ?? Date.now;
   // serialize read-modify-write: two saves in flight must not drop one
@@ -40,18 +75,25 @@ export function createScenarioStore(deps: ScenarioStoreDeps): ScenarioStore {
     return run;
   };
 
+  const matchesPattern = (text: string): boolean =>
+    deps.sensitivePatterns().some((re) => {
+      re.lastIndex = 0; // patterns are compiled with the g flag
+      return re.test(text);
+    });
+
   async function refuseSecrets(s: SavedScenario): Promise<void> {
     for (const { step, text } of typedLiterals(s.steps)) {
-      const pattern = deps.sensitivePatterns().some((re) => {
-        re.lastIndex = 0; // patterns are compiled with the g flag
-        return re.test(text);
-      });
-      if (pattern || (await deps.wasTypedIntoSecret(text))) {
+      if (matchesPattern(text) || (await deps.wasTypedIntoSecret(text))) {
         throw new ExtAgentError(
           'SCENARIO_SECRET_VALUE',
           `step ${step} (type): this value was typed into a secret field or matches a sensitive pattern — make it a {{param}}`,
         );
       }
+    }
+    // R52: a secret also hides in a URL, an extract / eval expression or a param description, not only in a type step
+    for (const [where, text] of stringsOf(s)) {
+      if (matchesPattern(text)) throw secretAt(where);
+      for (const part of partsOf(text)) if (await deps.wasTypedIntoSecret(part)) throw secretAt(where);
     }
   }
 

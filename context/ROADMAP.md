@@ -78,6 +78,7 @@ last_reviewed: "2026-12-22"
 | R60 | Parallel calls answer as each finishes: the action's snapshot is taken in its own lane turn (followUpSnapshot) `[next-ext]` | D106 |
 | R53 | Synthetic clicks fire the full pointer / mouse (and touch) sequence at real coordinates; trusted clicks on touch pages are CDP taps `[next-ext]` | D107 |
 | R54 | Screenshots in CSS pixels (scaled from device pixels, aspect kept) `[next-ext]` | D107 |
+| R52 | Remaining secret leaks closed: ::before / placeholders / redirected and nested blocked frames in screenshots, split secrets in snapshots, secrets anywhere in a saved flow, side-panel URLs; eval documented as unmasked `[next-ext]` | D108 |
 
 ## 2. Backlog
 
@@ -86,7 +87,6 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R52 | Remaining secret leaks: screenshot CSS ::before / attr() content, placeholders, iframes redirecting onto a blocked domain or nested in srcdoc; snapshot child lines of a split secret; side-panel params showing URLs with typed secrets; scenario_save keeping typed secrets in URLs / extract / eval and param descriptions; browser_eval reads page secrets (document it) | Dogfood round 4 (user-breaker) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
