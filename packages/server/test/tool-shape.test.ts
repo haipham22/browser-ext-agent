@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, targetSchema } from '@haipham22/browser-ext-agent-shared';
 import { strictTools } from '../src/mcp/tool-helpers.js';
 
 async function connect(): Promise<Client> {
@@ -40,6 +40,13 @@ describe('R30 one error shape', () => {
     expect(textOf(r)).toMatch(/timeout/);
     const ok = await c.callTool({ name: 'wait', arguments: { text: 'x', timeoutMs: 1500 } });
     expect(ok.isError).toBeFalsy();
+  });
+
+  it('element keys outside target, or a string target, show the right shape', async () => {
+    const c = await connect();
+    const r = await c.callTool({ name: 'wait', arguments: { text: 'x', selector: 'button' } });
+    expect(textOf(r)).toMatch(/"selector".*target: \{role, name\}/);
+    expect(targetSchema.safeParse('Save').error?.issues[0]?.message).toMatch(/must be an object: \{role, name\}/);
   });
 
   it('a missing field says so', async () => {

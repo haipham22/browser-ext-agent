@@ -20,6 +20,7 @@ const MAX_ENTRIES = 500;
 const buffer: LogEntry[] = [];
 let installed = false;
 let capturing = false;
+let since: string | null = null;
 
 function push(e: LogEntry): void {
   if (!capturing) return;
@@ -69,6 +70,7 @@ function install(): void {
 
 export function startCapture(): void {
   install();
+  if (!capturing) since = new Date().toISOString();
   capturing = true;
   document.documentElement.setAttribute(CAPTURE_ATTR, '');
 }
@@ -77,6 +79,9 @@ export function stopCapture(): void {
   capturing = false;
   document.documentElement.removeAttribute(CAPTURE_ATTR);
 }
+
+/** When capture was switched on: logs written before (while the page loaded) are not in the buffer. */
+export const capturingSince = (): string | null => (capturing ? since : null);
 
 export function getLogs(filter: { level?: string; since?: number }): LogEntry[] {
   return buffer.filter((e) => (!filter.level || e.level === filter.level) && (!filter.since || e.ts > filter.since));

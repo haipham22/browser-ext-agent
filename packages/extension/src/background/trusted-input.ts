@@ -1,7 +1,7 @@
 import { ExtAgentError, parseKeyCombo, wireMessage } from '@haipham22/browser-ext-agent-shared';
 import { type CommandResult } from '../shared/types.js';
 import { pageCommand, sendToPage, withHandledDialog } from './page-messaging.js';
-import { waitNavSettle } from './page-navigation.js';
+import { withInputOutcome } from './page-navigation.js';
 import { getPageTabId, isBlockedDomain } from './page-tabs.js';
 import { CDP_EVALUATE, CDP_KEY, CDP_MOUSE, EVAL_TIMEOUT_MS, PageError, debuggers, openDialogs } from './sw-state.js';
 
@@ -14,7 +14,7 @@ import { CDP_EVALUATE, CDP_KEY, CDP_MOUSE, EVAL_TIMEOUT_MS, PageError, debuggers
  */
 export async function press(cmdId: string, p: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   const tabId = await getPageTabId(p);
-  let k;
+  let k: ReturnType<typeof parseKeyCombo>;
   try {
     k = parseKeyCombo(typeof p.key === 'string' ? p.key : '');
   } catch (e) {
@@ -25,6 +25,14 @@ export async function press(cmdId: string, p: Record<string, unknown>, signal: A
     focused = ((await pageCommand(cmdId, 'focus', p, signal)) as { focused?: string })?.focused;
   }
   const started = Date.now();
+  const result = await withInputOutcome(tabId, signal, async () => {
+    await sendKey(tabId, k, signal);
+    return { pressed: String(p.key), ...(focused ? { focused } : {}) };
+  });
+  return withHandledDialog(tabId, started, result);
+}
+
+async function sendKey(tabId: number, k: ReturnType<typeof parseKeyCombo>, signal: AbortSignal): Promise<void> {
   const release = await debuggers.acquire(tabId);
   try {
     if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the key was sent (not performed)');
@@ -42,8 +50,6 @@ export async function press(cmdId: string, p: Record<string, unknown>, signal: A
   } finally {
     release();
   }
-  await waitNavSettle(tabId, signal);
-  return withHandledDialog(tabId, started, { pressed: String(p.key), ...(focused ? { focused } : {}) });
 }
 
 /**
@@ -84,6 +90,10 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
       if (Date.now() - started >= EVAL_TIMEOUT_MS - 50) {
         throw new PageError('EVAL_FAILED', `the expression ran ${EVAL_TIMEOUT_MS / 1000}s and was terminated (busy loop?) — the page is responsive again`);
       }
+      const reason = e instanceof Error ? e.message : JSON.stringify(e);
+      if (/reference chain|returned by value|serializ/i.test(reason)) {
+        throw new PageError('EVAL_FAILED', 'the expression ran, but its value cannot be sent as JSON (circular, or too deep) — return plain data');
+      }
       throw e;
     });
     const r = (await Promise.race([guarded, aborted])) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } };
@@ -108,13 +118,26 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
  */
 export async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
   const tabId = await getPageTabId(p);
-  const target = { tabId };
   const started = Date.now();
+  // like an untrusted click: the next command must not reach the page this click is leaving
+  const result = await withInputOutcome(tabId, signal, () => clickAtElement(tabId, p, signal));
+  return withHandledDialog(tabId, started, result);
+}
+
+/** The address a tab shows or is already leaving for. */
+async function addressOf(tabId: number): Promise<string | undefined> {
+  const tab = await chrome.tabs.get(tabId);
+  return tab.pendingUrl || tab.url;
+}
+
+async function clickAtElement(tabId: number, p: { ref?: unknown; target?: unknown }, signal: AbortSignal): Promise<object> {
+  const target = { tabId };
   // attach FIRST: the debugging banner shifts the page — coords measured
   // before attach would be stale by the time the click lands
   const release = await debuggers.acquire(tabId);
   let clickedRef = '';
   try {
+    const address = await addressOf(tabId);
     const reply = (await sendToPage(tabId, {
       type: 'command',
       action: 'click_coords',
@@ -125,6 +148,8 @@ export async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?:
     clickedRef = coords.ref;
     // last point where nothing was dispatched yet — cancelled here = not performed
     if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the click was dispatched');
+    // the coordinates belong to the page they were measured on
+    if ((await addressOf(tabId)) !== address) throw new PageError('COMMAND_CANCELLED', 'the page was replaced before the click (not performed)');
     await chrome.debugger.sendCommand(target, CDP_MOUSE, {
       type: 'mouseMoved',
       x: coords.x,
@@ -151,7 +176,7 @@ export async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?:
   } finally {
     release();
   }
-  return withHandledDialog(tabId, started, { clicked: clickedRef, trusted: true, tag: 'coords-post-attach' });
+  return { clicked: clickedRef, trusted: true, tag: 'coords-post-attach' };
 }
 
 /** PageDown/PageUp key events — some feeds respond to keys but not wheels */
@@ -218,7 +243,9 @@ export async function trustedScroll(
     }
     await new Promise((r) => setTimeout(r, 150));
     const after = await readScroll(target, axis);
-    return { [axis]: after, before, method: method ?? 'wheel' };
+    const moved = after !== before;
+    const note = 'the page did not move; a scrollable area at the centre of the viewport may have — pass its ref or target to scroll it on purpose';
+    return { [axis]: after, before, moved, method: method ?? 'wheel', ...(moved || method === 'key' ? {} : { note }) };
   } finally {
     release();
   }

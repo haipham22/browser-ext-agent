@@ -8,7 +8,7 @@ export const EXPECT_KINDS = ['navigation', 'popup'] as const;
 export type ExpectKind = (typeof EXPECT_KINDS)[number];
 export const DEFAULT_EXPECT_MS = 10_000;
 
-type TabInfo = { id?: number; url?: string; title?: string; status?: string; openerTabId?: number; pendingUrl?: string };
+export type TabInfo = { id?: number; url?: string; title?: string; status?: string; openerTabId?: number; pendingUrl?: string };
 type Listener<A extends unknown[]> = { addListener(fn: (...a: A) => void): void; removeListener(fn: (...a: A) => void): void };
 
 export interface ExpectDeps {
@@ -16,6 +16,8 @@ export interface ExpectDeps {
   onUpdated: Listener<[number, { status?: string; url?: string }, TabInfo]>;
   onCreated: Listener<[TabInfo]>;
   isBlocked(url: string): boolean;
+  /** true when the page in tabId opened this tab */
+  openedBy(tab: TabInfo, tabId: number): boolean;
   /** PageError factory — keeps the module free of the SW's error class */
   fail(code: string, message: string): Error;
 }
@@ -85,7 +87,7 @@ export function armExpect(
       if (tab.status === 'complete' && (started || kind === 'popup')) finish(id);
     };
     const onCreated = (tab: TabInfo): void => {
-      if (watched !== null || tab.openerTabId !== tabId || tab.id == null) return;
+      if (watched !== null || tab.id == null || !deps.openedBy(tab, tabId)) return;
       watched = tab.id;
       if (tab.status === 'complete') finish(tab.id);
     };

@@ -95,11 +95,13 @@ export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) =
     const height = bottom - top;
     const width = right - left;
     // cut off left/right only: "scroll down" would never bring it back (wide tables lost columns silently)
-    if (height >= MIN_PROBE_PX && width < MIN_PROBE_PX && r.width >= MIN_PROBE_PX && sideScroller(el)) return 'side';
+    if (width < MIN_PROBE_PX && r.width >= MIN_PROBE_PX && (height >= MIN_PROBE_PX || !sideScroller(el))) return 'side';
     if (height <= 0 || width <= 0) return offscreenPos(r, clipTop);
     // a few px left on screen is not something to act on: count it with the off-screen side it belongs to
     if (isCutSliver(r, width, height)) return r.top < top ? 'above' : 'below';
-    return opts.occlusion && isCovered(el, (left + right) / 2, (top + bottom) / 2) ? 'covered' : 'in';
+    if (!opts.occlusion || !isCovered(el, (left + right) / 2, (top + bottom) / 2)) return 'in';
+    // a 1 px screen-reader label is clipped, not under an overlay the agent could close
+    return r.width < MIN_PROBE_PX || r.height < MIN_PROBE_PX ? 'off' : 'covered';
   };
 }
 
@@ -129,9 +131,13 @@ const MAX_SIDE_LINES = 3;
 /** One marker line per container and direction, each with the exact call that reveals the rest. */
 export function sideLines(cut: Element[]): string[] {
   const groups: Array<SideScroll & { n: number }> = [];
+  let unreachable = 0;
   for (const el of cut) {
     const s = sideScroller(el);
-    if (!s) continue;
+    if (!s) {
+      unreachable++;
+      continue;
+    }
     const g = groups.find((x) => x.box === s.box && x.direction === s.direction);
     if (g) g.n++;
     else groups.push({ ...s, n: 1 });
@@ -143,6 +149,7 @@ export function sideLines(cut: Element[]): string[] {
   });
   const rest = groups.slice(MAX_SIDE_LINES).reduce((n, g) => n + g.n, 0);
   if (rest) lines.push(`→ ${rest} more cut off sideways in other containers (scope:"full")`);
+  if (unreachable) lines.push(`⋯ ${unreachable} off-screen sideways, scrolling does not reach them (closed drawer, carousel) — scope:"full" lists them`);
   return lines;
 }
 

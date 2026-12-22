@@ -70,7 +70,12 @@ export const WORKER_SOURCE = String.raw`'use strict';
   async function run({ code, methods, sleepCap, max }) {
     const browser = {};
     for (const name of methods) browser[name] = (p) => call(name, p);
-    browser.snapshot = async (p) => ((await call('snapshot', p)) || {}).outline || '';
+    browser.snapshot = async (p) => {
+      const s = (await call('snapshot', p)) || {};
+      // the paging footer of browser_snapshot: without it a loop stopped after the first page
+      const more = s.nextOffset ? '\n(' + s.total + ' entries — next page: browser.snapshot({scope:"full", offset:' + s.nextOffset + '}))' : '';
+      return (s.outline || '') + more;
+    };
     // takes ("expr", {tabId}) or the tool's own params object {expression, tabId} (dogfood r2)
     browser.eval = async (expression, p) => {
       const params = expression && typeof expression === 'object' ? Object.assign({}, expression) : Object.assign({}, p, { expression: String(expression) });

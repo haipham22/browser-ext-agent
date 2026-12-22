@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Params = Record<string, unknown>;
-type Tab = { id: number; windowId: number; active: boolean; url: string };
+type Tab = { status?: string; id: number; windowId: number; active: boolean; url: string };
 
 const event = () => ({ addListener: () => {}, removeListener: () => {} });
 const area = () => {
@@ -13,8 +13,12 @@ const area = () => {
   };
 };
 
+type Updated = (id: number, change: { status: string }) => void;
+const updated = new Set<Updated>();
 let tabs: Tab[] = [];
 let scroll = 0;
+/** the page's answer to a content-script message */
+let answer: (msg: { action: string }) => unknown = () => ({ ok: true, result: {} });
 const cdp: Array<{ method: string; params: Params }> = [];
 
 const fakeChrome = {
@@ -22,25 +26,34 @@ const fakeChrome = {
   runtime: { id: 'ext', onMessage: event() },
   webNavigation: { onCommitted: event(), onCompleted: event(), getAllFrames: async () => [] },
   tabs: {
+    sendMessage: async (_id: number, msg: { action: string }) => answer(msg),
     onRemoved: event(),
-    onUpdated: event(),
+    onUpdated: { addListener: (fn: Updated) => void updated.add(fn), removeListener: (fn: Updated) => void updated.delete(fn) },
     onCreated: event(),
     query: async (q: { active?: boolean }) => (q.active ? tabs.filter((t) => t.active) : tabs),
     get: async (id: number) => {
       const tab = tabs.find((t) => t.id === id);
-      if (!tab) throw new Error(`No tab with id: ${id}`);
+      if (!tab) throw new Error(`No tab with id: ${id}.`);
       return tab;
     },
     create: async (o: { url?: string }) => {
-      const tab = { id: 9, windowId: 1, active: true, url: o.url ?? 'chrome://newtab/' };
+      const tab = { id: 9, windowId: 1, active: true, status: 'complete', url: o.url ?? 'chrome://newtab/' };
       tabs = [...tabs.map((t) => ({ ...t, active: false })), tab];
       return tab;
     },
     update: async (id: number) => {
       tabs = tabs.map((t) => ({ ...t, active: t.id === id }));
+      return tabs.find((t) => t.id === id);
     },
     remove: async (id: number) => {
       tabs = tabs.filter((t) => t.id !== id);
+    },
+  },
+  scripting: {
+    // only page-navigation's status probe uses it here
+    executeScript: async () => {
+      if (loaded.error) throw new Error(loaded.error);
+      return [{ result: loaded.status }];
     },
   },
   debugger: {
@@ -59,6 +72,9 @@ const fakeChrome = {
   },
 };
 
+// what Chrome answers when the tab shows its own error page, or the HTTP status of a loaded one
+let loaded: { error?: string; status?: number } = {};
+
 let route: (action: string, params?: Params) => Promise<unknown>;
 
 beforeAll(async () => {
@@ -75,6 +91,7 @@ beforeEach(() => {
     { id: 2, windowId: 1, active: false, url: 'https://b.example/' },
   ];
   scroll = 1000;
+  loaded = {};
   cdp.length = 0;
 });
 
@@ -87,6 +104,12 @@ describe('command routes', () => {
     expect(await route('tab_close', { tabId: 9 })).toEqual({ closed: 9 });
     expect(await route('tab_close')).toEqual({ closed: 2 });
     expect(tabs.map((t) => t.id)).toEqual([1]);
+  });
+
+  it.each(['file:///etc/hosts', 'view-source:file:///etc/hosts', 'data:text/html,x', 'JavaScript:1', 'chrome-extension://ext/popup.html'])('does not open %s', async (url) => {
+    await expect(route('tab_new', { url })).rejects.toMatchObject({ code: 'INVALID_URL' });
+    await expect(route('navigate', { url })).rejects.toMatchObject({ code: 'INVALID_URL' });
+    expect(tabs).toHaveLength(2);
   });
 
   it('refuses to open a blocked domain', async () => {
@@ -109,6 +132,16 @@ describe('command routes', () => {
     await expect(route('scenario_save', { scenario: {} })).rejects.toThrow();
   });
 
+  it.each(['eval_js', 'screenshot', 'scroll', 'press', 'click', 'console_logs'])('%s never touches the popup or side panel', async (action) => {
+    tabs = [{ id: 1, windowId: 1, active: true, url: 'chrome-extension://ext/sidepanel.html' }];
+    await expect(route(action, { expression: '1', direction: 'down', key: 'a', ref: 'e1' })).rejects.toMatchObject({ code: 'PAGE_NOT_ACCESSIBLE' });
+    expect(cdp).toEqual([]);
+  });
+
+  it('a run starts on the tab that is active', async () => {
+    expect(await route('run_begin', { runId: 'r9', actions: ['click'] })).toMatchObject({ activeTabId: 1 });
+  });
+
   it('evaluates in the top frame only', async () => {
     expect(await route('eval_js', { expression: '1' })).toMatchObject({ value: 'evaluated' });
     await expect(route('eval_js', { expression: '1', frameId: 3 })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
@@ -120,21 +153,90 @@ describe('command routes', () => {
   });
 });
 
+describe('input that changes the tab', () => {
+  it('a click that closes the tab succeeded: TAB_NOT_FOUND would invite a second click', async () => {
+    answer = () => {
+      tabs = tabs.filter((t) => t.id !== 1).map((t) => ({ ...t, active: true }));
+      return { ok: true, result: { clicked: 'e1' } };
+    };
+    expect(await route('click', { ref: 'e1' })).toEqual({ clicked: 'e1', tabClosed: true });
+  });
+
+  it('a trusted click is not dispatched on a page that replaced the measured one', async () => {
+    answer = () => {
+      tabs = tabs.map((t) => (t.id === 1 ? { ...t, url: 'https://a.example/other' } : t));
+      return { ok: true, result: { x: 5, y: 5, ref: 'e1' } };
+    };
+    await expect(route('click', { ref: 'e1', trusted: true })).rejects.toThrow(/replaced before the click \(not performed\)/);
+    expect(cdp.filter((c) => c.method.startsWith('Input.'))).toEqual([]);
+  });
+
+  it('an input whose page vanished before answering is not sent again', async () => {
+    let sent = 0;
+    answer = () => {
+      sent++;
+      throw new Error('A listener indicated an asynchronous response, but the message channel closed');
+    };
+    await expect(route('click', { ref: 'e1' })).rejects.toMatchObject({ code: 'COMMAND_CANCELLED' });
+    expect(sent).toBe(1);
+  });
+});
+
+describe('navigate', () => {
+  it('fails when Chrome shows its own error page', async () => {
+    loaded = { error: 'Frame with ID 0 is showing error page' };
+    await expect(route('navigate', { url: 'https://down.example/' })).rejects.toMatchObject({ code: 'NAVIGATION_FAILED' });
+  });
+
+  it('reports an HTTP error status', async () => {
+    loaded = { status: 500 };
+    expect(await route('navigate', { url: 'https://a.example/x' })).toMatchObject({ tabId: 9, httpStatus: 500 });
+  });
+
+  it('says so when the tab never left the old page (a dialog holds it)', async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = expect(route('navigate', { url: 'https://a.example/next', tabId: 1 })).rejects.toThrow(/COMMAND_TIMEOUT.*still shows the previous page/);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await stuck;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a redirect onto a blocked domain leaves no tab behind', async () => {
+    const create = vi.spyOn(fakeChrome.tabs, 'create').mockImplementation(async () => {
+      const tab = { id: 9, windowId: 1, active: true, status: 'complete', url: 'https://bank.example/' };
+      tabs = [...tabs, tab];
+      setTimeout(() => updated.forEach((fn) => fn(9, { status: 'complete' })), 0);
+      return tab;
+    });
+    await expect(route('navigate', { url: 'https://a.example/go' })).rejects.toThrow(/after redirects; the tab was closed/);
+    expect(tabs.map((t) => t.id)).toEqual([1, 2]);
+    create.mockRestore();
+  });
+
+  it('says nothing about the status of a good page', async () => {
+    loaded = { status: 200 };
+    expect(await route('navigate', { url: 'https://a.example/y' })).not.toHaveProperty('httpStatus');
+  });
+});
+
 describe('trusted scroll', () => {
   const wheel = () => cdp.find((c) => c.params.type === 'mouseWheel')?.params;
 
   it('turns the wheel at the viewport centre', async () => {
-    expect(await route('scroll', { direction: 'up', amount: 250 })).toEqual({ scrollY: 750, before: 1000, method: 'wheel' });
+    expect(await route('scroll', { direction: 'up', amount: 250 })).toEqual({ scrollY: 750, before: 1000, moved: true, method: 'wheel' });
     expect(wheel()).toMatchObject({ x: 500, y: 250, deltaX: 0, deltaY: -250 });
   });
 
   it('scrolls sideways along x', async () => {
-    expect(await route('scroll', { direction: 'right' })).toEqual({ scrollX: 1600, before: 1000, method: 'wheel' });
+    expect(await route('scroll', { direction: 'right' })).toEqual({ scrollX: 1600, before: 1000, moved: true, method: 'wheel' });
     expect(wheel()).toMatchObject({ deltaX: 600, deltaY: 0 });
   });
 
   it('presses one page key per 600 px', async () => {
-    expect(await route('scroll', { direction: 'down', amount: 1200, method: 'key' })).toEqual({ scrollY: 2200, before: 1000, method: 'key' });
+    expect(await route('scroll', { direction: 'down', amount: 1200, method: 'key' })).toEqual({ scrollY: 2200, before: 1000, moved: true, method: 'key' });
     const keys = cdp.filter((c) => c.method === 'Input.dispatchKeyEvent').map((c) => [c.params.type, c.params.key, c.params.windowsVirtualKeyCode]);
     expect(keys).toEqual([['rawKeyDown', 'PageDown', 34], ['keyUp', 'PageDown', 34], ['rawKeyDown', 'PageDown', 34], ['keyUp', 'PageDown', 34]]);
   });

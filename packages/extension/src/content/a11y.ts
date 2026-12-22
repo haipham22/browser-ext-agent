@@ -33,12 +33,15 @@ export function isVisible(el: Element): boolean {
   return typeof el.checkVisibility !== 'function' || el.checkVisibility({ contentVisibilityAuto: false, visibilityProperty: true });
 }
 
+const ARIA_HIDDEN = '[aria-hidden="true"]';
+const isAriaHidden = (n: Node): boolean => n instanceof Element && n.matches(ARIA_HIDDEN);
+
 /** Text of a <label>, minus the control it wraps (a wrapped <select> would add all its options). */
 function labelText(label: HTMLLabelElement): string {
   let out = '';
   const visit = (n: Node): void => {
     if (n.nodeType === Node.TEXT_NODE) out += ` ${n.textContent ?? ''}`;
-    else if (n instanceof Element && !(n instanceof HTMLSelectElement) && !(n instanceof HTMLTextAreaElement)) {
+    else if (n instanceof Element && !isAriaHidden(n) && !(n instanceof HTMLSelectElement) && !(n instanceof HTMLTextAreaElement)) {
       for (const child of n.childNodes) visit(child);
     }
   };
@@ -75,12 +78,18 @@ export function accessibleName(el: Element): string {
   return oneLine(flatText(el)) || oneLine(el.getAttribute('title') ?? '') || iconName(el);
 }
 
-/** textContent, but a <slot> reads as what the page put in it (MDN's buttons are labelled by a slotted span). */
+/**
+ * textContent, but a <slot> reads as what the page put in it (MDN's buttons are labelled by a slotted span) and
+ * aria-hidden parts are left out: an icon font's ligature is no part of the name ("shopping_cart Checkout").
+ */
 function flatText(n: Node | null): string {
   if (!n || n instanceof Comment) return '';
-  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector('slot'))) return n.textContent ?? '';
+  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector(`slot, ${ARIA_HIDDEN}`))) return n.textContent ?? '';
   const assigned = n instanceof HTMLSlotElement ? n.assignedNodes({ flatten: true }) : [];
-  return Array.from(assigned.length ? assigned : n.childNodes).map(flatText).join('');
+  return Array.from(assigned.length ? assigned : n.childNodes)
+    .filter((c) => !isAriaHidden(c))
+    .map(flatText)
+    .join('');
 }
 
 const CONTAINER_ROLES: ReadonlySet<string> = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'region', 'search', 'form', 'dialog', 'menu', 'menubar', 'toolbar', 'tablist', 'listbox', 'list', 'group', 'header', 'nav', 'footer', 'aside']);
@@ -104,17 +113,15 @@ function iconName(el: Element): string {
   return '';
 }
 
+const INPUT_ROLES: Readonly<Record<string, string>> = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', file: 'file' };
+
 /** ARIA-ish role — `textbox`/`link` reads better than a tag; falls back to the tag name. */
 export function ariaRole(el: Element): string {
   const explicit = el.getAttribute('role');
   if (explicit) return explicit;
   const tag = el.tagName.toLowerCase();
   if (el instanceof HTMLInputElement) {
-    const t = (el.getAttribute('type') ?? 'text').toLowerCase();
-    if (t === 'checkbox') return 'checkbox';
-    if (t === 'radio') return 'radio';
-    if (t === 'button' || t === 'submit' || t === 'reset') return 'button';
-    return 'textbox';
+    return INPUT_ROLES[(el.getAttribute('type') ?? 'text').toLowerCase()] ?? 'textbox';
   }
   if (el instanceof HTMLTextAreaElement) return 'textbox';
   if (el instanceof HTMLSelectElement) return 'combobox';

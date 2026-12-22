@@ -13,7 +13,6 @@ export type ActionEvidence = keyof typeof ACTION_EVIDENCE;
 
 /** Codes raised only before anything is dispatched: target lookup, pre-checks, routing, compatibility. */
 const NOT_DISPATCHED_CODES: ReadonlySet<ErrorCode> = new Set([
-  'EXTENSION_NOT_ENABLED',
   'NOT_ACTIVATED',
   'EXTENSION_OUTDATED',
   'TAB_NOT_FOUND',
@@ -37,6 +36,8 @@ const NOT_DISPATCHED_CODES: ReadonlySet<ErrorCode> = new Set([
 
 /** "(not performed)" in the detail = the layer that failed knows nothing was sent (queue, bridge, key path). */
 export function actionEvidence(code: ErrorCode, detail?: string): ActionEvidence {
+  // the tab did navigate, only its destination is refused
+  if (code === 'DOMAIN_BLOCKED' && /after redirects/.test(detail ?? '')) return 'DISPATCHED_UNCONFIRMED';
   if (NOT_DISPATCHED_CODES.has(code) || /not performed/i.test(detail ?? '')) return 'NOT_DISPATCHED';
   return 'DISPATCHED_UNCONFIRMED';
 }

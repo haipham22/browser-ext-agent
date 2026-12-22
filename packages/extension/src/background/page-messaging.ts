@@ -1,9 +1,19 @@
 import { type CommandResult, type PageCancel, type PageCommand } from '../shared/types.js';
-import { waitNavSettle } from './page-navigation.js';
+import { ERROR_PAGE, withInputOutcome } from './page-navigation.js';
 import { getActiveTabId, getPageTabId, isBlockedDomain } from './page-tabs.js';
 import { PageError, dialogs, openDialogs, swState } from './sw-state.js';
 
 /** Talking to the content script: send a command to one frame (inject on demand), unwrap its result; dialogs and frames. */
+
+const SETTLING_ACTIONS: ReadonlySet<string> = new Set(['click', 'type', 'set_checked']);
+
+/** Sent again freely when the page went away before answering; anything else may have run already. */
+const REPEATABLE_ACTIONS: ReadonlySet<string> = new Set(['snapshot', 'find', 'wait_for', 'console_logs', 'click_coords', 'prepare_screenshot', 'finish_screenshot']);
+
+/** Chrome's answer when no content script listens: nothing received the message. */
+const NO_RECEIVER = /receiving end|establish connection/i;
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * Page-level action via the content script. Unwraps the CommandResult: a
@@ -25,15 +35,36 @@ export async function pageCommand(
   try {
     const started = Date.now();
     const frameId = typeof p.frameId === 'number' ? p.frameId : 0;
-    const r = (await openDialogs.guard(
-      tabId,
-      sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
-    )) as CommandResult;
-    if (!r.ok) throw new PageError(r.error.code, r.error.message);
-    if (action === 'click' || action === 'type' || action === 'set_checked') await waitNavSettle(tabId, signal);
-    return withHandledDialog(tabId, started, r.result);
+    const run = async (): Promise<unknown> => {
+      const r = (await openDialogs.guard(
+        tabId,
+        sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
+      )) as CommandResult;
+      if (!r.ok) throw new PageError(r.error.code, r.error.message);
+      return r.result;
+    };
+    const result = SETTLING_ACTIONS.has(action) ? await withInputOutcome(tabId, signal, run as () => Promise<object>) : await run();
+    return withHandledDialog(tabId, started, result);
   } finally {
     signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/** Run content.js in a frame that has none yet; says why when nothing can run there. */
+async function injectContent(tabId: number, frameId: number): Promise<void> {
+  try {
+    await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
+  } catch (e) {
+    const m = messageOf(e);
+    // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
+    if (/cannot access|cannot be scripted|cannot script/i.test(m)) {
+      // Chrome names the extension's own URL for about:blank — say which page it was (dogfood r2)
+      const url = await chrome.tabs.get(tabId).then((t) => t.url || t.pendingUrl || '?', () => '?');
+      throw new PageError('PAGE_NOT_ACCESSIBLE', `the extension cannot script ${url.slice(0, 120)} (not performed)`);
+    }
+    if (ERROR_PAGE.test(m)) throw new PageError('NAVIGATION_FAILED', `tab ${tabId} has no page to act on (not performed)`);
+    if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
+    throw e;
   }
 }
 
@@ -43,23 +74,20 @@ export async function sendToPage(tabId: number, command: PageCommand, frameId = 
   const msg: PageCommand = { ...command, config: swState.secretConfig ?? undefined };
   // always address ONE frame: once content.js runs in child frames (R6), a
   // broadcast would be answered by whichever frame replies first
+  const send = (): Promise<unknown> => chrome.tabs.sendMessage(tabId, msg, { frameId });
   try {
-    return await chrome.tabs.sendMessage(tabId, msg, { frameId });
-  } catch {
-    try {
-      await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
-    } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
-      if (/cannot access|cannot be scripted|cannot script/i.test(m)) {
-        // Chrome names the extension's own URL for about:blank — say which page it was (dogfood r2)
-        const url = await chrome.tabs.get(tabId).then((t) => t.url || t.pendingUrl || '?', () => '?');
-        throw new PageError('PAGE_NOT_ACCESSIBLE', `the extension cannot script ${url.slice(0, 120)} (not performed)`);
-      }
-      if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
-      throw e;
+    return await send();
+  } catch (error_) {
+    if (!NO_RECEIVER.test(messageOf(error_)) && !REPEATABLE_ACTIONS.has(command.action)) {
+      throw new PageError('COMMAND_CANCELLED', `the page went away before it answered "${command.action}" — it may have run`);
     }
-    return chrome.tabs.sendMessage(tabId, msg, { frameId });
+  }
+  await injectContent(tabId, frameId);
+  try {
+    return await send();
+  } catch (error_) {
+    if (!NO_RECEIVER.test(messageOf(error_))) throw error_;
+    throw new PageError('PAGE_NOT_ACCESSIBLE', 'the page is being replaced by another one — browser_wait_for it, then repeat (not performed)');
   }
 }
 

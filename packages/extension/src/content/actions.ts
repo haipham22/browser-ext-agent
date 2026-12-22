@@ -143,6 +143,19 @@ function submitAfterType(
   return { enterSent: true };
 }
 
+/** Refuse, before touching the field, text it cannot hold. */
+function assertTakesText(el: HTMLInputElement | HTMLTextAreaElement, text: string): void {
+  // writing .value of a checkbox/button input "succeeds" and silently changes what the form submits (dogfood)
+  if (el instanceof HTMLInputElement && NON_TEXT_INPUTS.has(el.type)) {
+    throw new Error(`INVALID_PARAMS: a type=${el.type} input takes no text — use browser_set_checked, browser_click or browser_attach_files — not performed`);
+  }
+
+  // script may exceed maxlength where a user cannot: the form would send a value nobody could type
+  if (el.maxLength >= 0 && text.length > el.maxLength) {
+    throw new Error(`INVALID_PARAMS: the field takes at most ${el.maxLength} characters, the text has ${text.length} — not performed`);
+  }
+}
+
 export async function typeInto(
   p: Record<string, unknown>,
   text: string,
@@ -154,10 +167,7 @@ export async function typeInto(
   const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
   const editor = isField ? null : editableRoot(el);
   if (!isField && !editor) throw new Error('INVALID_PARAMS: the element is not an editable field (input, textarea or contenteditable) — not performed');
-  // writing .value of a checkbox/button input "succeeds" and silently changes what the form submits (dogfood)
-  if (el instanceof HTMLInputElement && NON_TEXT_INPUTS.has(el.type)) {
-    throw new Error(`INVALID_PARAMS: a type=${el.type} input takes no text — use browser_set_checked, browser_click or browser_attach_files — not performed`);
-  }
+  if (isField) assertTakesText(el, text);
 
   const got = isField ? await writeFieldValue(el, text) : await writeEditorValue(editor!, text);
   const verdict = verifyTyped(text, got, isField ? 'field' : 'editor');

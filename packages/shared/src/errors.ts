@@ -4,7 +4,7 @@
  */
 export const ERROR_CODES = {
   EXTENSION_NOT_ENABLED:
-    'extension is turned off — click the extension icon and press Enable',
+    'extension is turned off — click the extension icon and switch on "Agent may drive this browser"',
   EXTENSION_NOT_CONNECTED:
     'extension is not connected to the server — check server URL in extension popup',
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
@@ -46,8 +46,10 @@ export const ERROR_CODES = {
   SCENARIO_SECRET_VALUE:
     'a typed value would be stored in clear but the field holds secrets — make that step\'s text a {{param}} placeholder',
   DOMAIN_BLOCKED:
-    'domain is blocked by secret config — remove it from blockedDomains to proceed',
+    'the user blocked this domain in the secret config — do not work around it; ask them if the task needs it',
   INVALID_URL: 'url must be http(s)',
+  NAVIGATION_FAILED:
+    'the page did not load: the tab shows the browser\'s own error page (server down, wrong host or port, no network) — check the URL, then navigate again',
   INVALID_PARAMS: 'invalid command params',
   SECRET_MASKED: 'field value is masked — reading is not allowed',
   EVAL_FAILED: 'page evaluation failed — see the message for the JS error',

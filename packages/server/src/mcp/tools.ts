@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { targetSchema } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, targetSchema } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
 import { registerAttachTools } from './attach-tools.js';
@@ -67,6 +67,10 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     } },
     async ({ tabId, scope, limit, offset, ref, target, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
+      if (offset && (scope === 'viewport' || ref !== undefined || target !== undefined)) {
+        throw new ExtAgentError('INVALID_PARAMS', 'offset pages scope:"full" only — drop offset, or pass scope:"full" without ref/target');
+      }
+      if (offset) scope = 'full';
       const r = await ctx.send('snapshot', { tabId, scope, limit, offset, ref, target, frameId });
       const s = (r.result ?? {}) as SnapshotResult;
       let outline = s.outline || '(empty page — nothing visible to outline)';
