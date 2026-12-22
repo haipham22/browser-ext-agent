@@ -6,7 +6,10 @@ import { compilePatterns, redactText } from '../src/content/redact.js';
 describe('console channel (A5)', () => {
   it('trusts the frame for its shape only: ts stamped here, source page, text clipped', () => {
     const e = parsePageLogFrame(JSON.stringify({ ts: 1, level: 'warn', text: 'x'.repeat(2000) }), 42);
-    expect(e).toEqual({ ts: 42, level: 'warn', text: 'x'.repeat(MAX_LOG_TEXT), source: 'page' });
+    // R55: a cut entry ends with … ; one of exactly the max length is kept whole
+    expect(e).toEqual({ ts: 42, level: 'warn', text: 'x'.repeat(MAX_LOG_TEXT - 1) + '…', source: 'page' });
+    const exact = parsePageLogFrame(JSON.stringify({ level: 'log', text: 'y'.repeat(MAX_LOG_TEXT) }), 1);
+    expect(exact?.text).toBe('y'.repeat(MAX_LOG_TEXT));
   });
 
   it('drops malformed / forged-shape frames', () => {

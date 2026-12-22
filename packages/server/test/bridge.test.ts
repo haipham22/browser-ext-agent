@@ -55,6 +55,20 @@ describe('bridge', () => {
     await expect(send('tab_list')).rejects.toThrow(/not connected/i);
   });
 
+  it('dogfood r4: after a replacing extension socket goes away, the error names the replace, not the URL', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const send = makeSendCommand(ws);
+    const a = extSocket();
+    await new Promise((r) => a.on('open', r));
+    const b = extSocket();
+    await new Promise((r) => b.on('open', r));
+    await new Promise((r) => a.on('close', r));
+    b.close();
+    await new Promise((r) => setTimeout(r, 50));
+    await expect(send('tab_list')).rejects.toThrow(/took the connection and has gone/);
+  });
+
   it('round-trips a command through a fake extension', async () => {
     ws = startServer();
     await ws.waitForListening();

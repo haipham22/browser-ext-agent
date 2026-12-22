@@ -44,7 +44,8 @@ const fmt = (args: unknown[]): string =>
       }
     })
     .join(' ')
-    .slice(0, MAX_LOG_TEXT);
+    // one char over so the isolated side sees it was longer and marks the cut (R55)
+    .slice(0, MAX_LOG_TEXT + 1);
 
 const originals = new Map<LogLevel, ConsoleFn>();
 const wrappers = new Map<LogLevel, ConsoleFn>();
