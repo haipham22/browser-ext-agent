@@ -6,10 +6,11 @@ const BLOCKED = ['bank.example'];
 
 describe('domain guard (A3)', () => {
   it('every page-touching and tab-targeting action is guarded', () => {
-    for (const a of ['snapshot', 'click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'wait_for', 'console_logs', 'screenshot', 'eval_js', 'handle_dialog', 'frame_list', 'tab_select', 'tab_close']) {
+    for (const a of ['snapshot', 'click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'wait_for', 'console_logs', 'screenshot', 'eval_js', 'handle_dialog', 'frame_list', 'tab_select', 'tab_close', 'navigate']) {
       expect(DOMAIN_GUARDED_ACTIONS.has(a)).toBe(true);
     }
-    for (const a of ['tab_list', 'tab_new', 'navigate']) expect(DOMAIN_GUARDED_ACTIONS.has(a)).toBe(false);
+    // navigate is guarded on the tab it LEAVES only when it names a tabId (guardTab skips a new-tab navigate)
+    for (const a of ['tab_list', 'tab_new']) expect(DOMAIN_GUARDED_ACTIONS.has(a)).toBe(false);
   });
 
   it('refuses a tab whose CURRENT url is blocked (tab_new / redirect bypass) — without naming it', () => {

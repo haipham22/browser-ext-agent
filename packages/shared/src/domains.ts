@@ -6,6 +6,13 @@
  * port block all ports on that host. Unparsable URLs fail closed.
  */
 const HAS_PORT = /:\d+$/;
+const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(\.\d{1,3}){3}\])$/;
+
+/** "example.org." and "EXAMPLE.org" are example.org; every loopback spelling is one host (dogfood: rule bypasses). */
+function canonHost(host: string): string {
+  const h = host.toLowerCase().replace(/\.+$/, '');
+  return LOOPBACK.test(h) ? 'localhost' : h;
+}
 
 function defaultPort(protocol: string): string {
   if (protocol === 'https:') return '443';
@@ -19,16 +26,19 @@ export function isBlockedUrl(url: string | undefined | null, blockedDomains: rea
   let hostPort: string;
   try {
     const u = new URL(url);
-    hostname = u.hostname.toLowerCase();
+    hostname = canonHost(u.hostname);
     const port = u.port || defaultPort(u.protocol);
     hostPort = port ? `${hostname}:${port}` : hostname;
   } catch {
     return true;
   }
   return blockedDomains.some((raw) => {
-    const d = raw.trim().toLowerCase().replace(/^\.+/, '');
-    if (!d) return false;
-    const matchTarget = HAS_PORT.test(d) ? hostPort : hostname;
+    const r = raw.trim().replace(/^\.+/, '');
+    if (!r) return false;
+    const withPort = HAS_PORT.test(r);
+    const cut = r.lastIndexOf(':');
+    const d = withPort ? `${canonHost(r.slice(0, cut))}${r.slice(cut)}` : canonHost(r);
+    const matchTarget = withPort ? hostPort : hostname;
     return matchTarget === d || matchTarget.endsWith(`.${d}`);
   });
 }

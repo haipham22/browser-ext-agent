@@ -9,6 +9,8 @@ import { ExtAgentError, isBlockedUrl } from '@haipham22/browser-ext-agent-shared
  * addressed by frameId.
  */
 export const DOMAIN_GUARDED_ACTIONS: ReadonlySet<string> = new Set([
+  // navigate with a tabId replaces the page on that tab — leaving a blocked page is acting on it (dogfood)
+  'navigate',
   'snapshot',
   'click',
   'type',

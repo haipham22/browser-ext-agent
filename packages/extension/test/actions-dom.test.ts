@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { scrollPage, typeInto } from '../src/content/actions.js';
+import { finishScreenshot, prepareScreenshot, scrollPage, typeInto } from '../src/content/actions.js';
 import { selectOption } from '../src/content/controls.js';
 
 const GUARDS = { blockedSelectors: ['.blocked'], sensitivePatterns: [] };
@@ -79,5 +79,15 @@ describe('typeInto, scrollPage & selectOption (DOM)', () => {
     expect(scrollBy).toHaveBeenCalledWith(0, 600);
     scrollPage('up', 250);
     expect(scrollBy).toHaveBeenCalledWith(0, -250);
+  });
+
+  it('screenshot masking covers frames on a blocked domain', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    document.body.innerHTML = '<iframe id="bad" src="https://bank.example/x"></iframe><iframe id="ok" src="https://widget.example/y"></iframe>';
+    expect(prepareScreenshot([], ['bank.example'])).toBe(1);
+    expect(document.getElementById('bad')!.className).toContain('bea-blur-secret');
+    expect(document.getElementById('ok')!.className).not.toContain('bea-blur-secret');
+    finishScreenshot();
+    expect(document.getElementById('bad')!.className).not.toContain('bea-blur-secret');
   });
 });

@@ -239,7 +239,7 @@ export function buildSnapshot(
     const { lines, truncated } = applyBudget(kept, limit);
     if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
     if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
-    if (covered) lines.push(`⊘ ${covered} covered by an overlay (close it to act there, or scope:"full")`);
+    if (covered) lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
     return {
       outline: lines.join('\n'),
       total: entries.length,

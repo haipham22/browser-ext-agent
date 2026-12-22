@@ -1,3 +1,4 @@
+import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { prepareTarget } from './target.js';
 import { registerRef } from './refs.js';
 import { verifyTyped } from './type-verify.js';
@@ -28,9 +29,14 @@ function collectSensitiveElements(blockedSelectors: string[]): Element[] {
 /** D8: mask sensitive fields before captureVisibleTab, then unmask. */
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color', 'hidden']);
 
-export function prepareScreenshot(blockedSelectors: string[]): number {
+export function prepareScreenshot(blockedSelectors: string[], blockedDomains: string[] = []): number {
   for (const el of collectSensitiveElements(blockedSelectors)) {
     el.classList.add(MASK_CLASS);
+  }
+  // a frame on a blocked domain renders into this page's pixels: snapshots hide it, so must the capture (dogfood)
+  for (const f of document.querySelectorAll('iframe, frame')) {
+    const src = (f as HTMLIFrameElement).src;
+    if (src && isBlockedUrl(src, blockedDomains)) f.classList.add(MASK_CLASS);
   }
   const style = document.createElement('style');
   style.id = 'bea-mask-style';
