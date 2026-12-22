@@ -90,7 +90,9 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
   const { runId } = await beginRun(ctx, ['script'], { name: 'browser_script', signal: o.signal });
   const r = await execute(ctx, code, o, runId);
   const state = endState(r);
-  const calls = `${r.calls} browser calls`;
+  // a lost answer says nothing about how many calls ran: "0 browser calls" was written while 4 clicks had landed (dogfood r4)
+  const lost = r.trace.length === 0 && r.calls === 0 && r.unknownOutcome !== undefined && r.unknownOutcome === r.error;
+  const calls = lost ? "browser calls unknown (the script's answer was lost)" : `${r.calls} browser calls`;
   const reason = r.ok ? calls : `${calls}; ${r.unknownOutcome ?? r.error}`;
   await finishRun(ctx, runId, state, reason.slice(0, 300));
   // JSON.stringify drops the undefined fields

@@ -76,8 +76,12 @@ describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
   });
 
   it('a lost answer (timeout / disconnect) is "interrupted"; an outdated extension is "stopped"', async () => {
-    const lost = await run(fakeCtx(new ExtAgentError('COMMAND_TIMEOUT', 'no answer')).ctx, 'x');
+    const f = fakeCtx(new ExtAgentError('COMMAND_TIMEOUT', 'no answer'));
+    const lost = await run(f.ctx, 'x');
     expect(lost).toMatchObject({ ok: false, state: 'interrupted' });
+    // the journal must not claim "0 browser calls" for a script whose answer never came (dogfood r4)
+    const end = f.sent.find((s) => s.action === 'run_end')!;
+    expect(String(end.params?.reason)).toMatch(/^browser calls unknown/);
     const old = await run(fakeCtx(new ExtAgentError('EXTENSION_OUTDATED', 'script_run unknown')).ctx, 'x');
     expect(old).toMatchObject({ ok: false, state: 'stopped' });
     expect(old.error).toMatch(/EXTENSION_OUTDATED|script_run/);

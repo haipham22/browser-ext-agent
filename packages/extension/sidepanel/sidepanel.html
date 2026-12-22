@@ -8,7 +8,7 @@
         color-scheme: light dark;
         --muted: #595959;
         --err: #b31d28;
-        --ok: #1a7f37;
+        --ok: #17722f;
         --dot-off: #767676;
         --line: #8884;
         --surface-subtle: #f6f6f6;
@@ -153,7 +153,7 @@
       }
       li.cmd .row {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 0 6px;
         align-items: baseline;
       }
@@ -184,7 +184,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        flex: 1 1 40px;
+        flex: 1 1 0;
         min-width: 0;
       }
       li.cmd .target:empty {
@@ -194,6 +194,12 @@
         color: var(--muted);
         flex: none;
         font-variant-numeric: tabular-nums;
+      }
+      /* a narrow panel keeps the target readable: the agent tag goes first (dogfood r4) */
+      @media (max-width: 340px) {
+        li.cmd .session {
+          display: none;
+        }
       }
       li.cmd .ms {
         color: var(--muted);

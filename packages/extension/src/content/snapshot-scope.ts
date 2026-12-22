@@ -1,4 +1,4 @@
-import { composedContains, deepElementFromPoint } from './hit-test.js';
+import { composedContains, deepElementFromPoint, probePoint } from './hit-test.js';
 import { registerRef } from './refs.js';
 
 /**
@@ -99,7 +99,8 @@ export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) =
     if (height <= 0 || width <= 0) return offscreenPos(r, clipTop);
     // a few px left on screen is not something to act on: count it with the off-screen side it belongs to
     if (isCutSliver(r, width, height)) return r.top < top ? 'above' : 'below';
-    if (!opts.occlusion || !isCovered(el, (left + right) / 2, (top + bottom) / 2)) return 'in';
+    const p = probePoint(el, { left, right, top, bottom });
+    if (!opts.occlusion || !isCovered(el, p.x, p.y)) return 'in';
     // a 1 px screen-reader label is clipped, not under an overlay the agent could close
     return r.width < MIN_PROBE_PX || r.height < MIN_PROBE_PX ? 'off' : 'covered';
   };

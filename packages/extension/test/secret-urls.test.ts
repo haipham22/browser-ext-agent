@@ -40,4 +40,16 @@ describe('R33 secret values echoed in URLs', () => {
       url: 'http://x.test/?pw=s3cret',
     });
   });
+
+  it('dogfood r4: userinfo passwords, path / fragment secrets and sensitivePatterns are masked too', async () => {
+    const hs = ['h:MyTypedPw-777'];
+    expect(await redactSecretUrl('http://user:hunter2hunter2@x.test/a', [], hash)).not.toContain('hunter2');
+    expect(await redactSecretUrl('http://x.test/reset/MyTypedPw-777/done', hs, hash)).not.toContain('MyTypedPw');
+    expect(await redactSecretUrl('http://x.test/a#pw=MyTypedPw-777', hs, hash)).not.toContain('MyTypedPw');
+    const redact = (u: string) => u.replace(/sk-[A-Za-z0-9]{20,}/g, '[REDACTED]');
+    expect(await redactSecretUrl('http://x.test/?token=sk-QQQQQQQQQQQQQQQQQQQQQQQQ', [], hash, redact)).toBe(
+      'http://x.test/?token=[REDACTED]',
+    );
+    expect(await redactSecretUrl('http://x.test/plain?q=1', hs, hash, redact)).toBe('http://x.test/plain?q=1');
+  });
 });

@@ -442,4 +442,29 @@ describe('B5 — /mcp sessions expire and are capped', () => {
     expect(b.status).toBe(200);
     await b.text();
   });
+
+  it('dogfood r4: at the cap, a session quiet for a minute gives its slot to a new one', async () => {
+    let t = 1_000_000;
+    port = nextPort++;
+    ws = new WsServer(
+      port,
+      'localhost',
+      undefined,
+      500,
+      () => {},
+      createMcpHttpHandler({ makeServer, maxSessions: 1, now: () => t }),
+      EXPECTED,
+    );
+    await ws.waitForListening();
+    const a = await init(port);
+    const sid = a.headers.get('mcp-session-id')!;
+    await a.text();
+    t += 30_000;
+    expect((await init(port)).status).toBe(503); // still recent
+    t += 31_000;
+    const b = await init(port);
+    expect(b.status).toBe(200);
+    await b.text();
+    expect((await init(port, sid)).status).toBe(404);
+  });
 });
