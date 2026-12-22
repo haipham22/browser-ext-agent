@@ -7,6 +7,8 @@ describe('R22 strict scenario steps', () => {
     const r = scenarioStepSchema.safeParse({ action: 'click', target: { name: 'Go' } });
     expect(r.success).toBe(false);
     expect(JSON.stringify(r.error?.issues)).toMatch(/target/);
-    expect(scenarioStepSchema.parse({ action: 'click', params: { target: { name: 'Go' } } }).params).toEqual({ target: { name: 'Go' } });
+    expect(scenarioStepSchema.parse({ action: 'click', params: { target: { name: 'Go' } } }).params).toEqual({
+      target: { name: 'Go' },
+    });
   });
 });

@@ -10,7 +10,14 @@
  * console. The wrapper is installed when CAPTURE_ATTR appears and removed when
  * it goes away.
  */
-import { CAPTURE_ATTR, LOG_DATASET_KEY, LOG_EVENT, LOG_LEVELS, MAX_LOG_TEXT, type LogLevel } from './console-channel.js';
+import {
+  CAPTURE_ATTR,
+  LOG_DATASET_KEY,
+  LOG_EVENT,
+  LOG_LEVELS,
+  MAX_LOG_TEXT,
+  type LogLevel,
+} from './console-channel.js';
 
 type ConsoleFn = (...args: unknown[]) => void;
 
@@ -65,7 +72,10 @@ function setWrapped(on: boolean): void {
 
 if (root) {
   setWrapped(capturing());
-  new MutationObserver(() => setWrapped(capturing())).observe(root, { attributes: true, attributeFilter: [CAPTURE_ATTR] });
+  new MutationObserver(() => setWrapped(capturing())).observe(root, {
+    attributes: true,
+    attributeFilter: [CAPTURE_ATTR],
+  });
   window.addEventListener('error', (ev) => emit('error', `${ev.message} (${ev.filename}:${ev.lineno})`));
   window.addEventListener('unhandledrejection', (ev) => emit('error', `unhandledrejection: ${String(ev.reason)}`));
 }

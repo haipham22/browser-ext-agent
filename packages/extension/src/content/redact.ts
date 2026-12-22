@@ -94,10 +94,7 @@ export function compilePatterns(cfg: SecretConfig | null): RegExp[] {
 }
 
 /** User-configured CSS selectors -> added to the mask set during snapshot/screenshot. */
-export function matchesBlockedSelector(
-  el: Element,
-  selectors: string[] | undefined,
-): boolean {
+export function matchesBlockedSelector(el: Element, selectors: string[] | undefined): boolean {
   if (!selectors?.length) return false;
   try {
     return selectors.some((s) => {

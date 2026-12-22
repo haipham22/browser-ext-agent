@@ -41,7 +41,9 @@ function startServer(args: string[]) {
       reject(new Error(`server exited before MCP ready; stderr:\n${stderr}`));
     });
   });
-  const exit = new Promise<{ code: number | null; signal: string | null }>((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+  const exit = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+    child.once('close', (code, signal) => resolve({ code, signal })),
+  );
   return { child, port, ready, exit, stderr: () => stderr };
 }
 
@@ -59,7 +61,10 @@ describe('D60 — stdio server lifecycle follows the MCP client', () => {
     const s = startServer(['--http']);
     await s.ready;
     s.child.stdin.end(); // stdin is closed from the start in daemon mode — must not kill it
-    const outcome = await Promise.race([s.exit.then(() => 'exited' as const), new Promise((r) => setTimeout(() => r('alive' as const), 2_500))]);
+    const outcome = await Promise.race([
+      s.exit.then(() => 'exited' as const),
+      new Promise((r) => setTimeout(() => r('alive' as const), 2_500)),
+    ]);
     expect(outcome).toBe('alive');
     s.child.kill(); // graceful shutdown (SIGTERM handled) -> exit code 0
     const { code } = await s.exit;

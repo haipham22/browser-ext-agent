@@ -46,11 +46,7 @@ const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 // process holds the port and connects to the extension (owner); the rest run in
 // proxy mode, forwarding commands over WS to the owner. If owner dies, a proxy
 // promotes itself to owner and the extension reconnects within backoff.
-type SendFn = (
-  action: string,
-  params?: Record<string, unknown>,
-  opts?: SendOptions,
-) => Promise<{ result?: unknown }>;
+type SendFn = (action: string, params?: Record<string, unknown>, opts?: SendOptions) => Promise<{ result?: unknown }>;
 const transport: { send: SendFn; ws: WsServer | null } = {
   send: async () => ({}),
   ws: null,
@@ -79,7 +75,9 @@ const mcpHttp = cfg.http
       onSession: (event, s) =>
         event === 'open'
           ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
-          : (removeInbox(s.id), transport.ws?.endSession(sessionTag(s.id)), log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox and tab claims die with the session (D53, D70)
+          : (removeInbox(s.id),
+            transport.ws?.endSession(sessionTag(s.id)),
+            log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox and tab claims die with the session (D53, D70)
     })
   : undefined;
 
@@ -98,7 +96,8 @@ function becomeOwner(): void {
   transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
 }
 
-const noOwner: SendFn = () => Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable (not performed)'));
+const noOwner: SendFn = () =>
+  Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable (not performed)'));
 // consecutive proxy attempts that never reached an owner (B3)
 let proxyFailures = 0;
 // the owner refused our token: say so once, not on every retry (D59)
@@ -106,7 +105,7 @@ let tokenRejected = false;
 const tokenRejectedSend: SendFn = () =>
   Promise.reject(
     new Error(
-      'EXTENSION_NOT_CONNECTED: the browser-ext-agent server that owns the port rejected this server\'s token — start this one with the same --token, or stop the other one',
+      "EXTENSION_NOT_CONNECTED: the browser-ext-agent server that owns the port rejected this server's token — start this one with the same --token, or stop the other one",
     ),
   );
 
@@ -120,7 +119,10 @@ function becomeProxy(): Promise<void> {
         proxyFailures = 0;
         transport.send = client.send;
         // after a token rejection the owner will most likely close us again — stay quiet until it does not
-        if (!tokenRejected) log.info('proxy mode — another browser-ext-agent owns the port', { forward: url.replace(/token=[^&]*/, 'token=***') });
+        if (!tokenRejected)
+          log.info('proxy mode — another browser-ext-agent owns the port', {
+            forward: url.replace(/token=[^&]*/, 'token=***'),
+          });
         if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
         // D60: an owner that never answers the handshake is too old to yield — say how to take the port back, once
         if (client.ownerVersion === null && !tokenRejected) {
@@ -155,10 +157,15 @@ function becomeProxy(): Promise<void> {
         if (!wasOpen) proxyFailures++;
         const delay = rejected ? TOKEN_REJECTED_RETRY_MS : nextAttemptDelay(proxyFailures, wasOpen);
         if (delay === null) {
-          log.error(`giving up: port ${cfg.port} is taken but no owner answers at ${ownerDialHost(cfg.host)} after ${proxyFailures} attempts — free the port or fix --host, then restart`);
+          log.error(
+            `giving up: port ${cfg.port} is taken but no owner answers at ${ownerDialHost(cfg.host)} after ${proxyFailures} attempts — free the port or fix --host, then restart`,
+          );
           return;
         }
-        if (!wasOpen) log.warn(`cannot reach the owner server at ${ownerDialHost(cfg.host)}:${cfg.port} — retry in ${delay / 1000}s`);
+        if (!wasOpen)
+          log.warn(
+            `cannot reach the owner server at ${ownerDialHost(cfg.host)}:${cfg.port} — retry in ${delay / 1000}s`,
+          );
         // the owner vanished (or never answered) — try to take the port (the extension reconnects to it)
         setTimeout(() => {
           becomeOwner();
@@ -190,7 +197,9 @@ async function wsServerReady(): Promise<void> {
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
 // a browser_script that leaves a promise rejected must not take the server down (D73);
 // only the type is logged — stringifying a script's value could run its own toString
-process.on('unhandledRejection', (reason) => log.error('unhandled rejection — server keeps running', { type: typeof reason }));
+process.on('unhandledRejection', (reason) =>
+  log.error('unhandled rejection — server keeps running', { type: typeof reason }),
+);
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 // D60: stdio mode only — when the MCP client goes away its pipe closes; without

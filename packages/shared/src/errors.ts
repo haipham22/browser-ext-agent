@@ -5,8 +5,7 @@
 export const ERROR_CODES = {
   EXTENSION_NOT_ENABLED:
     'extension is turned off — click the extension icon and switch on "Agent may drive this browser"',
-  EXTENSION_NOT_CONNECTED:
-    'extension is not connected to the server — check server URL in extension popup',
+  EXTENSION_NOT_CONNECTED: 'extension is not connected to the server — check server URL in extension popup',
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
   COMMAND_TIMEOUT: 'command timed out on the browser side',
   EXTENSION_OUTDATED:
@@ -40,21 +39,22 @@ export const ERROR_CODES = {
   TYPE_VERIFY_FAILED:
     'text was typed but the field holds a different value afterwards (page rejected/reverted it) — inspect before retrying',
   SCENARIO_NOT_FOUND: 'no saved scenario with that name — browser_scenario_list shows the saved ones',
-  SCENARIO_EXISTS: 'a scenario with that name is already saved — pick another name or pass overwrite:true (after asking the user)',
+  SCENARIO_EXISTS:
+    'a scenario with that name is already saved — pick another name or pass overwrite:true (after asking the user)',
   RUN_INTERRUPTED:
     'this scenario run was already marked interrupted (connection lost / extension restarted) — its remaining steps are not executed; inspect the page and browser_scenario_runs before running again',
   SCENARIO_SECRET_VALUE:
-    'a typed value would be stored in clear but the field holds secrets — make that step\'s text a {{param}} placeholder',
+    "a typed value would be stored in clear but the field holds secrets — make that step's text a {{param}} placeholder",
   DOMAIN_BLOCKED:
     'the user blocked this domain in the secret config — do not work around it; ask them if the task needs it',
   INVALID_URL: 'url must be http(s)',
   NAVIGATION_FAILED:
-    'the page did not load: the tab shows the browser\'s own error page (server down, wrong host or port, no network) — check the URL, then navigate again',
+    "the page did not load: the tab shows the browser's own error page (server down, wrong host or port, no network) — check the URL, then navigate again",
   INVALID_PARAMS: 'invalid command params',
   SECRET_MASKED: 'field value is masked — reading is not allowed',
   EVAL_FAILED: 'page evaluation failed — see the message for the JS error',
   ATTACH_REFUSED:
-    'file not attached: not in this session\'s staging inbox, not a regular file, missing, or over the size limits — the message says which',
+    "file not attached: not in this session's staging inbox, not a regular file, missing, or over the size limits — the message says which",
   CDP_NOT_AVAILABLE:
     'Playwright bridge cannot reach Chrome DevTools — start Chrome with --remote-debugging-port=9222 or set CDP_URL',
 } as const;

@@ -82,7 +82,8 @@ class ScriptRun {
   record(line: string): void {
     if (this.closed) return;
     this.trace.push(line);
-    if (this.trace.length > SCRIPT_LIMITS.maxTrace) this.traceDropped += this.trace.splice(0, this.trace.length - SCRIPT_LIMITS.maxTrace).length;
+    if (this.trace.length > SCRIPT_LIMITS.maxTrace)
+      this.traceDropped += this.trace.splice(0, this.trace.length - SCRIPT_LIMITS.maxTrace).length;
   }
 
   log(line: string): void {
@@ -93,11 +94,17 @@ class ScriptRun {
 
 const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-function readParams(p: Record<string, unknown>): { code: string; timeoutMs: number; ctx: Omit<ScriptRunCtx, 'scriptId'> } {
+function readParams(p: Record<string, unknown>): {
+  code: string;
+  timeoutMs: number;
+  ctx: Omit<ScriptRunCtx, 'scriptId'>;
+} {
   const code = typeof p.code === 'string' ? p.code : '';
   if (!code.trim()) throw new ExtAgentError('INVALID_PARAMS', 'script_run needs code');
-  if (code.length > SCRIPT_LIMITS.maxCodeChars) throw new ExtAgentError('INVALID_PARAMS', `code is longer than ${SCRIPT_LIMITS.maxCodeChars} chars`);
-  const asked = typeof p.timeoutMs === 'number' && Number.isFinite(p.timeoutMs) ? p.timeoutMs : SCRIPT_LIMITS.defaultTimeoutMs;
+  if (code.length > SCRIPT_LIMITS.maxCodeChars)
+    throw new ExtAgentError('INVALID_PARAMS', `code is longer than ${SCRIPT_LIMITS.maxCodeChars} chars`);
+  const asked =
+    typeof p.timeoutMs === 'number' && Number.isFinite(p.timeoutMs) ? p.timeoutMs : SCRIPT_LIMITS.defaultTimeoutMs;
   const timeoutMs = Math.min(Math.max(1_000, asked), SCRIPT_LIMITS.maxTimeoutMs);
   const journal = runTagSchema.safeParse(p.journal);
   return {
@@ -112,10 +119,14 @@ function readParams(p: Record<string, unknown>): { code: string; timeoutMs: numb
 }
 
 /** Params of one Worker call -> command params, or the reason it is refused. */
-function callParams(run: ScriptRun, m: { name: unknown; params: unknown }): { action: string; params: Record<string, unknown> } | string {
+function callParams(
+  run: ScriptRun,
+  m: { name: unknown; params: unknown },
+): { action: string; params: Record<string, unknown> } | string {
   const name = String(m.name).slice(0, 40);
   const action = Object.hasOwn(SCRIPT_METHODS, name) ? SCRIPT_METHODS[name as keyof typeof SCRIPT_METHODS] : undefined;
-  if (!action || typeof m.params !== 'string' || m.params.length > SCRIPT_LIMITS.maxParamsChars) return `browser.${name} is not available`;
+  if (!action || typeof m.params !== 'string' || m.params.length > SCRIPT_LIMITS.maxParamsChars)
+    return `browser.${name} is not available`;
   let parsed: unknown;
   try {
     parsed = JSON.parse(m.params);
@@ -148,7 +159,8 @@ export function createScriptHost(deps: ScriptHostDeps) {
   async function handleCall(run: ScriptRun, m: { id: unknown; name: unknown; params: unknown }): Promise<void> {
     const { scriptId } = run.ctx;
     const reply = (x: Record<string, unknown>): Promise<void> => toWorker(scriptId, { type: 'reply', id: m.id, ...x });
-    if (run.closed) return reply({ ok: false, error: `browser.${String(m.name).slice(0, 40)} refused: the script is ${run.closed}` });
+    if (run.closed)
+      return reply({ ok: false, error: `browser.${String(m.name).slice(0, 40)} refused: the script is ${run.closed}` });
     const call = callParams(run, m);
     if (typeof call === 'string') return reply({ ok: false, error: call });
     const name = String(m.name);
@@ -156,7 +168,12 @@ export function createScriptHost(deps: ScriptHostDeps) {
     const id = `${scriptId}#${run.calls}`;
     run.inflight.set(id, name);
     const t = now();
-    const res = await deps.exec({ id, action: call.action, params: call.params, ...(run.ctx.journal ? { run: run.ctx.journal } : {}) } as Command);
+    const res = await deps.exec({
+      id,
+      action: call.action,
+      params: call.params,
+      ...(run.ctx.journal ? { run: run.ctx.journal } : {}),
+    } as Command);
     run.inflight.delete(id);
     const ms = now() - t;
     if (res.ok) {
@@ -168,7 +185,8 @@ export function createScriptHost(deps: ScriptHostDeps) {
     const raw = res.error?.message ?? code;
     const message = raw.startsWith(code) ? raw : `${code}: ${raw}`;
     run.record(`${name} FAIL ${ms}ms: ${message.slice(0, 300)}`);
-    if ((UNKNOWN_OUTCOME_CODES as ReadonlySet<string>).has(code)) run.unknownOutcome ??= `browser.${name} outcome unknown: ${code}`;
+    if ((UNKNOWN_OUTCOME_CODES as ReadonlySet<string>).has(code))
+      run.unknownOutcome ??= `browser.${name} outcome unknown: ${code}`;
     return reply({ ok: false, error: message });
   }
 
@@ -192,14 +210,22 @@ export function createScriptHost(deps: ScriptHostDeps) {
     let outcome: Outcome;
     try {
       const stop = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`COMMAND_TIMEOUT: script still running after ${timeoutMs}ms`)), timeoutMs);
+        timer = setTimeout(
+          () => reject(new Error(`COMMAND_TIMEOUT: script still running after ${timeoutMs}ms`)),
+          timeoutMs,
+        );
         onAbort = () => reject(new Error('COMMAND_CANCELLED: the agent aborted the call'));
         if (signal.aborted) onAbort();
         else signal.addEventListener('abort', onAbort, { once: true });
       });
       stop.catch(() => {});
       await Promise.race([deps.openDoc(), stop]);
-      await deps.send({ target: OFFSCREEN_TARGET, type: 'start', scriptId, start: { code, methods: WORKER_METHODS, sleepCap: timeoutMs, max: SCRIPT_LIMITS.maxResultChars } });
+      await deps.send({
+        target: OFFSCREEN_TARGET,
+        type: 'start',
+        scriptId,
+        start: { code, methods: WORKER_METHODS, sleepCap: timeoutMs, max: SCRIPT_LIMITS.maxResultChars },
+      });
       outcome = await Promise.race([r.done, stop]);
     } catch (e) {
       const error = errMessage(e);

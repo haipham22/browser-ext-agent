@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import {
-  secretConfigSchema,
-  type SecretConfig,
-} from '@haipham22/browser-ext-agent-shared';
+import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import { log } from './log.js';
 
 export const DEFAULT_SECRET_CONFIG: SecretConfig = {

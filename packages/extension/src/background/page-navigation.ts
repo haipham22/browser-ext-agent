@@ -10,7 +10,10 @@ const NO_TAB = /^No tab with id/i;
 /** Local files are read only through browser_attach_files and its allowed folders (D52); data:/javascript: never open as a page; extension pages hold the user's settings. */
 function assertOpenable(url: string): void {
   if (/^\s*(view-source:\s*)*(data|javascript|file|filesystem|chrome-extension):/i.test(url)) {
-    throw new PageError('INVALID_URL', 'data:, javascript:, file: and extension URLs are not opened — serve the content over http(s) (not performed)');
+    throw new PageError(
+      'INVALID_URL',
+      'data:, javascript:, file: and extension URLs are not opened — serve the content over http(s) (not performed)',
+    );
   }
 }
 
@@ -24,7 +27,8 @@ async function httpError(tabId: number): Promise<number | undefined> {
   const probe = chrome.scripting.executeScript({
     target: { tabId },
     injectImmediately: true,
-    func: () => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStatus,
+    func: () =>
+      (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStatus,
   });
   try {
     // a dialog opened while loading blocks the page: never wait for it here
@@ -32,13 +36,18 @@ async function httpError(tabId: number): Promise<number | undefined> {
     const status = r?.[0]?.result;
     return typeof status === 'number' && status >= 400 ? status : undefined;
   } catch (e) {
-    if (ERROR_PAGE.test(e instanceof Error ? e.message : String(e))) throw new PageError('NAVIGATION_FAILED', `tab ${tabId} is open on the error page`);
+    if (ERROR_PAGE.test(e instanceof Error ? e.message : String(e)))
+      throw new PageError('NAVIGATION_FAILED', `tab ${tabId} is open on the error page`);
     return undefined; // chrome://, about: — not scriptable, but loaded
   }
 }
 
 /** Navigate: wait for load (tabs.onUpdated, 15s timeout), return title+url. */
-export async function navigate(url: string, tabId: number | undefined, signal: AbortSignal): Promise<{ tabId?: number; title?: string; url?: string; httpStatus?: number }> {
+export async function navigate(
+  url: string,
+  tabId: number | undefined,
+  signal: AbortSignal,
+): Promise<{ tabId?: number; title?: string; url?: string; httpStatus?: number }> {
   // Chrome silently drops top-level data:/javascript: navigations from an extension: the call waited 15 s and reported the OLD page (dogfood)
   assertOpenable(url);
   // a background tab (when allowed, D46) is navigated in place — never activated
@@ -61,7 +70,10 @@ export async function navigate(url: string, tabId: number | undefined, signal: A
     throw new PageError('DOMAIN_BLOCKED', `the URL ended on a blocked domain after redirects; ${left}`);
   }
   if (!loaded && previous !== undefined && done.url === previous && previous !== url) {
-    throw new PageError('COMMAND_TIMEOUT', `tab ${tab.id} still shows the previous page after 15s — a dialog may be open in it, or the server does not answer`);
+    throw new PageError(
+      'COMMAND_TIMEOUT',
+      `tab ${tab.id} still shows the previous page after 15s — a dialog may be open in it, or the server does not answer`,
+    );
   }
   const status = await httpError(tab.id);
   return { tabId: done.id, title: done.title, url: done.url, ...(status ? { httpStatus: status } : {}) };
@@ -90,10 +102,7 @@ export function waitTabComplete(id: number, timeoutMs: number, signal: AbortSign
       reject(new PageError('COMMAND_CANCELLED', 'navigation wait cancelled'));
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    const listener = (
-      tabId: number,
-      info: chrome.tabs.TabChangeInfo,
-    ) => {
+    const listener = (tabId: number, info: chrome.tabs.TabChangeInfo) => {
       if (tabId === id && info.status === 'complete') {
         clearTimeout(timer);
         signal.removeEventListener('abort', onAbort);
@@ -161,7 +170,11 @@ export interface InputOutcome {
 /** Tabs that still exist and show a page (not a browser or extension page), and which of them is in front. */
 async function pagesAmong(ids: number[]): Promise<Array<{ id: number; active: boolean }>> {
   const found = await Promise.all(ids.map((id) => chrome.tabs.get(id).catch(() => null)));
-  return found.flatMap((t) => (t?.id !== undefined && /^(https?:|about:blank|$)/.test(t.url || t.pendingUrl || '') ? [{ id: t.id, active: t.active }] : []));
+  return found.flatMap((t) =>
+    t?.id !== undefined && /^(https?:|about:blank|$)/.test(t.url || t.pendingUrl || '')
+      ? [{ id: t.id, active: t.active }]
+      : [],
+  );
 }
 
 /**
@@ -169,7 +182,11 @@ async function pagesAmong(ids: number[]): Promise<Array<{ id: number; active: bo
  * A tab that closes after the input was acknowledged is an outcome, not TAB_NOT_FOUND "safe to retry"
  * (a retry submitted twice).
  */
-export async function withInputOutcome<T extends object>(tabId: number, signal: AbortSignal, dispatch: () => Promise<T>): Promise<T & InputOutcome> {
+export async function withInputOutcome<T extends object>(
+  tabId: number,
+  signal: AbortSignal,
+  dispatch: () => Promise<T>,
+): Promise<T & InputOutcome> {
   const watch = openedTabs.watch(tabId);
   try {
     const result = await dispatch();

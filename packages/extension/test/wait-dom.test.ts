@@ -33,13 +33,27 @@ describe('waitFor (DOM)', () => {
     const ac = new AbortController();
 
     expect(await waitFor({ text: 'saved', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'text' });
-    expect(await waitFor({ target: { selector: '#box' }, state: 'attached', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'attached' });
-    expect(await waitFor({ target: { selector: '#box' }, state: 'visible', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'visible' });
-    expect(await waitFor({ target: { selector: '#box' }, state: 'text', text: 'saved', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'text' });
-    expect(await waitFor({ target: { selector: '#go' }, state: 'enabled', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'enabled' });
-    expect(await waitFor({ target: { selector: '#qty' }, state: 'value', value: '42', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'value' });
-    expect(await waitFor({ target: { selector: '#hid' }, state: 'hidden', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'hidden' });
-    expect(await waitFor({ target: { selector: '#missing' }, state: 'absent', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'absent' });
+    expect(await waitFor({ target: { selector: '#box' }, state: 'attached', timeoutMs: 200 }, ac.signal)).toMatchObject(
+      { state: 'attached' },
+    );
+    expect(await waitFor({ target: { selector: '#box' }, state: 'visible', timeoutMs: 200 }, ac.signal)).toMatchObject({
+      state: 'visible',
+    });
+    expect(
+      await waitFor({ target: { selector: '#box' }, state: 'text', text: 'saved', timeoutMs: 200 }, ac.signal),
+    ).toMatchObject({ state: 'text' });
+    expect(await waitFor({ target: { selector: '#go' }, state: 'enabled', timeoutMs: 200 }, ac.signal)).toMatchObject({
+      state: 'enabled',
+    });
+    expect(
+      await waitFor({ target: { selector: '#qty' }, state: 'value', value: '42', timeoutMs: 200 }, ac.signal),
+    ).toMatchObject({ state: 'value' });
+    expect(await waitFor({ target: { selector: '#hid' }, state: 'hidden', timeoutMs: 200 }, ac.signal)).toMatchObject({
+      state: 'hidden',
+    });
+    expect(
+      await waitFor({ target: { selector: '#missing' }, state: 'absent', timeoutMs: 200 }, ac.signal),
+    ).toMatchObject({ state: 'absent' });
   });
 
   it('a page-text wait that times out names the text it waited for', async () => {
@@ -53,9 +67,15 @@ describe('waitFor (DOM)', () => {
     document.body.innerHTML = '<div id="plain">Hello</div><button id="dis" disabled>Dis</button>';
     const ac = new AbortController();
 
-    await expect(waitFor({ target: { selector: '#plain' }, state: 'value', value: 'x', timeoutMs: 20 }, ac.signal)).rejects.toThrow(/not a form field/);
-    await expect(waitFor({ target: { selector: '#dis' }, state: 'enabled', timeoutMs: 20 }, ac.signal)).rejects.toThrow(/visible, disabled/);
-    await expect(waitFor({ target: { selector: '#none' }, state: 'visible', timeoutMs: 20 }, ac.signal)).rejects.toThrow(/absent/);
+    await expect(
+      waitFor({ target: { selector: '#plain' }, state: 'value', value: 'x', timeoutMs: 20 }, ac.signal),
+    ).rejects.toThrow(/not a form field/);
+    await expect(waitFor({ target: { selector: '#dis' }, state: 'enabled', timeoutMs: 20 }, ac.signal)).rejects.toThrow(
+      /visible, disabled/,
+    );
+    await expect(
+      waitFor({ target: { selector: '#none' }, state: 'visible', timeoutMs: 20 }, ac.signal),
+    ).rejects.toThrow(/absent/);
 
     const ac2 = new AbortController();
     ac2.abort();

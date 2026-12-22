@@ -16,22 +16,22 @@ let connecting: Promise<PWBrowser> | null = null;
 async function getBrowser(cdpUrl: string): Promise<PWBrowser> {
   if (browser) return browser;
   connecting ??= import('playwright-core')
-      .then((pw) => pw.chromium.connectOverCDP(cdpUrl))
-      .then((b) => {
-        browser = b;
-        connecting = null;
-        return b;
-      })
-      .catch((e: unknown) => {
-        connecting = null;
-        const missing = e instanceof Error && 'code' in e && (e as { code?: string }).code === 'ERR_MODULE_NOT_FOUND';
-        throw missing
-          ? new ExtAgentError(
-              'CDP_NOT_AVAILABLE',
-              'playwright-core is not installed — required only for the CDP fallback: npm i playwright-core',
-            )
-          : e;
-      });
+    .then((pw) => pw.chromium.connectOverCDP(cdpUrl))
+    .then((b) => {
+      browser = b;
+      connecting = null;
+      return b;
+    })
+    .catch((e: unknown) => {
+      connecting = null;
+      const missing = e instanceof Error && 'code' in e && (e as { code?: string }).code === 'ERR_MODULE_NOT_FOUND';
+      throw missing
+        ? new ExtAgentError(
+            'CDP_NOT_AVAILABLE',
+            'playwright-core is not installed — required only for the CDP fallback: npm i playwright-core',
+          )
+        : e;
+    });
   return connecting;
 }
 

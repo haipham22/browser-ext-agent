@@ -86,7 +86,8 @@ const selecting = (): boolean => {
   return !!s && !s.isCollapsed && list.contains(s.anchorNode);
 };
 
-const rowOf = (id: string | undefined): HTMLElement | null => (id ? list.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"]`) : null);
+const rowOf = (id: string | undefined): HTMLElement | null =>
+  id ? list.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"]`) : null;
 
 /** New rows arrive on top while the user reads: keep keyboard focus, and the row being read where it is. */
 function keepPlace(rebuild: () => void): void {
@@ -94,7 +95,9 @@ function keepPlace(rebuild: () => void): void {
   let anchor = focused && expanded.has(focused) ? focused : undefined;
   if (!anchor && window.scrollY > 0) {
     const top = document.querySelector('header')!.getBoundingClientRect().bottom;
-    anchor = [...list.querySelectorAll<HTMLElement>('li[data-id]')].find((li) => li.getBoundingClientRect().bottom > top)?.dataset.id;
+    anchor = [...list.querySelectorAll<HTMLElement>('li[data-id]')].find(
+      (li) => li.getBoundingClientRect().bottom > top,
+    )?.dataset.id;
   }
   const before = rowOf(anchor)?.getBoundingClientRect().top;
   rebuild();
@@ -111,7 +114,7 @@ function render(): void {
   const shownCmds = shown.filter((e) => e.kind === 'command').length;
   const count = q ? `(${shownCmds} of ${cmds})` : `(${cmds})`;
   byId('count').textContent = cmds ? count : '';
-  (byId<HTMLButtonElement>('clear')).disabled = entries.length === 0;
+  byId<HTMLButtonElement>('clear').disabled = entries.length === 0;
   const emptyEl = byId('empty');
   emptyEl.textContent = q && entries.length > 0 ? 'No matching entries.' : 'No agent commands yet.';
   // connection rows alone are not agent activity: keep the empty hint visible
@@ -147,7 +150,11 @@ function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
   );
 }
 
-function describeConnection(enabled: boolean, status: unknown, issue: unknown): { state: 'on' | 'off' | 'wait' | 'err'; text: string } {
+function describeConnection(
+  enabled: boolean,
+  status: unknown,
+  issue: unknown,
+): { state: 'on' | 'off' | 'wait' | 'err'; text: string } {
   if (!enabled) return { state: 'off', text: 'Switched off in the popup: the agent cannot act.' };
   switch (status) {
     case 'connected':
@@ -157,7 +164,10 @@ function describeConnection(enabled: boolean, status: unknown, issue: unknown): 
     case 'replaced':
       return { state: 'err', text: 'Replaced by another client. Toggle off/on in the popup to take over.' };
     case 'outdated':
-      return { state: 'err', text: `The agent's calls fail: ${typeof issue === 'string' ? issue : 'extension and server versions differ'}` };
+      return {
+        state: 'err',
+        text: `The agent's calls fail: ${typeof issue === 'string' ? issue : 'extension and server versions differ'}`,
+      };
     default:
       return { state: 'wait', text: 'Waiting for the server. Check that it runs and the URL in the popup.' };
   }
@@ -168,7 +178,11 @@ async function renderStatus(): Promise<void> {
     chrome.storage.session.get([STORAGE_KEYS.CONN_STATUS, STORAGE_KEYS.COMPAT_ISSUE]),
     chrome.storage.local.get(STORAGE_KEYS.ENABLED),
   ]);
-  const { state, text } = describeConnection(l[STORAGE_KEYS.ENABLED] === true, s[STORAGE_KEYS.CONN_STATUS], s[STORAGE_KEYS.COMPAT_ISSUE]);
+  const { state, text } = describeConnection(
+    l[STORAGE_KEYS.ENABLED] === true,
+    s[STORAGE_KEYS.CONN_STATUS],
+    s[STORAGE_KEYS.COMPAT_ISSUE],
+  );
   byId('dot').className = `dot ${state}`;
   const line = byId('conn');
   line.dataset.state = state;

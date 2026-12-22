@@ -173,11 +173,7 @@ export class WsServer {
   }
 
   /** Send command to extension, resolve via callback; reply id = command id. */
-  dispatch(
-    command: Command,
-    reply: (r: AgentResponse) => void,
-    fail: (e: Error) => void,
-  ): void {
+  dispatch(command: Command, reply: (r: AgentResponse) => void, fail: (e: Error) => void): void {
     if (!this.isExtensionConnected) {
       fail(
         new Error(
@@ -321,8 +317,15 @@ export class WsServer {
         this.socket = null;
         this.lastExtensionClose = code;
         // a switch-off mid-command is the user's choice, not a lost server (dogfood r2)
-        this.rejectPending(code === CLOSE_DISABLED ? 'EXTENSION_NOT_ENABLED: switched off while the command was running' : 'EXTENSION_NOT_CONNECTED');
-        this.onExtensionChange('disconnected', code === CLOSE_DISABLED ? 'switched off by the user' : `close code ${code}`);
+        this.rejectPending(
+          code === CLOSE_DISABLED
+            ? 'EXTENSION_NOT_ENABLED: switched off while the command was running'
+            : 'EXTENSION_NOT_CONNECTED',
+        );
+        this.onExtensionChange(
+          'disconnected',
+          code === CLOSE_DISABLED ? 'switched off by the user' : `close code ${code}`,
+        );
       }
     });
 
@@ -379,4 +382,3 @@ export class WsServer {
     this.httpServer.closeAllConnections();
   }
 }
-

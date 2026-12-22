@@ -18,7 +18,8 @@ const MAX_LISTED_OPTIONS = 10;
 /** Focus an element (press sends keys to whatever has focus). */
 export function focusElement(p: Record<string, unknown>): unknown {
   const { el } = prepareTarget(p);
-  if (!(el instanceof HTMLElement || el instanceof SVGElement)) throw new Error('INVALID_PARAMS: element cannot take focus');
+  if (!(el instanceof HTMLElement || el instanceof SVGElement))
+    throw new Error('INVALID_PARAMS: element cannot take focus');
   el.focus();
   return { focused: registerRef(el) };
 }
@@ -33,24 +34,32 @@ function optionLabel(o: HTMLOptionElement): string {
  * clicks them open and clicks the option instead.
  */
 export async function selectOption(p: Record<string, unknown>, blockedSelectors: string[]): Promise<unknown> {
-  const optVal = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '');
+  const optVal = (v: unknown): string =>
+    typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
   let wanted: string[] = [];
   if (Array.isArray(p.option)) wanted = p.option.map(optVal);
   else if (p.option != null) wanted = [optVal(p.option)];
-  if (wanted.length === 0) throw new Error('INVALID_PARAMS: pass option (value or label, or an array for a multi-select)');
+  if (wanted.length === 0)
+    throw new Error('INVALID_PARAMS: pass option (value or label, or an array for a multi-select)');
   const { el } = prepareTarget(p);
   if (!(el instanceof HTMLSelectElement)) {
     throw new TypeError(
       `INVALID_PARAMS: <${el.tagName.toLowerCase()}> is not a native <select> — for a custom dropdown, click it open and click the option`,
     );
   }
-  if (wanted.length > 1 && !el.multiple) throw new Error('INVALID_PARAMS: several options given but the select is not multiple');
+  if (wanted.length > 1 && !el.multiple)
+    throw new Error('INVALID_PARAMS: several options given but the select is not multiple');
   const opts = Array.from(el.options);
   const picked = wanted.map((w) => {
     const o = opts.find((x) => x.value === w) ?? opts.find((x) => optionLabel(x) === oneLine(w));
     if (!o) {
-      const listed = opts.slice(0, MAX_LISTED_OPTIONS).map((x) => JSON.stringify(optionLabel(x))).join(', ');
-      throw new Error(`ELEMENT_NOT_FOUND: no option "${w}" — options: ${listed}${opts.length > MAX_LISTED_OPTIONS ? ', …' : ''}`);
+      const listed = opts
+        .slice(0, MAX_LISTED_OPTIONS)
+        .map((x) => JSON.stringify(optionLabel(x)))
+        .join(', ');
+      throw new Error(
+        `ELEMENT_NOT_FOUND: no option "${w}" — options: ${listed}${opts.length > MAX_LISTED_OPTIONS ? ', …' : ''}`,
+      );
     }
     if (o.disabled) throw new Error(`ELEMENT_DISABLED: option "${optionLabel(o)}" is disabled — not performed`);
     return o;
@@ -64,7 +73,9 @@ export async function selectOption(p: Record<string, unknown>, blockedSelectors:
   const ok = now.length === picked.length && picked.every((o) => now.includes(o));
   const secret = matchesBlockedSelector(el, blockedSelectors);
   if (!ok) {
-    const holds = secret ? `${now.length} option(s)` : now.map((o) => JSON.stringify(optionLabel(o))).join(', ') || 'nothing';
+    const holds = secret
+      ? `${now.length} option(s)`
+      : now.map((o) => JSON.stringify(optionLabel(o))).join(', ') || 'nothing';
     throw new Error(`STATE_VERIFY_FAILED: select holds ${holds} after the change — inspect before retrying`);
   }
   const ref = registerRef(el);
@@ -90,7 +101,11 @@ function isRadio(el: Element): boolean {
 function clickPoint(control: Element): Element {
   if (!(control instanceof HTMLInputElement)) return control;
   const r = control.getBoundingClientRect();
-  const hidden = r.width === 0 || r.height === 0 || (typeof control.checkVisibility === 'function' && !control.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  const hidden =
+    r.width === 0 ||
+    r.height === 0 ||
+    (typeof control.checkVisibility === 'function' &&
+      !control.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
   if (!hidden) return control;
   const label = Array.from(control.labels ?? []).find((l) => {
     const lr = l.getBoundingClientRect();
@@ -111,13 +126,16 @@ export async function setChecked(p: Record<string, unknown>): Promise<unknown> {
   }
   const ref = registerRef(control);
   if (before === want) return { checked: want, changed: false, ref };
-  if (!want && isRadio(control)) throw new Error('INVALID_PARAMS: a radio cannot be unchecked — check another option of its group');
+  if (!want && isRadio(control))
+    throw new Error('INVALID_PARAMS: a radio cannot be unchecked — check another option of its group');
   const { el } = prepareTarget({ ref: registerRef(clickPoint(control)) }, { checkOcclusion: true });
   if (el instanceof HTMLElement) el.click();
   else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   await settle();
   if (checkState(control) !== want) {
-    throw new Error(`STATE_VERIFY_FAILED: still ${want ? 'unchecked' : 'checked'} after the click — inspect before retrying`);
+    throw new Error(
+      `STATE_VERIFY_FAILED: still ${want ? 'unchecked' : 'checked'} after the click — inspect before retrying`,
+    );
   }
   return { checked: want, changed: true, ref };
 }

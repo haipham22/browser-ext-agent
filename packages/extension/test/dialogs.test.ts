@@ -24,7 +24,12 @@ describe('debugger pool (R6)', () => {
 
   it('a failed attach is not cached', async () => {
     let fail = true;
-    const pool = createDebuggerPool({ attach: async () => { if (fail) throw new Error('nope'); }, detach: async () => {} });
+    const pool = createDebuggerPool({
+      attach: async () => {
+        if (fail) throw new Error('nope');
+      },
+      detach: async () => {},
+    });
     await expect(pool.acquire(1)).rejects.toThrow('nope');
     fail = false;
     expect(typeof (await pool.acquire(1))).toBe('function');
@@ -73,7 +78,12 @@ function armSetup() {
     },
     now: () => 100,
   });
-  return { arms, sent, release, fire: (tabId: number, params: unknown) => listener?.(tabId, 'Page.javascriptDialogOpening', params) };
+  return {
+    arms,
+    sent,
+    release,
+    fire: (tabId: number, params: unknown) => listener?.(tabId, 'Page.javascriptDialogOpening', params),
+  };
 }
 
 describe('dialog arms (R6)', () => {

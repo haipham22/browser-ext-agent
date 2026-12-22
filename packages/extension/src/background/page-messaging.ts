@@ -8,7 +8,15 @@ import { PageError, dialogs, openDialogs, swState } from './sw-state.js';
 const SETTLING_ACTIONS: ReadonlySet<string> = new Set(['click', 'type', 'set_checked']);
 
 /** Sent again freely when the page went away before answering; anything else may have run already. */
-const REPEATABLE_ACTIONS: ReadonlySet<string> = new Set(['snapshot', 'find', 'wait_for', 'console_logs', 'click_coords', 'prepare_screenshot', 'finish_screenshot']);
+const REPEATABLE_ACTIONS: ReadonlySet<string> = new Set([
+  'snapshot',
+  'find',
+  'wait_for',
+  'console_logs',
+  'click_coords',
+  'prepare_screenshot',
+  'finish_screenshot',
+]);
 
 /** Chrome's answer when no content script listens: nothing received the message. */
 const NO_RECEIVER = /receiving end|establish connection/i;
@@ -43,7 +51,9 @@ export async function pageCommand(
       if (!r.ok) throw new PageError(r.error.code, r.error.message);
       return r.result;
     };
-    const result = SETTLING_ACTIONS.has(action) ? await withInputOutcome(tabId, signal, run as () => Promise<object>) : await run();
+    const result = SETTLING_ACTIONS.has(action)
+      ? await withInputOutcome(tabId, signal, run as () => Promise<object>)
+      : await run();
     return withHandledDialog(tabId, started, result);
   } finally {
     signal.removeEventListener('abort', onAbort);
@@ -59,10 +69,14 @@ async function injectContent(tabId: number, frameId: number): Promise<void> {
     // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
     if (/cannot access|cannot be scripted|cannot script/i.test(m)) {
       // Chrome names the extension's own URL for about:blank — say which page it was (dogfood r2)
-      const url = await chrome.tabs.get(tabId).then((t) => t.url || t.pendingUrl || '?', () => '?');
+      const url = await chrome.tabs.get(tabId).then(
+        (t) => t.url || t.pendingUrl || '?',
+        () => '?',
+      );
       throw new PageError('PAGE_NOT_ACCESSIBLE', `the extension cannot script ${url.slice(0, 120)} (not performed)`);
     }
-    if (ERROR_PAGE.test(m)) throw new PageError('NAVIGATION_FAILED', `tab ${tabId} has no page to act on (not performed)`);
+    if (ERROR_PAGE.test(m))
+      throw new PageError('NAVIGATION_FAILED', `tab ${tabId} has no page to act on (not performed)`);
     if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
     throw e;
   }
@@ -79,7 +93,10 @@ export async function sendToPage(tabId: number, command: PageCommand, frameId = 
     return await send();
   } catch (error_) {
     if (!NO_RECEIVER.test(messageOf(error_)) && !REPEATABLE_ACTIONS.has(command.action)) {
-      throw new PageError('COMMAND_CANCELLED', `the page went away before it answered "${command.action}" — it may have run`);
+      throw new PageError(
+        'COMMAND_CANCELLED',
+        `the page went away before it answered "${command.action}" — it may have run`,
+      );
     }
   }
   await injectContent(tabId, frameId);
@@ -87,7 +104,10 @@ export async function sendToPage(tabId: number, command: PageCommand, frameId = 
     return await send();
   } catch (error_) {
     if (!NO_RECEIVER.test(messageOf(error_))) throw error_;
-    throw new PageError('PAGE_NOT_ACCESSIBLE', 'the page is being replaced by another one — browser_wait_for it, then repeat (not performed)');
+    throw new PageError(
+      'PAGE_NOT_ACCESSIBLE',
+      'the page is being replaced by another one — browser_wait_for it, then repeat (not performed)',
+    );
   }
 }
 
@@ -103,7 +123,8 @@ export function withHandledDialog(tabId: number, since: number, result: unknown)
 export async function armDialog(p: Record<string, unknown>): Promise<unknown> {
   const tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
   if (typeof p.accept !== 'boolean') throw new PageError('INVALID_PARAMS', 'pass accept: true|false');
-  if (p.promptText !== undefined && typeof p.promptText !== 'string') throw new PageError('INVALID_PARAMS', 'promptText must be a string');
+  if (p.promptText !== undefined && typeof p.promptText !== 'string')
+    throw new PageError('INVALID_PARAMS', 'promptText must be a string');
   const t = p.timeoutMs ?? 30_000;
   if (typeof t !== 'number' || !Number.isInteger(t) || t < 1_000 || t > 120_000) {
     throw new PageError('INVALID_PARAMS', 'timeoutMs must be an integer 1000..120000');
@@ -141,7 +162,13 @@ export async function frameList(tabId: number): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new PageError('COMMAND_TIMEOUT', `a frame did not answer within ${FRAME_LIST_TIMEOUT_MS / 1000} s (busy page) — retry, or snapshot the top page`)),
+      () =>
+        reject(
+          new PageError(
+            'COMMAND_TIMEOUT',
+            `a frame did not answer within ${FRAME_LIST_TIMEOUT_MS / 1000} s (busy page) — retry, or snapshot the top page`,
+          ),
+        ),
       FRAME_LIST_TIMEOUT_MS,
     );
   });
@@ -150,6 +177,16 @@ export async function frameList(tabId: number): Promise<unknown> {
     const f = (r.result ?? {}) as { url?: string; title?: string; name?: string; frameTitle?: string };
     const blocked = f.url ? isBlockedDomain(f.url) : false;
     // like tab_list: a blocked frame shows only that it exists (A3)
-    return { frameId: r.frameId, ...(blocked ? { blocked: true } : { url: frameUrl(f.url, r.frameId), title: f.title, name: f.name || undefined, frameTitle: f.frameTitle || undefined }) };
+    return {
+      frameId: r.frameId,
+      ...(blocked
+        ? { blocked: true }
+        : {
+            url: frameUrl(f.url, r.frameId),
+            title: f.title,
+            name: f.name || undefined,
+            frameTitle: f.frameTitle || undefined,
+          }),
+    };
   });
 }

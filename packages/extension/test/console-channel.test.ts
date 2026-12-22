@@ -17,9 +17,14 @@ describe('console channel (A5)', () => {
   });
 
   it('console_logs entries go through sensitivePatterns', () => {
-    const pats = compilePatterns({ blockedDomains: [], blockedSelectors: [], sensitivePatterns: ['sk-[A-Za-z0-9]{20,}'] });
-    const out = redactEntries([{ ts: 1, level: 'log', text: 'token sk-abcdefghijklmnopqrstuvwxyz', source: 'page' }], (s) =>
-      redactText(s, pats),
+    const pats = compilePatterns({
+      blockedDomains: [],
+      blockedSelectors: [],
+      sensitivePatterns: ['sk-[A-Za-z0-9]{20,}'],
+    });
+    const out = redactEntries(
+      [{ ts: 1, level: 'log', text: 'token sk-abcdefghijklmnopqrstuvwxyz', source: 'page' }],
+      (s) => redactText(s, pats),
     );
     expect(out[0]!.text).toBe('token [REDACTED]');
   });

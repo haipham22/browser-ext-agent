@@ -83,7 +83,14 @@ export function createPeerClient(
   let ownerVersion: string | null = null;
 
   peer.on('message', (data: unknown) => {
-    let r: { id?: string; result?: unknown; ok?: boolean; error?: { code: string; message: string }; type?: string; version?: string };
+    let r: {
+      id?: string;
+      result?: unknown;
+      ok?: boolean;
+      error?: { code: string; message: string };
+      type?: string;
+      version?: string;
+    };
     try {
       r = JSON.parse(String(data)) as typeof r;
     } catch {
@@ -128,20 +135,25 @@ export function createPeerClient(
     const { signal, run } = opts;
     // the owner waits opts.timeoutMs for the extension; this side waits a little longer so the owner's answer arrives first
     const ownerTimeout = opts.timeoutMs;
-    if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED: aborted before it was sent (not performed)'));
+    if (signal?.aborted)
+      return Promise.reject(new Error('COMMAND_CANCELLED: aborted before it was sent (not performed)'));
     return new Promise<{ result?: unknown }>((resolve, reject) => {
       // owner cancels on the extension side and answers COMMAND_CANCELLED (R4)
       const cancel = (): void => {
-        if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify({ id: `cancel-${id}`, action: 'cancel', params: { id } }));
+        if (peer.readyState === WebSocket.OPEN)
+          peer.send(JSON.stringify({ id: `cancel-${id}`, action: 'cancel', params: { id } }));
       };
       signal?.addEventListener('abort', cancel, { once: true });
       const settle = (): void => signal?.removeEventListener('abort', cancel);
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        settle();
-        cancel();
-        reject(new Error('COMMAND_TIMEOUT: peer request timed out'));
-      }, ownerTimeout ? ownerTimeout + 2_000 : timeoutMs);
+      const timer = setTimeout(
+        () => {
+          pending.delete(id);
+          settle();
+          cancel();
+          reject(new Error('COMMAND_TIMEOUT: peer request timed out'));
+        },
+        ownerTimeout ? ownerTimeout + 2_000 : timeoutMs,
+      );
       pending.set(id, {
         resolve: (r) => {
           settle();
@@ -153,7 +165,15 @@ export function createPeerClient(
         },
         timer,
       });
-      peer.send(JSON.stringify({ id, action, params, ...(run ? { run } : {}), ...(ownerTimeout ? { timeoutMs: ownerTimeout } : {}) }));
+      peer.send(
+        JSON.stringify({
+          id,
+          action,
+          params,
+          ...(run ? { run } : {}),
+          ...(ownerTimeout ? { timeoutMs: ownerTimeout } : {}),
+        }),
+      );
     });
   };
 

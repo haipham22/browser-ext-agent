@@ -37,7 +37,11 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
  * Opens a run in the extension's journal (R9, D44). null = this extension
  * predates the journal: the run still happens, just without checkpoints.
  */
-export async function beginRun(ctx: ToolCtx, actions: string[], o: RunOptions): Promise<{ runId: string | null; activeTabId?: number }> {
+export async function beginRun(
+  ctx: ToolCtx,
+  actions: string[],
+  o: RunOptions,
+): Promise<{ runId: string | null; activeTabId?: number }> {
   const runId = randomUUID();
   try {
     const r = await ctx.send('run_begin', { runId, name: o.name ?? null, actions });
@@ -94,7 +98,12 @@ async function runExtract(ctx: ToolCtx, extract: string | undefined, tabs: RunTa
   }
 }
 
-export async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEndState, reason: string | undefined): Promise<void> {
+export async function finishRun(
+  ctx: ToolCtx,
+  runId: string | null,
+  state: RunEndState,
+  reason: string | undefined,
+): Promise<void> {
   if (!runId) return;
   try {
     // not under the call's abort signal: an aborted run must still be closed in the journal (dogfood: stayed "running")
@@ -105,26 +114,38 @@ export async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEn
   }
 }
 
-function formatRunStatus(state: RunEndState, results: Array<{ ok: boolean }>, total: number, lastConfirmed: number, reason: string | undefined): string {
+function formatRunStatus(
+  state: RunEndState,
+  results: Array<{ ok: boolean }>,
+  total: number,
+  lastConfirmed: number,
+  reason: string | undefined,
+): string {
   if (state === 'ok') return 'ok';
   const failed = results.flatMap((r, i) => (r.ok ? [] : [i + 1]));
   if (state === 'interrupted') {
     return `interrupted — last confirmed step ${lastConfirmed}/${total}; ${reason}. Steps that ran are NOT undone and nothing is replayed: inspect the page (snapshot) before running again`;
   }
   // stopOnError:false went on: "stopped at step 1" would invite a second run of the steps after it
-  if (results.length === total && failed.length > 0 && failed[0]! < total) return `ran all ${total} steps, failed: step ${failed.join(', ')} — the other steps DID run: inspect the page before running it again`;
+  if (results.length === total && failed.length > 0 && failed[0]! < total)
+    return `ran all ${total} steps, failed: step ${failed.join(', ')} — the other steps DID run: inspect the page before running it again`;
   return `stopped at step ${failed[0] ?? 0}/${total} — inspect the page before running it again (steps that ran are NOT undone)`;
 }
 
 /** What a failed step means for the run: outcome unknown = interrupted, refused or failed = stopped. */
 function failedStep(e: unknown, step: number, aborted: boolean): { state: RunEndState; reason: string } {
   const code = codeOf(e);
-  if (aborted || (code && UNKNOWN_OUTCOME_CODES.has(code))) return { state: 'interrupted', reason: `step ${step} outcome unknown: ${code ?? 'aborted'}` };
+  if (aborted || (code && UNKNOWN_OUTCOME_CODES.has(code)))
+    return { state: 'interrupted', reason: `step ${step} outcome unknown: ${code ?? 'aborted'}` };
   return { state: 'stopped', reason: `step ${step} failed: ${code ?? 'error'}` };
 }
 
 export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string> {
-  const { runId, activeTabId } = await beginRun(ctx, steps.map((s) => s.action), o);
+  const { runId, activeTabId } = await beginRun(
+    ctx,
+    steps.map((s) => s.action),
+    o,
+  );
   const tabs = new RunTabs(o.tabId, activeTabId);
   const results: Array<{ action: string; ok: boolean; summary: string }> = [];
   let state: RunEndState = 'ok';
@@ -152,6 +173,12 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
   await finishRun(ctx, runId, state, reason);
   const lastConfirmed = lastConfirmedStep(results.map((r) => ({ action: r.action, state: r.ok ? 'ok' : 'failed' })));
   const status = formatRunStatus(state, results, steps.length, lastConfirmed, reason);
-  return JSON.stringify(
-    { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (the extension has no run journal for this call)', results, extracted });
+  return JSON.stringify({
+    status,
+    state,
+    lastConfirmedStep: lastConfirmed,
+    runId: runId ?? 'not journaled (the extension has no run journal for this call)',
+    results,
+    extracted,
+  });
 }

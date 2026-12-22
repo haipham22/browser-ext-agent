@@ -37,7 +37,12 @@ export interface SendOptions {
  * Server-internal, fire-and-forget frames (the extension never answers them):
  * only WsServer itself may send them — never a tool call (A2, B2).
  */
-export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set(['apply_config', 'cancel', 'session_end', 'compat_status']);
+export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set([
+  'apply_config',
+  'cancel',
+  'session_end',
+  'compat_status',
+]);
 
 export function makeSendCommand(ws: WsServer) {
   return function sendCommand(
@@ -50,7 +55,8 @@ export function makeSendCommand(ws: WsServer) {
     }
     // not connected: WsServer.dispatch fails it at once and knows WHY (switched off by the user, R30)
     const { signal, run, timeoutMs } = opts;
-    if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED', 'aborted before it was sent (not performed)'));
+    if (signal?.aborted)
+      return Promise.reject(new ExtAgentError('COMMAND_CANCELLED', 'aborted before it was sent (not performed)'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const onAbort = (): void => ws.cancel(id);
@@ -64,9 +70,7 @@ export function makeSendCommand(ws: WsServer) {
             resolve(r);
           } else {
             const code: ErrorCode =
-              r.error?.code && r.error.code in ERROR_CODES
-                ? (r.error.code as ErrorCode)
-                : 'COMMAND_TIMEOUT';
+              r.error?.code && r.error.code in ERROR_CODES ? (r.error.code as ErrorCode) : 'COMMAND_TIMEOUT';
             reject(new ExtAgentError(code, r.error?.message));
           }
         },

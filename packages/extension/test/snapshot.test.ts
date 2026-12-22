@@ -9,7 +9,8 @@ function stubVisibleLayout(): void {
     return { display: hidden ? 'none' : 'block', visibility: 'visible' } as CSSStyleDeclaration;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.hasAttribute('data-zero')) return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) };
+    if (this.hasAttribute('data-zero'))
+      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) };
     return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) };
   });
 }
@@ -94,7 +95,10 @@ describe('buildSnapshot (DOM)', () => {
 
   it('R12: viewport scope keeps on-screen nodes + ancestors and counts the rest', () => {
     vi.restoreAllMocks();
-    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ display: 'block', visibility: 'visible' } as CSSStyleDeclaration);
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+      display: 'block',
+      visibility: 'visible',
+    } as CSSStyleDeclaration);
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const top = Number(this.getAttribute('data-top') ?? 0);
       const h = this.tagName === 'MAIN' || this.tagName === 'BODY' ? 5000 : 20;
@@ -145,7 +149,8 @@ describe('buildSnapshot (DOM)', () => {
   });
 
   it('a 0x0 custom-element host still prints its shadow tree (open dialog in the top layer)', () => {
-    document.body.innerHTML = '<search-modal data-zero="1"></search-modal><div data-zero="1"><button>Hidden child</button></div>';
+    document.body.innerHTML =
+      '<search-modal data-zero="1"></search-modal><div data-zero="1"><button>Hidden child</button></div>';
     const host = document.querySelector('search-modal')!;
     host.attachShadow({ mode: 'open' }).innerHTML = '<dialog open><input aria-label="Search" role="combobox"></dialog>';
     const out = buildSnapshot(cfg).outline;
@@ -183,7 +188,8 @@ describe('buildSnapshot (DOM)', () => {
   });
 
   it('R29: a later full-scope page starts with the parents of its first entry', () => {
-    document.body.innerHTML = '<main><ul>' + Array.from({ length: 6 }, (_, i) => `<li>Row ${i}</li>`).join('') + '</ul></main>';
+    document.body.innerHTML =
+      '<main><ul>' + Array.from({ length: 6 }, (_, i) => `<li>Row ${i}</li>`).join('') + '</ul></main>';
     const page = buildSnapshot(cfg, { scope: 'full', offset: 4, limit: 2 }).outline.split('\n');
     expect(page[0]).toBe('(context — parents of entry 5:)');
     expect(page).toContain('- main');
@@ -218,7 +224,7 @@ describe('buildSnapshot (DOM)', () => {
     document.body.innerHTML = '<a id="edge" href="#a">Edge row</a><a id="next" href="#b">Next row</a>';
     const next = document.getElementById('next')!;
     const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = (() => next);
+    document.elementFromPoint = () => next;
     const res = buildSnapshot(cfg);
     document.elementFromPoint = origFromPoint;
     expect(res.omittedCovered).toBe(0);
@@ -229,12 +235,23 @@ describe('buildSnapshot (DOM)', () => {
   it('R26: a 1x1 sr-only label under an overlay is covered too (it does not keep its parent listed)', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const tiny = this.classList.contains('sr');
-      return { x: 50, y: 50, width: tiny ? 1 : 60, height: tiny ? 1 : 20, top: 50, left: 50, bottom: tiny ? 51 : 70, right: tiny ? 51 : 110, toJSON: () => ({}) };
+      return {
+        x: 50,
+        y: 50,
+        width: tiny ? 1 : 60,
+        height: tiny ? 1 : 20,
+        top: 50,
+        left: 50,
+        bottom: tiny ? 51 : 70,
+        right: tiny ? 51 : 110,
+        toJSON: () => ({}),
+      };
     });
-    document.body.innerHTML = '<h2>Popular <span class="sr">Loading</span></h2><aside id="drawer"><a href="#x">Menu item</a></aside>';
+    document.body.innerHTML =
+      '<h2>Popular <span class="sr">Loading</span></h2><aside id="drawer"><a href="#x">Menu item</a></aside>';
     const drawerLink = document.querySelector('#drawer a')!;
     const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = (() => drawerLink);
+    document.elementFromPoint = () => drawerLink;
     const res = buildSnapshot(cfg);
     document.elementFromPoint = origFromPoint;
     expect(res.outline).toContain('link "Menu item"');
@@ -249,7 +266,10 @@ describe('buildSnapshot (DOM)', () => {
     const drawer = document.getElementById('drawer')!;
     const own = document.getElementById('own')!;
     const icon = document.getElementById('icon')!;
-    const hits = new Map<Element, Element>([[document.querySelector('a')!, drawer], [icon, own]]);
+    const hits = new Map<Element, Element>([
+      [document.querySelector('a')!, drawer],
+      [icon, own],
+    ]);
     let probing: Element | null = null;
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       // eslint-disable-next-line @typescript-eslint/no-this-alias -- the mock records which element is probed
@@ -258,7 +278,7 @@ describe('buildSnapshot (DOM)', () => {
     });
     // every box shares one centre, so the hit is decided by the element being probed
     const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = (() => (probing && hits.get(probing)) ?? probing);
+    document.elementFromPoint = () => (probing && hits.get(probing)) ?? probing;
     const res = buildSnapshot(cfg);
     const full = buildSnapshot(cfg, { scope: 'full' });
     document.elementFromPoint = origFromPoint;
@@ -266,7 +286,9 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('button "Close menu"');
     expect(res.outline).toContain('button "Own icon');
     expect(res.omittedCovered).toBe(1);
-    expect(res.outline.split('\n').at(-1)).toBe('⊘ 1 covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"');
+    expect(res.outline.split('\n').at(-1)).toBe(
+      '⊘ 1 covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"',
+    );
     expect(full.outline).toContain('Under drawer');
   });
 });

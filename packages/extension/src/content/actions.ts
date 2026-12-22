@@ -3,11 +3,7 @@ import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { prepareTarget } from './target.js';
 import { registerRef } from './refs.js';
 import { verifyTyped } from './type-verify.js';
-import {
-  isSensitiveInput,
-  matchesBlockedSelector,
-  redactText,
-} from './redact.js';
+import { isSensitiveInput, matchesBlockedSelector, redactText } from './redact.js';
 
 const MASK_CLASS = 'bea-blur-secret';
 // hidden, not blurred: a 10 px blur left headings of a blocked frame readable (dogfood)
@@ -16,10 +12,7 @@ const MASK_STYLE = 'opacity:0 !important;transition:none !important;animation:no
 function collectSensitiveElements(blockedSelectors: string[]): Element[] {
   const out: Element[] = [];
   for (const el of Array.from(document.querySelectorAll('input, textarea'))) {
-    if (
-      el instanceof HTMLInputElement &&
-      isSensitiveInput(el)
-    ) {
+    if (el instanceof HTMLInputElement && isSensitiveInput(el)) {
       out.push(el);
       continue;
     }
@@ -29,9 +22,24 @@ function collectSensitiveElements(blockedSelectors: string[]): Element[] {
 }
 
 /** D8: mask sensitive fields before captureVisibleTab, then unmask. */
-const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color', 'hidden']);
+const NON_TEXT_INPUTS = new Set([
+  'checkbox',
+  'radio',
+  'submit',
+  'button',
+  'reset',
+  'image',
+  'file',
+  'range',
+  'color',
+  'hidden',
+]);
 
-export function prepareScreenshot(blockedSelectors: string[], blockedDomains: string[] = [], patterns: RegExp[] = []): number {
+export function prepareScreenshot(
+  blockedSelectors: string[],
+  blockedDomains: string[] = [],
+  patterns: RegExp[] = [],
+): number {
   for (const el of collectSensitiveElements(blockedSelectors)) {
     el.classList.add(MASK_CLASS);
   }
@@ -147,12 +155,16 @@ function submitAfterType(
 function assertTakesText(el: HTMLInputElement | HTMLTextAreaElement, text: string): void {
   // writing .value of a checkbox/button input "succeeds" and silently changes what the form submits (dogfood)
   if (el instanceof HTMLInputElement && NON_TEXT_INPUTS.has(el.type)) {
-    throw new Error(`INVALID_PARAMS: a type=${el.type} input takes no text — use browser_set_checked, browser_click or browser_attach_files — not performed`);
+    throw new Error(
+      `INVALID_PARAMS: a type=${el.type} input takes no text — use browser_set_checked, browser_click or browser_attach_files — not performed`,
+    );
   }
 
   // script may exceed maxlength where a user cannot: the form would send a value nobody could type
   if (el.maxLength >= 0 && text.length > el.maxLength) {
-    throw new Error(`INVALID_PARAMS: the field takes at most ${el.maxLength} characters, the text has ${text.length} — not performed`);
+    throw new Error(
+      `INVALID_PARAMS: the field takes at most ${el.maxLength} characters, the text has ${text.length} — not performed`,
+    );
   }
 }
 
@@ -166,7 +178,10 @@ export async function typeInto(
   const ref = registerRef(el);
   const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
   const editor = isField ? null : editableRoot(el);
-  if (!isField && !editor) throw new Error('INVALID_PARAMS: the element is not an editable field (input, textarea or contenteditable) — not performed');
+  if (!isField && !editor)
+    throw new Error(
+      'INVALID_PARAMS: the element is not an editable field (input, textarea or contenteditable) — not performed',
+    );
   if (isField) assertTakesText(el, text);
 
   const got = isField ? await writeFieldValue(el, text) : await writeEditorValue(editor!, text);
@@ -204,5 +219,10 @@ export function scrollContainer(p: Record<string, unknown>, direction: ScrollDir
   const before = read();
   el.scrollBy({ [sideways ? 'left' : 'top']: delta, behavior: 'instant' });
   const after = read();
-  return { container: box ? registerRef(box) : 'page', [sideways ? 'scrollLeft' : 'scrollTop']: after, before, moved: after !== before };
+  return {
+    container: box ? registerRef(box) : 'page',
+    [sideways ? 'scrollLeft' : 'scrollTop']: after,
+    before,
+    moved: after !== before,
+  };
 }

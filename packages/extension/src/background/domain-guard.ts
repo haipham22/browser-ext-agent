@@ -44,7 +44,8 @@ export function tabBlocked(tab: TabInfo, blockedDomains: readonly string[]): boo
 
 export function assertTabAllowed(tab: TabInfo, blockedDomains: readonly string[]): void {
   // the error names no url/title: the agent must not learn where a blocked tab is
-  if (tabBlocked(tab, blockedDomains)) throw new ExtAgentError('DOMAIN_BLOCKED', `tab ${tab.id ?? '?'} is on a blocked domain`);
+  if (tabBlocked(tab, blockedDomains))
+    throw new ExtAgentError('DOMAIN_BLOCKED', `tab ${tab.id ?? '?'} is on a blocked domain`);
 }
 
 /** tab_list: a blocked tab shows only that it exists (A3). */

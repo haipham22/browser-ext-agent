@@ -91,13 +91,16 @@ describe('command queue (R4)', () => {
     const q = createCommandQueue();
     let ranB = false;
     let aborted = false;
-    const a = q.run('a', 'tab:1', (signal) =>
-      new Promise<void>((resolve) => {
-        signal.addEventListener('abort', () => {
-          aborted = true;
-          resolve();
-        });
-      }),
+    const a = q.run(
+      'a',
+      'tab:1',
+      (signal) =>
+        new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            resolve();
+          });
+        }),
     );
     const b = q.run('b', 'tab:1', async () => {
       ranB = true;

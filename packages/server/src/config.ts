@@ -84,10 +84,7 @@ export function normalizeArgs(args: string[]): string[] {
  * once, persisted, reused (D31); any other value is used as-is. Token, host
  * and transport are independent — no combination is refused.
  */
-export function loadConfig(
-  argv: string[] = process.argv,
-  opts: { tokenFile?: string } = {},
-): ServerConfig {
+export function loadConfig(argv: string[] = process.argv, opts: { tokenFile?: string } = {}): ServerConfig {
   let values: ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values'];
   try {
     ({ values } = parseArgs({

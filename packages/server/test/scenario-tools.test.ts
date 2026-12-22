@@ -53,7 +53,14 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
       return action === 'navigate' ? { result: { tabId: 7 } } : r;
     };
     await runSteps(ctx, [...steps, steps[0]!], { extract: '1', signal: live() });
-    expect(sent.map((s) => [s.action, s.params?.tabId])).toEqual([['run_begin', undefined], ['navigate', undefined], ['click', 7], ['navigate', undefined], ['eval_js', 7], ['run_end', undefined]]);
+    expect(sent.map((s) => [s.action, s.params?.tabId])).toEqual([
+      ['run_begin', undefined],
+      ['navigate', undefined],
+      ['click', 7],
+      ['navigate', undefined],
+      ['eval_js', 7],
+      ['run_end', undefined],
+    ]);
   });
 
   it('with stopOnError:false says that the other steps ran', async () => {
@@ -75,7 +82,9 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
     const out = JSON.parse(await runSteps(ctx, steps, { extract: '1', stopOnError: false, signal: live() }));
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'navigate', 'click', 'run_end']);
     expect(out).toMatchObject({ state: 'interrupted', lastConfirmedStep: 1, extracted: null });
-    expect(out.status).toMatch(/^interrupted — last confirmed step 1\/2; step 2 outcome unknown: EXTENSION_NOT_CONNECTED/);
+    expect(out.status).toMatch(
+      /^interrupted — last confirmed step 1\/2; step 2 outcome unknown: EXTENSION_NOT_CONNECTED/,
+    );
     expect(sent[3]!.params).toMatchObject({ state: 'interrupted' });
   });
 

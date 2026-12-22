@@ -30,7 +30,10 @@ export function isVisible(el: Element): boolean {
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return false;
   // content of a closed <details> / content-visibility:hidden keeps its box but is not rendered (dogfood: MDN sidebar)
-  return typeof el.checkVisibility !== 'function' || el.checkVisibility({ contentVisibilityAuto: false, visibilityProperty: true });
+  return (
+    typeof el.checkVisibility !== 'function' ||
+    el.checkVisibility({ contentVisibilityAuto: false, visibilityProperty: true })
+  );
 }
 
 const ARIA_HIDDEN = '[aria-hidden="true"]';
@@ -41,7 +44,12 @@ function labelText(label: HTMLLabelElement): string {
   let out = '';
   const visit = (n: Node): void => {
     if (n.nodeType === Node.TEXT_NODE) out += ` ${n.textContent ?? ''}`;
-    else if (n instanceof Element && !isAriaHidden(n) && !(n instanceof HTMLSelectElement) && !(n instanceof HTMLTextAreaElement)) {
+    else if (
+      n instanceof Element &&
+      !isAriaHidden(n) &&
+      !(n instanceof HTMLSelectElement) &&
+      !(n instanceof HTMLTextAreaElement)
+    ) {
       for (const child of n.childNodes) visit(child);
     }
   };
@@ -69,7 +77,11 @@ export function accessibleName(el: Element): string {
       return oneLine(el.value);
     }
     // el.labels covers both <label for=id> and a wrapping <label>
-    const fromLabels = oneLine(Array.from(el.labels ?? []).map(labelText).join(' '));
+    const fromLabels = oneLine(
+      Array.from(el.labels ?? [])
+        .map(labelText)
+        .join(' '),
+    );
     if (fromLabels) return fromLabels;
     return oneLine(el.getAttribute('placeholder') ?? el.getAttribute('title') ?? '');
   }
@@ -84,7 +96,8 @@ export function accessibleName(el: Element): string {
  */
 function flatText(n: Node | null): string {
   if (!n || n instanceof Comment) return '';
-  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector(`slot, ${ARIA_HIDDEN}`))) return n.textContent ?? '';
+  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector(`slot, ${ARIA_HIDDEN}`)))
+    return n.textContent ?? '';
   const assigned = n instanceof HTMLSlotElement ? n.assignedNodes({ flatten: true }) : [];
   return Array.from(assigned.length ? assigned : n.childNodes)
     .filter((c) => !isAriaHidden(c))
@@ -92,14 +105,36 @@ function flatText(n: Node | null): string {
     .join('');
 }
 
-const CONTAINER_ROLES: ReadonlySet<string> = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'region', 'search', 'form', 'dialog', 'menu', 'menubar', 'toolbar', 'tablist', 'listbox', 'list', 'group', 'header', 'nav', 'footer', 'aside']);
+const CONTAINER_ROLES: ReadonlySet<string> = new Set([
+  'banner',
+  'navigation',
+  'main',
+  'contentinfo',
+  'complementary',
+  'region',
+  'search',
+  'form',
+  'dialog',
+  'menu',
+  'menubar',
+  'toolbar',
+  'tablist',
+  'listbox',
+  'list',
+  'group',
+  'header',
+  'nav',
+  'footer',
+  'aside',
+]);
 
 /** Icon-only controls (HN upvote arrows, icon buttons, R34): a title / <svg><title> / img alt inside, else the link's last path part. */
 function iconName(el: Element): string {
   const inner = el.querySelector('[title], svg title, img[alt]:not([alt=""]), [aria-label]');
   let t = '';
   if (inner instanceof SVGTitleElement) t = inner.textContent ?? '';
-  else if (inner) t = inner.getAttribute('aria-label') ?? inner.getAttribute('title') ?? inner.getAttribute('alt') ?? '';
+  else if (inner)
+    t = inner.getAttribute('aria-label') ?? inner.getAttribute('title') ?? inner.getAttribute('alt') ?? '';
   if (oneLine(t)) return oneLine(t);
   if (el instanceof HTMLAnchorElement && el.href) {
     try {
@@ -113,7 +148,14 @@ function iconName(el: Element): string {
   return '';
 }
 
-const INPUT_ROLES: Readonly<Record<string, string>> = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', file: 'file' };
+const INPUT_ROLES: Readonly<Record<string, string>> = {
+  checkbox: 'checkbox',
+  radio: 'radio',
+  button: 'button',
+  submit: 'button',
+  reset: 'button',
+  file: 'file',
+};
 
 /** ARIA-ish role — `textbox`/`link` reads better than a tag; falls back to the tag name. */
 export function ariaRole(el: Element): string {

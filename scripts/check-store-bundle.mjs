@@ -17,7 +17,12 @@ const ALLOWED_HOSTS = new Set(['json-schema.org']);
 const BLOCKING_FAMILIES = ['Red Titanium', 'Blue Argon'];
 
 /** The browser_script code-generation sink (D76): file, gate rule, storecheck rule, how many. */
-export const SANCTIONED_SINK = { file: 'script-sandbox.js', rule: 'new-function', storecheckRule: 'privacy/remote-code-execution', count: 1 };
+export const SANCTIONED_SINK = {
+  file: 'script-sandbox.js',
+  rule: 'new-function',
+  storecheckRule: 'privacy/remote-code-execution',
+  count: 1,
+};
 
 const JS_RULES = [
   { id: 'eval', re: /(^|[^.\w$])eval\s*\(/ },
@@ -53,7 +58,10 @@ export function applySanctioned(findings) {
   const isSink = (f) => f.file === SANCTIONED_SINK.file && f.rule === SANCTIONED_SINK.rule;
   const sinks = findings.filter(isSink);
   if (sinks.length !== SANCTIONED_SINK.count) return { findings, notes: [] };
-  return { findings: findings.filter((f) => !isSink(f)), notes: sinks.map((f) => `sanctioned (D76) ${f.file}:${f.line} ${f.rule}`) };
+  return {
+    findings: findings.filter((f) => !isSink(f)),
+    notes: sinks.map((f) => `sanctioned (D76) ${f.file}:${f.line} ${f.rule}`),
+  };
 }
 
 /**
@@ -68,7 +76,8 @@ export function scanManifest(manifest) {
   const sandbox = typeof raw === 'string' ? '' : (raw.sandbox ?? '');
   if (/unsafe-eval|wasm-unsafe-eval/.test(pages)) hit('csp-unsafe-eval', pages);
   for (const csp of [pages, sandbox]) if (/script-src[^;]*https?:/.test(csp)) hit('csp-remote-script', csp);
-  if (/unsafe-eval/.test(sandbox) && !(/default-src 'none'/.test(sandbox) && /connect-src 'none'/.test(sandbox))) hit('csp-sandbox-network', sandbox);
+  if (/unsafe-eval/.test(sandbox) && !(/default-src 'none'/.test(sandbox) && /connect-src 'none'/.test(sandbox)))
+    hit('csp-sandbox-network', sandbox);
   return out;
 }
 
@@ -80,10 +89,12 @@ export function judgeStorecheck(report) {
     const where = `${f.file ?? ''}:${f.line ?? ''} ${f.ruleId}`;
     const sanctioned = f.file === SANCTIONED_SINK.file && f.ruleId === SANCTIONED_SINK.storecheckRule;
     if (sanctioned) notes.push(`sanctioned (D76) ${where}`);
-    else if (f.severity === 'error' || (f.rejectionCodes ?? []).some((c) => BLOCKING_FAMILIES.includes(c))) blocking.push(where);
+    else if (f.severity === 'error' || (f.rejectionCodes ?? []).some((c) => BLOCKING_FAMILIES.includes(c)))
+      blocking.push(where);
     else notes.push(`${f.severity} ${where}`);
   }
-  for (const e of report.ruleErrors ?? []) blocking.push(`rule failed: ${typeof e === 'string' ? e : JSON.stringify(e)}`);
+  for (const e of report.ruleErrors ?? [])
+    blocking.push(`rule failed: ${typeof e === 'string' ? e : JSON.stringify(e)}`);
   return { blocking, notes };
 }
 
@@ -101,14 +112,19 @@ function main() {
     process.stderr.write('usage: check-store-bundle.mjs <release-dir> <zip>\n');
     process.exit(2);
   }
-  const scanned = shippedFiles(dir).flatMap((f) => (/\.(m|c)?js$|\.html?$/.test(f) ? scanSource(path.relative(dir, f), readFileSync(f, 'utf8')) : []));
+  const scanned = shippedFiles(dir).flatMap((f) =>
+    /\.(m|c)?js$|\.html?$/.test(f) ? scanSource(path.relative(dir, f), readFileSync(f, 'utf8')) : [],
+  );
   const { findings, notes: sanctionedNotes } = applySanctioned(scanned);
   findings.push(...scanManifest(JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'))));
 
   const root = fileURLToPath(new URL('..', import.meta.url));
   let raw;
   try {
-    raw = execFileSync('pnpm', ['exec', 'storecheck', zip, '--json', '--severity=info'], { cwd: root, encoding: 'utf8' });
+    raw = execFileSync('pnpm', ['exec', 'storecheck', zip, '--json', '--severity=info'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
   } catch (e) {
     raw = e.stdout; // exit 1 = error findings; the JSON is still on stdout
     if (!raw) throw e;

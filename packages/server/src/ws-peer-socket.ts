@@ -65,7 +65,8 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
     // apply_config is server-internal: a peer must never replace the
     // extension's secret config (A2); dropped without an answer
     // session_end too (D73): a peer must not release another session's tab claims
-    if (r.data.action === 'apply_config' || r.data.action === 'session_end' || r.data.action === 'compat_status') return;
+    if (r.data.action === 'apply_config' || r.data.action === 'session_end' || r.data.action === 'compat_status')
+      return;
     inflight.add(r.data.id);
     owner.dispatch(
       r.data,

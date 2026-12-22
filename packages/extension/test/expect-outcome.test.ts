@@ -51,7 +51,9 @@ describe('R13 expect navigation/popup', () => {
 
   it('popup: new tab with openerTabId, blocked domain reported by id only', async () => {
     const f = fakeTabs();
-    const p = withExpect(f.deps, { kind: 'popup', tabId: 1, timeoutMs: 1000 }, signal(), async () => ({ clicked: 'e2' }));
+    const p = withExpect(f.deps, { kind: 'popup', tabId: 1, timeoutMs: 1000 }, signal(), async () => ({
+      clicked: 'e2',
+    }));
     f.create({ id: 9, openerTabId: 2, status: 'loading' }); // someone else's tab: ignored
     f.create({ id: 7, openerTabId: 1, status: 'loading' });
     f.update(7, { url: 'https://new.test/', title: 'New' } as { url: string });

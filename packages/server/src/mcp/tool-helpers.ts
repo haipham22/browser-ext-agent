@@ -47,7 +47,9 @@ const TARGET_KEYS: ReadonlySet<string> = new Set(['role', 'name', 'text', 'selec
 function misplacedTargetKey(iss: { code?: string; keys?: unknown }): string | undefined {
   if (iss.code !== 'unrecognized_keys' || !Array.isArray(iss.keys)) return undefined;
   const key = (iss.keys as string[]).find((k) => TARGET_KEYS.has(k));
-  return key === undefined ? undefined : `Unrecognized key: "${key}" — elements are passed as target: {role, name}, {text} or {selector}`;
+  return key === undefined
+    ? undefined
+    : `Unrecognized key: "${key}" — elements are passed as target: {role, name}, {text} or {selector}`;
 }
 
 /**
@@ -58,13 +60,18 @@ export function strictTools(server: McpServer): void {
   const register = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
   (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (name, config, cb) => {
     const c = config as { inputSchema?: z.ZodRawShape };
-    return register(name, c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema, { error: misplacedTargetKey }) } : config, cb);
+    return register(
+      name,
+      c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema, { error: misplacedTargetKey }) } : config,
+      cb,
+    );
   };
 }
 
 /** Pagination footer — tells the agent which offset to request next. */
 export function snapshotFooter(s: SnapshotResult, offset = 0): string {
-  if (s.total && !s.nextOffset && offset > 0) return offset < s.total ? `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)` : '';
+  if (s.total && !s.nextOffset && offset > 0)
+    return offset < s.total ? `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)` : '';
   if (!s.total || !s.nextOffset) return '';
   return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {"scope":"full","offset":${s.nextOffset}})`;
 }
@@ -97,7 +104,8 @@ export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: 
   return {
     ...base,
     sessionId: extra.sessionId,
-    send: (action, params, opts) => base.send(action, session ? { ...params, session } : params, { signal: extra.signal, ...opts }),
+    send: (action, params, opts) =>
+      base.send(action, session ? { ...params, session } : params, { signal: extra.signal, ...opts }),
   };
 }
 

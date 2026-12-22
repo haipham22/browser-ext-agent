@@ -26,7 +26,8 @@ export function choosePageTab(
     return { code: 'TAB_NOT_FOUND', message: `tabId must be an integer (got ${JSON.stringify(requested)})` };
   }
   // an id that names no tab is TAB_NOT_FOUND whatever the toggle says — "run tab_select" would be a dead end (dogfood)
-  if (!tabExists) return { code: 'TAB_NOT_FOUND', message: `no tab ${requested} — browser_tab_list shows the open tabs` };
+  if (!tabExists)
+    return { code: 'TAB_NOT_FOUND', message: `no tab ${requested} — browser_tab_list shows the open tabs` };
   if (!allowBackground) {
     return {
       code: 'TAB_NOT_ACTIVE',

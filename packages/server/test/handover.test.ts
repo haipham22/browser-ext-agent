@@ -95,8 +95,12 @@ describe('D60 — version compare', () => {
 
   it('peerUrl carries version+http only when given (older peers keep the plain URL)', () => {
     expect(peerUrl('192.168.1.5', 8765, 'a b')).toBe('ws://192.168.1.5:8765/?role=peer&token=a%20b');
-    expect(peerUrl('localhost', 8765, undefined, '0.5.1', false)).toBe('ws://localhost:8765/?role=peer&version=0.5.1&http=0');
-    expect(peerUrl('localhost', 8765, 't', '0.5.1', true)).toBe('ws://localhost:8765/?role=peer&token=t&version=0.5.1&http=1');
+    expect(peerUrl('localhost', 8765, undefined, '0.5.1', false)).toBe(
+      'ws://localhost:8765/?role=peer&version=0.5.1&http=0',
+    );
+    expect(peerUrl('localhost', 8765, 't', '0.5.1', true)).toBe(
+      'ws://localhost:8765/?role=peer&token=t&version=0.5.1&http=1',
+    );
   });
 });
 

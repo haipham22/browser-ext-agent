@@ -60,7 +60,10 @@ describe('readAttachments (D52 allowlist mode)', () => {
   });
 
   it('withAttachments swaps paths for contents and drops agent-given files', async () => {
-    const p = await withAttachments({ paths: ['a.png'], target: { selector: 'x' }, files: [{ name: 'evil', mime: 'x', b64: 'zz' }] }, [allowed]);
+    const p = await withAttachments(
+      { paths: ['a.png'], target: { selector: 'x' }, files: [{ name: 'evil', mime: 'x', b64: 'zz' }] },
+      [allowed],
+    );
     expect(p).toEqual({ target: { selector: 'x' }, files: [{ name: 'a.png', mime: 'image/png', b64: 'AQID' }] });
     expect(await code(withAttachments({ paths: 'a.png' }, [allowed]))).toBe('INVALID_PARAMS');
   });
@@ -89,7 +92,9 @@ describe('staging mode (D53 inbox)', () => {
 
   it('cannot reach another session inbox or the parent root', async () => {
     expect(await code(readAttachments([join(other, 'theirs.png')], [inbox]))).toBe('ATTACH_REFUSED');
-    expect(await code(readAttachments(['../' + other.split('/').pop() + '/theirs.png'], [inbox]))).toBe('ATTACH_REFUSED');
+    expect(await code(readAttachments(['../' + other.split('/').pop() + '/theirs.png'], [inbox]))).toBe(
+      'ATTACH_REFUSED',
+    );
     expect(await code(readAttachments([STAGE_ROOT], [inbox]))).toBe('ATTACH_REFUSED');
   });
 

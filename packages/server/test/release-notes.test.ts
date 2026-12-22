@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error plain ESM release script has no .d.ts
-import { buildReleaseNotes, checkVersions, extractChangelogNotes, formatCommitLines, generateCommitNotes } from '../../../scripts/release-notes.mjs';
+import * as releaseNotes from '../../../scripts/release-notes.mjs';
+
+const { buildReleaseNotes, checkVersions, extractChangelogNotes, formatCommitLines, generateCommitNotes } =
+  releaseNotes;
 
 function makeTempRepo(pkgVer: string, manifestVer: string, changelog?: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'bea-rel-'));
@@ -46,7 +49,9 @@ describe('release-notes.mjs (D54 + D55)', () => {
       '',
       '* **targets:** semantic targets (`D37`)',
     ].join('\n');
-    expect(extractChangelogNotes(sample, 'v0.4.0')).toBe('### 🚀 Features\n\n* **attach:** add `browser_attach_files` (`D52`)');
+    expect(extractChangelogNotes(sample, 'v0.4.0')).toBe(
+      '### 🚀 Features\n\n* **attach:** add `browser_attach_files` (`D52`)',
+    );
     expect(extractChangelogNotes(sample, '0.3.0')).toBe('### 🚀 Features\n\n* **targets:** semantic targets (`D37`)');
     expect(extractChangelogNotes(sample, '9.9.9')).toBe('');
   });
