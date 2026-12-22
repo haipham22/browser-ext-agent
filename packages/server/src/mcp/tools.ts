@@ -120,7 +120,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     },
   );
 
-  registerScenarioTools(server, (extra) => scoped(baseCtx, extra));
+  registerScenarioTools(server, (extra) => scoped(baseCtx, extra), baseCtx.sandbox === true);
 
   server.registerTool(
     'browser_eval',
