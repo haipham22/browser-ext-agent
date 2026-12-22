@@ -1,27 +1,11 @@
 import { resolveElement } from './locate.js';
-import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { prepareTarget } from './target.js';
 import { registerRef } from './refs.js';
 import { verifyTyped } from './type-verify.js';
 import { isSensitiveInput, matchesBlockedSelector, redactText } from './redact.js';
 
-const MASK_CLASS = 'bea-blur-secret';
-// hidden, not blurred: a 10 px blur left headings of a blocked frame readable (dogfood)
-const MASK_STYLE = 'opacity:0 !important;transition:none !important;animation:none !important;';
+export { finishScreenshot, prepareScreenshot } from './screenshot-mask.js';
 
-function collectSensitiveElements(blockedSelectors: string[]): Element[] {
-  const out: Element[] = [];
-  for (const el of Array.from(document.querySelectorAll('input, textarea'))) {
-    if (el instanceof HTMLInputElement && isSensitiveInput(el)) {
-      out.push(el);
-      continue;
-    }
-    if (matchesBlockedSelector(el, blockedSelectors)) out.push(el);
-  }
-  return out;
-}
-
-/** D8: mask sensitive fields before captureVisibleTab, then unmask. */
 const NON_TEXT_INPUTS = new Set([
   'checkbox',
   'radio',
@@ -34,41 +18,6 @@ const NON_TEXT_INPUTS = new Set([
   'color',
   'hidden',
 ]);
-
-export function prepareScreenshot(
-  blockedSelectors: string[],
-  blockedDomains: string[] = [],
-  patterns: RegExp[] = [],
-): number {
-  for (const el of collectSensitiveElements(blockedSelectors)) {
-    el.classList.add(MASK_CLASS);
-  }
-  // text the snapshot redacts must not be readable in the picture either
-  if (patterns.length && document.body) {
-    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = texts.nextNode(); n; n = texts.nextNode()) {
-      const t = n.textContent ?? '';
-      if (t.trim() && redactText(t, patterns) !== t) n.parentElement?.classList.add(MASK_CLASS);
-    }
-  }
-  // a frame on a blocked domain renders into this page's pixels: snapshots hide it, so must the capture (dogfood)
-  for (const f of document.querySelectorAll('iframe, frame')) {
-    const src = (f as HTMLIFrameElement).src;
-    if (src && isBlockedUrl(src, blockedDomains)) f.classList.add(MASK_CLASS);
-  }
-  const style = document.createElement('style');
-  style.id = 'bea-mask-style';
-  style.textContent = `.${MASK_CLASS} { ${MASK_STYLE} }`;
-  document.head.appendChild(style);
-  return document.querySelectorAll(`.${MASK_CLASS}`).length;
-}
-
-export function finishScreenshot(): void {
-  document.getElementById('bea-mask-style')?.remove();
-  for (const el of document.querySelectorAll(`.${MASK_CLASS}`)) {
-    el.classList.remove(MASK_CLASS);
-  }
-}
 
 // ---- click / type / scroll / wait_for ----
 

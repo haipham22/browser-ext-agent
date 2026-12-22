@@ -66,6 +66,7 @@ last_reviewed: "2026-12-22"
 | R39 | Console logs and errors from page load are captured: a document_start capture script registered only while the extension is enabled `[next-ext]` | D96 |
 | R44 | `browser_find` matches carry `covered`; a script cut off by a switch-off answers with the calls it finished `[next-ext]` | D97 |
 | R48 | Entries cut off in a vertical inner scroller get a marker with its ref and the scroll call; activity-log rows name the agent session `[next-ext]` | D98 |
+| R38 | Screenshot masking reaches open shadow roots and text split over several elements `[next-ext]` | D99 |
 
 ## 2. Backlog
 
@@ -74,7 +75,6 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R38 | Screenshot masking inside shadow DOM (and patterns split over text nodes) | D83 | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
