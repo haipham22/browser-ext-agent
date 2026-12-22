@@ -6,7 +6,7 @@ import {
 } from './redact.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
-import { applyBudget, makeViewPos, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
+import { applyBudget, makeViewPos, sideLines, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -198,6 +198,7 @@ export function buildSnapshot(
   omittedAbove?: number;
   omittedBelow?: number;
   omittedCovered?: number;
+  omittedSide?: number;
   truncated?: number;
 } {
   const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
@@ -263,10 +264,11 @@ export function buildSnapshot(
     return { outline: lines.join('\n'), total: entries.length, nextOffset: null, scope: 'subtree', truncated };
   }
   if (scope === 'viewport') {
-    const { kept, above, below, covered } = viewportFilter(entries);
+    const { kept, above, below, covered, side } = viewportFilter(entries);
     const { lines, truncated } = applyBudget(kept, limit);
     if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
     if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
+    lines.push(...sideLines(side));
     if (covered) lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
     return {
       outline: lines.join('\n'),
@@ -276,6 +278,7 @@ export function buildSnapshot(
       omittedAbove: above,
       omittedBelow: below,
       omittedCovered: covered,
+      omittedSide: side.length,
       truncated,
     };
   }

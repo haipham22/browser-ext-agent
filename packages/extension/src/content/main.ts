@@ -6,7 +6,8 @@ import {
   clickElement,
   clickCoords,
   typeInto,
-  scrollPage,
+  scrollContainer,
+  type ScrollDirection,
   prepareScreenshot,
   finishScreenshot,
 } from './actions.js';
@@ -82,7 +83,7 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
     case 'attach_files':
       return attachFiles(p);
     case 'scroll':
-      return scrollPage(p.direction as 'up' | 'down', p.amount as number | undefined);
+      return scrollContainer(p, p.direction as ScrollDirection, p.amount as number | undefined);
     case 'wait_for':
       return waitFor(p, signal);
     case 'console_logs':
@@ -94,8 +95,8 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
       };
     case 'prepare_screenshot':
     {
-      const masked = prepareScreenshot(blocked, config.blockedDomains);
-      // the capture must see the blur: captureVisibleTab right away got the pre-mask frame (dogfood, D8)
+      const masked = prepareScreenshot(blocked, config.blockedDomains, patterns);
+      // the capture must see the mask: captureVisibleTab right away got the pre-mask frame (dogfood, D8)
       return afterPaint().then(() => ({ masked }));
     }
     case 'finish_screenshot':

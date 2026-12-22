@@ -1,3 +1,4 @@
+import { resolveElement } from './locate.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { prepareTarget } from './target.js';
 import { registerRef } from './refs.js';
@@ -9,7 +10,8 @@ import {
 } from './redact.js';
 
 const MASK_CLASS = 'bea-blur-secret';
-const MASK_STYLE = 'filter:blur(10px);';
+// hidden, not blurred: a 10 px blur left headings of a blocked frame readable (dogfood)
+const MASK_STYLE = 'opacity:0 !important;transition:none !important;animation:none !important;';
 
 function collectSensitiveElements(blockedSelectors: string[]): Element[] {
   const out: Element[] = [];
@@ -29,9 +31,17 @@ function collectSensitiveElements(blockedSelectors: string[]): Element[] {
 /** D8: mask sensitive fields before captureVisibleTab, then unmask. */
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color', 'hidden']);
 
-export function prepareScreenshot(blockedSelectors: string[], blockedDomains: string[] = []): number {
+export function prepareScreenshot(blockedSelectors: string[], blockedDomains: string[] = [], patterns: RegExp[] = []): number {
   for (const el of collectSensitiveElements(blockedSelectors)) {
     el.classList.add(MASK_CLASS);
+  }
+  // text the snapshot redacts must not be readable in the picture either
+  if (patterns.length && document.body) {
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+      const t = n.textContent ?? '';
+      if (t.trim() && redactText(t, patterns) !== t) n.parentElement?.classList.add(MASK_CLASS);
+    }
   }
   // a frame on a blocked domain renders into this page's pixels: snapshots hide it, so must the capture (dogfood)
   for (const f of document.querySelectorAll('iframe, frame')) {
@@ -165,8 +175,24 @@ export async function typeInto(
   return submit ? { ...out, ...submitAfterType(el, editor, isField) } : out;
 }
 
-export function scrollPage(direction: 'up' | 'down', amount = 600): unknown {
-  const before = window.scrollY;
-  window.scrollBy(0, direction === 'down' ? amount : -amount);
-  return { scrollY: window.scrollY, before };
+export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
+
+/** Scroll the element's nearest container that can move that way (wide table, sidebar), the page if none can. */
+export function scrollContainer(p: Record<string, unknown>, direction: ScrollDirection, amount = 600): unknown {
+  const sideways = direction === 'left' || direction === 'right';
+  const delta = direction === 'up' || direction === 'left' ? -amount : amount;
+  const scrolls = (a: Element): boolean => {
+    const s = getComputedStyle(a);
+    return sideways
+      ? a.scrollWidth > a.clientWidth && /auto|scroll/.test(s.overflowX)
+      : a.scrollHeight > a.clientHeight && /auto|scroll/.test(s.overflowY);
+  };
+  let box: Element | null = resolveElement(p);
+  while (box && !scrolls(box)) box = box.parentElement;
+  const el = box ?? document.scrollingElement ?? document.documentElement;
+  const read = (): number => Math.round(sideways ? el.scrollLeft : el.scrollTop);
+  const before = read();
+  el.scrollBy({ [sideways ? 'left' : 'top']: delta, behavior: 'instant' });
+  const after = read();
+  return { container: box ? registerRef(box) : 'page', [sideways ? 'scrollLeft' : 'scrollTop']: after, before, moved: after !== before };
 }

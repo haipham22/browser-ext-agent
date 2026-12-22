@@ -8,7 +8,7 @@ import { registerElementTools } from './element-tools.js';
 import { registerFormTools } from './form-tools.js';
 import { registerTabTools } from './tab-tools.js';
 import { codeOf, registerScenarioTools } from './scenario-tools.js';
-import { scoped, sendAction, snapshotFooter, strictTools, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
+import { elementParams, scoped, sendAction, snapshotFooter, strictTools, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
 
 export type { SendCommand, ToolCtx } from './tool-helpers.js';
 
@@ -56,7 +56,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_snapshot',
-    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers (and "⊘ N covered by another element" for on-screen lines under an open drawer/modal — close it — or a sticky header — scroll) — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
+    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers ("→ N cut off to the right" = a container that scrolls sideways, with the browser_scroll call to use; and "⊘ N covered by another element" for on-screen lines under an open drawer/modal — close it — or a sticky header — scroll) — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
       tabId: z.number().int().optional(),
       scope: z.enum(['viewport', 'full']).optional(),
       limit: z.number().int().min(1).max(2000).optional(),
@@ -77,15 +77,17 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_scroll',
-    { description: 'Scroll the page up/down via a trusted (isTrusted) input event. method: "wheel" (mouse wheel, default) or "key" (PageDown/PageUp key events — try when a feed ignores wheels). Returns new scroll position.', inputSchema: {
-      direction: z.enum(['up', 'down']),
+    { description: 'Scroll the page via a trusted (isTrusted) input event, or — with ref/target — scroll the nearest scrollable container of that element (wide table, sidebar, list; moved:false = already at the end). amount in px, default 600. method (page only): "wheel" (default) or "key" (PageDown/PageUp, up/down only — try when a feed ignores wheels). Returns the new scroll position.', inputSchema: {
+      direction: z.enum(['up', 'down', 'left', 'right']),
+      ref: z.string().optional(),
+      target: targetSchema.optional(),
       amount: z.number().int().optional(),
       method: z.enum(['wheel', 'key']).optional(),
       tabId: z.number().int().optional(),
     } },
-    async ({ direction, amount, method, tabId }, extra) => {
+    async ({ direction, ref, target, amount, method, tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await sendAction(ctx, 'scroll', { direction, amount, method, tabId });
+      const r = await sendAction(ctx, 'scroll', { direction, amount, method, tabId, ...(ref !== undefined || target !== undefined ? elementParams(ref, target) : {}) });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );

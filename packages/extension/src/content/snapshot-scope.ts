@@ -8,10 +8,10 @@ import { registerRef } from './refs.js';
  * agent keeps the page's shape and can expand one cut branch by ref.
  */
 
-/** where the element's box sits relative to the viewport; 'none' = no box (display:contents), 'covered' = on screen under an overlay */
 const MIN_PROBE_PX = 4;
 
-export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off' | 'covered';
+/** where the element's box sits relative to the viewport; 'none' = no box (display:contents), 'covered' = on screen under an overlay, 'side' = scroll sideways to see it */
+export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off' | 'covered' | 'side';
 
 export interface SnapshotEntry {
   depth: number;
@@ -53,6 +53,8 @@ export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) =
       left = Math.max(left, c.left);
       right = Math.min(right, c.right);
     }
+    // cut off left/right only: "scroll down" would never bring it back (wide tables lost columns silently)
+    if (bottom - top >= MIN_PROBE_PX && right - left < MIN_PROBE_PX && r.width >= MIN_PROBE_PX && sideScroller(el)) return 'side';
     if (bottom > top && right > left) {
       // a sliver CUT by the viewport/clip edge overlaps its neighbour's inline box — not an overlay (D78);
       // a tiny box shown whole (sr-only 1x1 text) is still probed, or it keeps covered ancestors listed (dogfood)
@@ -66,6 +68,49 @@ export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) =
     if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
     return r.bottom <= clipTop ? 'above' : 'below';
   };
+}
+
+export interface SideScroll {
+  /** null = the page itself scrolls sideways */
+  box: Element | null;
+  direction: 'left' | 'right';
+}
+
+/** The container (or the page) that can be scrolled sideways to reveal el; null when nothing can (off-canvas menus). */
+export function sideScroller(el: Element): SideScroll | null {
+  const r = el.getBoundingClientRect();
+  for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    if (a.scrollWidth <= a.clientWidth || !/auto|scroll/.test(getComputedStyle(a).overflowX)) continue;
+    const c = a.getBoundingClientRect();
+    if (r.right > c.right && a.scrollLeft + a.clientWidth < a.scrollWidth - 1) return { box: a, direction: 'right' };
+    if (r.left < c.left && a.scrollLeft > 0) return { box: a, direction: 'left' };
+  }
+  const page = document.documentElement;
+  if (r.left >= window.innerWidth - MIN_PROBE_PX && window.scrollX + window.innerWidth < page.scrollWidth - 1) return { box: null, direction: 'right' };
+  if (r.right <= MIN_PROBE_PX && window.scrollX > 0) return { box: null, direction: 'left' };
+  return null;
+}
+
+const MAX_SIDE_LINES = 3;
+
+/** One marker line per container and direction, each with the exact call that reveals the rest. */
+export function sideLines(cut: Element[]): string[] {
+  const groups: Array<SideScroll & { n: number }> = [];
+  for (const el of cut) {
+    const s = sideScroller(el);
+    if (!s) continue;
+    const g = groups.find((x) => x.box === s.box && x.direction === s.direction);
+    if (g) g.n++;
+    else groups.push({ ...s, n: 1 });
+  }
+  groups.sort((a, b) => b.n - a.n);
+  const lines = groups.slice(0, MAX_SIDE_LINES).map((g) => {
+    const args = JSON.stringify({ ...(g.box ? { ref: registerRef(g.box) } : {}), direction: g.direction });
+    return `${g.direction === 'right' ? '→' : '←'} ${g.n} cut off to the ${g.direction} (browser_scroll ${args}, or scope:"full")`;
+  });
+  const rest = groups.slice(MAX_SIDE_LINES).reduce((n, g) => n + g.n, 0);
+  if (rest) lines.push(`→ ${rest} more cut off sideways in other containers (scope:"full")`);
+  return lines;
 }
 
 function isCovered(el: Element, x: number, y: number): boolean {
@@ -86,7 +131,7 @@ function popTo(stack: number[], entries: SnapshotEntry[], depth: number): void {
 }
 
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
-export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number; covered: number } {
+export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number; covered: number; side: Element[] } {
   const keep = Array.from({ length: entries.length }, () => false);
   const stack: number[] = [];
   for (const [i, e] of entries.entries()) {
@@ -100,14 +145,16 @@ export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[
   let above = 0;
   let below = 0;
   let covered = 0;
+  const side: Element[] = [];
   const kept: SnapshotEntry[] = [];
   for (const [i, e] of entries.entries()) {
     if (keep[i]) kept.push(e);
     else if (e.pos === 'above') above++;
     else if (e.pos === 'covered') covered++;
+    else if (e.pos === 'side') side.push(e.el);
     else if (e.pos !== 'off') below++;
   }
-  return { kept, above, below, covered };
+  return { kept, above, below, covered, side };
 }
 
 function withRef(e: SnapshotEntry): string {

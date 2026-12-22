@@ -16,7 +16,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 ## Highlights
 
 - **Consent by default** — the extension connects *only* after you click **Enable** in its popup. Turn it off and every tool call fails immediately. The agent has no way to enable itself.
-- **Secret protection** — input values are never returned to the agent (`value=•••`), password/OTP/card fields are masked entirely, screenshots blur sensitive fields *before* capture, and token-like strings (`sk-…`, `Bearer …`, AWS keys, JWTs) are redacted from page text.
+- **Secret protection** — input values are never returned to the agent (`value=•••`), password/OTP/card fields are masked entirely, screenshots hide sensitive fields, text matching `sensitivePatterns` and frames on blocked domains *before* capture, and token-like strings (`sk-…`, `Bearer …`, AWS keys, JWTs) are redacted from page text.
 - **Token-cheap observations** — the agent sees a compact text outline with stable element refs (`[ref=e12] button "Place order"`), not raw HTML. Screenshots on demand.
 - **Scenario runner** — `browser_scenario` takes a list of steps + a JS `extract` and runs them server-side, returning only the distilled result. One small tool call replaces a dozen snapshot round-trips.
 - **Trusted input** — clicks, wheel scrolls and PageUp/PageDown go through `chrome.debugger` as real (`isTrusted`) events when a site ignores synthetic ones — Shopee's variation picker and lazy-feed sites included.

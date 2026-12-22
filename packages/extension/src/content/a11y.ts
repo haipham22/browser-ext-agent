@@ -56,7 +56,7 @@ export function accessibleName(el: Element): string {
     const t = oneLine(
       labelledby
         .split(/\s+/)
-        .map((id) => root.getElementById?.(id)?.textContent ?? document.getElementById(id)?.textContent ?? '')
+        .map((id) => flatText(root.getElementById?.(id) ?? document.getElementById(id)))
         .join(' '),
     );
     if (t) return t;
@@ -72,7 +72,15 @@ export function accessibleName(el: Element): string {
   }
   // a landmark/container named by its whole text reads as one run-together string ("Navigation MenuSign in…", R34)
   if (CONTAINER_ROLES.has(ariaRole(el))) return '';
-  return oneLine(el.textContent ?? '') || oneLine(el.getAttribute('title') ?? '') || iconName(el);
+  return oneLine(flatText(el)) || oneLine(el.getAttribute('title') ?? '') || iconName(el);
+}
+
+/** textContent, but a <slot> reads as what the page put in it (MDN's buttons are labelled by a slotted span). */
+function flatText(n: Node | null): string {
+  if (!n || n instanceof Comment) return '';
+  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector('slot'))) return n.textContent ?? '';
+  const assigned = n instanceof HTMLSlotElement ? n.assignedNodes({ flatten: true }) : [];
+  return Array.from(assigned.length ? assigned : n.childNodes).map(flatText).join('');
 }
 
 const CONTAINER_ROLES: ReadonlySet<string> = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'region', 'search', 'form', 'dialog', 'menu', 'menubar', 'toolbar', 'tablist', 'listbox', 'list', 'group', 'header', 'nav', 'footer', 'aside']);

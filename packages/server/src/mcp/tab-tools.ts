@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { scoped, type ToolCtx } from './tool-helpers.js';
+import { scoped, sendAction, type ToolCtx } from './tool-helpers.js';
 
 /** Tab management and console logs — metadata and logs only, nothing runs in the page. */
 export function registerTabTools(server: McpServer, baseCtx: ToolCtx): void {
@@ -26,10 +26,10 @@ export function registerTabTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_tab_select',
-    { description: 'Focus a browser tab by id.', inputSchema: { tabId: z.number().int() } },
+    { description: 'Focus a browser tab by id. Refused (TAB_OWNED) while another agent session is driving the active tab, unless you already drive the tab you ask for.', inputSchema: { tabId: z.number().int() } },
     async ({ tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('tab_select', { tabId });
+      const r = await sendAction(ctx, 'tab_select', { tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );
@@ -39,7 +39,7 @@ export function registerTabTools(server: McpServer, baseCtx: ToolCtx): void {
     { description: 'Close a browser tab (defaults to the active tab).', inputSchema: { tabId: z.number().int().optional() } },
     async ({ tabId }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await ctx.send('tab_close', { tabId });
+      const r = await sendAction(ctx, 'tab_close', { tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
     },
   );

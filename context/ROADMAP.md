@@ -62,6 +62,8 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
+| R37 | An action result says when its snapshot shows a different page than the one acted on (tab navigated meanwhile) | Dogfood round 2 (user-rushed): a type result carried another page's outline | `[next-ext]` |
+| R38 | Screenshot masking inside shadow DOM (and patterns split over text nodes) | D83 | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
