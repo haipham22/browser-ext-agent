@@ -56,6 +56,7 @@ last_reviewed: "2026-12-22"
 | R36 | Cut-off journal step stays "intent" (outcome unknown) `[next-ext]` | D81 |
 | R45 | ESLint (type-aware `typescript-eslint`) + Prettier, `pnpm lint` / `format` / `format:check`, both in `make check` | D88 |
 | R43 | Loopback-bound server refuses a non-local `Host` on the WS upgrade and every HTTP request (421) | D89 |
+| R40 | `browser_eval` value cut at 20000 chars with the total size and a slice hint (both extension and CDP paths) | D90 |
 
 ## 2. Backlog
 
@@ -67,7 +68,6 @@ check this list before every extension release and clear the tag once shipped.
 | R37 | An action result says when its snapshot shows a different page than the one acted on (tab navigated meanwhile) | Dogfood round 2 (user-rushed): a type result carried another page's outline | `[next-ext]` |
 | R38 | Screenshot masking inside shadow DOM (and patterns split over text nodes) | D83 | `[next-ext]` |
 | R39 | Console logs and exceptions from page load (capture starts at document_idle today) | Dogfood round 3: an empty log on a page that warned while loading | `[next-ext]` |
-| R40 | Cap or page very large `browser_eval` results (3 MB went to the agent whole; `browser_script` cuts at 20000 chars) | Dogfood round 3 | |
 | R41 | A wrong token logs "connected" before "unauthorized"; a token typed without leaving the field is lost when the popup closes | Dogfood round 3 (user-picky) | `[next-ext]` |
 | R42 | Plain clicks and typing wait 2 s for a navigation that may start (D17) | Dogfood round 3: four personas called it slow | `[next-ext]` |
 | R44 | `browser_find` says when a match is covered; a script cut off by a switch-off returns the calls it finished | Dogfood round 3 | `[next-ext]` |
