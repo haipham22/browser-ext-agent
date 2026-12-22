@@ -8,6 +8,14 @@ export function clip(s: string, n = MAX_STR): string {
 
 export const same = (s: string): string => s;
 
+/** R52: redact whole strings BEFORE anything shortens them — a JWT cut first no longer matched its pattern */
+export function redactDeep(v: unknown, redact: (s: string) => string, depth = 0): unknown {
+  if (typeof v === 'string') return redact(v);
+  if (depth >= 6 || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => redactDeep(x, redact, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactDeep(x, redact, depth + 1)]));
+}
+
 function clipDeep(v: unknown, redact: (s: string) => string, depth = 0): unknown {
   if (typeof v === 'string') return clip(redact(v));
   if (depth >= 3 || v === null || typeof v !== 'object') return v;

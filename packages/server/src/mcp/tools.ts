@@ -195,7 +195,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     'browser_eval',
     {
       description:
-        'Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a "debugging this tab" banner flashes). Fallback (only when the extension is not connected or too old): Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222); blockedDomains apply on both paths. Use for DOM probes and anything the snapshot outline cannot answer. Values over 20000 chars are cut (the note says how to page).',
+        'Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a "debugging this tab" banner flashes). Fallback (only when the extension is not connected or too old): Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222); blockedDomains apply on both paths. Use for DOM probes and anything the snapshot outline cannot answer. Values over 20000 chars are cut (the note says how to page). It reads the page as the page itself can — field values and text are NOT masked here (snapshots and screenshots mask them): never return passwords or tokens to the conversation.',
       inputSchema: {
         tabId: z.number().int().optional(),
         expression: z.string(),

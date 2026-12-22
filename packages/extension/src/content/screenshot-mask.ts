@@ -70,7 +70,19 @@ function maskIn(root: Root, blockedSelectors: string[], blockedDomains: string[]
       el.classList.add(MASK_CLASS);
   }
   // text the snapshot redacts must not be readable in the picture either
-  if (patterns.length) for (const el of smallestMatching(root, patterns)) el.classList.add(MASK_CLASS);
+  if (patterns.length) {
+    for (const el of smallestMatching(root, patterns)) el.classList.add(MASK_CLASS);
+    // R52: generated text (::before / ::after content, attr()) and placeholders render too
+    const hits = (t: string | null): boolean => !!t && t !== 'none' && redactText(t, patterns) !== t;
+    for (const el of root.querySelectorAll('*')) {
+      if (
+        hits(el.getAttribute('placeholder')) ||
+        hits(getComputedStyle(el, '::before').content) ||
+        hits(getComputedStyle(el, '::after').content)
+      )
+        el.classList.add(MASK_CLASS);
+    }
+  }
   // a frame on a blocked domain renders into this page's pixels: snapshots hide it, so must the capture (dogfood)
   for (const f of root.querySelectorAll('iframe, frame')) {
     const src = (f as HTMLIFrameElement).src;

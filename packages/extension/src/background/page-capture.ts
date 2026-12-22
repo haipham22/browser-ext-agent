@@ -1,4 +1,6 @@
+import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { type PageTabChoice } from './background-tabs.js';
+import { blockedDomains } from './page-tabs.js';
 import { sendToPage } from './page-messaging.js';
 import { BACKGROUND_CAPTURE_MS, PageError, debuggers, openDialogs } from './sw-state.js';
 
@@ -17,12 +19,44 @@ export async function screenshot(choice: PageTabChoice): Promise<unknown> {
   const prepared = (await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} })) as
     { result?: { cssWidth?: unknown } } | undefined;
   const cssWidth = typeof prepared?.result?.cssWidth === 'number' ? prepared.result.cssWidth : 0;
+  const hiddenFrames = await hideBlockedFrames(tabId);
   try {
     const raw = choice.background ? await captureBackground(tabId) : await captureVisible(tab.windowId);
     return { dataUrl: await toCssPixels(raw, cssWidth) };
   } finally {
+    await setFramesHidden(tabId, hiddenFrames, false);
     await sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} });
   }
+}
+
+/**
+ * R52: a frame is judged by where it IS, not its iframe src — one that redirected onto a blocked domain, or sits
+ * blocked inside a srcdoc frame, showed in the PNG. Every frame reports its location; blocked ones hide themselves.
+ */
+async function hideBlockedFrames(tabId: number): Promise<number[]> {
+  const blocked = blockedDomains();
+  if (!blocked.length) return [];
+  const where = await chrome.scripting
+    .executeScript({ target: { tabId, allFrames: true }, func: () => location.href })
+    .catch(() => []);
+  const ids = where.filter((r) => r.frameId !== 0 && isBlockedUrl(String(r.result), blocked)).map((r) => r.frameId);
+  await setFramesHidden(tabId, ids, true);
+  return ids;
+}
+
+async function setFramesHidden(tabId: number, frameIds: number[], hidden: boolean): Promise<void> {
+  if (!frameIds.length) return;
+  await chrome.scripting
+    .executeScript({
+      target: { tabId, frameIds },
+      func: (hide: boolean) => {
+        const s = document.documentElement.style;
+        if (hide) s.setProperty('opacity', '0', 'important');
+        else s.removeProperty('opacity');
+      },
+      args: [hidden],
+    })
+    .catch(() => undefined);
 }
 
 /**
