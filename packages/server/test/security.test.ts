@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
-import { WsServer, wsOriginAllowed, wsTokenOk } from '../src/ws-server.js';
+import { WsServer, hostAllowed, wsOriginAllowed, wsTokenOk } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { runSteps } from '../src/mcp/scenario-tools.js';
 import { evalTool, registerTools, type ToolCtx } from '../src/mcp/tools.js';
@@ -96,6 +96,43 @@ describe('A1 — WebSocket Origin check', () => {
     expect(await new Promise((r) => s.on('close', (c) => r(c)))).toBe(4001);
   });
 });
+
+describe('R43 — loopback-bound server refuses a non-local Host', () => {
+  it('pure helper', () => {
+    for (const h of [undefined, 'localhost', 'localhost:8765', '127.0.0.1:1', '[::1]:8765', 'LOCALHOST'])
+      expect(hostAllowed(h, 'localhost'), String(h)).toBe(true);
+    for (const h of ['evil.example', 'evil.example:8765', 'localhost.evil.example', '127.0.0.1.nip.io'])
+      expect(hostAllowed(h, '127.0.0.1'), h).toBe(false);
+    expect(hostAllowed('evil.example', '0.0.0.0')).toBe(true);
+  });
+
+  it('WS upgrade and plain HTTP with a rebinding Host get 421', async () => {
+    await start(undefined);
+    const status = await new Promise<number | 'open'>((resolve) => {
+      const s = new WebSocket(`ws://localhost:${port}/`, { headers: { host: `evil.example:${port}` } });
+      s.on('open', () => (s.close(), resolve('open')));
+      s.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      s.on('error', () => {});
+    });
+    expect(status).toBe(421);
+    expect(await rawGet(port, 'evil.example')).toBe(421);
+    expect(await rawGet(port, `localhost:${port}`)).toBe(404);
+  });
+});
+
+function rawGet(p: number, host: string): Promise<number> {
+  return import('node:http').then(
+    ({ request }) =>
+      new Promise((resolve, reject) => {
+        const r = request({ host: 'localhost', port: p, path: '/mcp', headers: { host } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        r.on('error', reject);
+        r.end();
+      }),
+  );
+}
 
 describe('A2 — internal frames never come from outside', () => {
   it('bridge refuses apply_config/cancel at once (B2)', async () => {

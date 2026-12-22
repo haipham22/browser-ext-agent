@@ -21,9 +21,9 @@ import { CLOSE_HANDOVER, OWNER_VERSION_FRAME } from './peer-client.js';
 import { rawDataToText, servePeer, shouldYieldToPeer } from './ws-peer-socket.js';
 import { localExtensionRevision } from './revision.js';
 import { PendingCommands } from './pending-commands.js';
-import { WS_MAX_PAYLOAD, wsOriginAllowed, wsTokenOk } from './ws-auth.js';
+import { WS_MAX_PAYLOAD, hostAllowed, wsOriginAllowed, wsTokenOk } from './ws-auth.js';
 
-export { WS_MAX_PAYLOAD, wsOriginAllowed, wsTokenOk } from './ws-auth.js';
+export { WS_MAX_PAYLOAD, hostAllowed, wsOriginAllowed, wsTokenOk } from './ws-auth.js';
 
 /**
  * Port handover (D60): the owner yields the port to a strictly newer peer.
@@ -99,7 +99,8 @@ export class WsServer {
     // a timed-out command may still be queued/waiting in the extension — tell it to stop (R4)
     this.pending = new PendingCommands(commandTimeoutMs, (id) => this.sendCancel(id));
     this.httpServer = createServer((req, res) => {
-      if (httpHandler) httpHandler(req, res);
+      if (!hostAllowed(req.headers.host, host)) res.writeHead(421).end('Misdirected request: Host must be local');
+      else if (httpHandler) httpHandler(req, res);
       else res.writeHead(404).end();
     });
     this.wss = new WebSocketServer({
@@ -108,7 +109,8 @@ export class WsServer {
       // Origin is checked BEFORE the upgrade is accepted (A1); the token check
       // stays in onConnection so the extension still gets close code 4001 (D30)
       verifyClient: (info, done) => {
-        if (wsOriginAllowed(info.origin || undefined)) done(true);
+        if (!hostAllowed(info.req.headers.host, host)) done(false, 421, 'Host must be local');
+        else if (wsOriginAllowed(info.origin || undefined)) done(true);
         else {
           this.onExtensionChange('forbidden_origin', info.origin);
           done(false, 403, 'Forbidden origin');
