@@ -11,7 +11,7 @@ all conflict there. Merge the tip (`idle/r11-r19-backlog`) to take everything, o
 | Step 0 | `idle/r12-roadmap` | done — D59 pipes escaped (validator clean), R12–R20 in ROADMAP | — | n/a |
 | R12 viewport snapshot | `idle/r12-viewport-snapshot` | done | D61 (+D71, D72) | green |
 | R13 `expect` navigation/popup | `idle/r13-expect-navigation-popup` | done | D62 | green |
-| R14 `browser_script` | `idle/r14-browser-script` | done; sandbox hardened after dogfood | D63, D73 | green |
+| R14 `browser_script` | `idle/r14-browser-script` (+ D74/D75 on `idle/r11-r19-backlog`) | done; sandbox hardened after dogfood, then moved to a `node --permission` child process and made opt-in (`--sandbox`) | D63, D73, D74, D75 | green |
 | R15 `browser_find` | `idle/r15-browser-find` | done | D64 (+D71) | green |
 | R16 action evidence | `idle/r16-action-evidence` | done (server-only; `[next-ext]` dropped) | D65 | green |
 | R17 MCP instructions | `idle/r17-mcp-instructions` | done | D66 | green |
@@ -21,7 +21,17 @@ all conflict there. Merge the tip (`idle/r11-r19-backlog`) to take everything, o
 | R11 popup token wording | `idle/r11-r19-backlog` | done | — (D59) | n/a |
 | R21–R25 (from dogfood) | `idle/r11-r19-backlog` | done | D72 | green |
 
-Final test run (tip): shared 41, extension 95, server 111 — all passed; `pnpm -r build` and extension `tsc --noEmit` clean.
+Final test run (tip `bb124bf`, re-run 2026-12-22): shared 41, extension 95, server 114 — all passed; `pnpm -r build` clean.
+
+## After the first report (on `idle/r11-r19-backlog`)
+
+- D74: `browser_script` runs in a separate `node --permission --disallow-code-generation-from-strings` child per call
+  (env `{}`, IPC only, SIGKILL on timeout/abort, 256 MB heap); replaces the in-process `node:vm` of D63/D73.
+- D75: `browser_script` is registered only with `--sandbox` (flag only; refuses to start on Node < 22.13 instead of
+  running unsandboxed); the Docker image runs `--http --sandbox`; `engines.node` back to >=20. A peer proxy offers the
+  tool only if it was started with `--sandbox` itself.
+- Refactors for readability: `service-worker.ts` and `ws-server.ts` split into modules; SonarQube smells in session code.
+- Docs synced for `--sandbox`: README, SETUP, `docs/docker-mcp-catalog.md`, ARCHITECTURE, TECHSTACK.
 
 ## R12 numbers (chars; old default = full-scope page 1)
 
@@ -45,6 +55,6 @@ Final test run (tip): shared 41, extension 95, server 111 — all passed; `pnpm 
 - R26 covered content (open drawer) still in the viewport outline; R27 `browser_frames` hung 1 of 3 on an ad page.
 - Accepted with token off (D59 trust level, see D73): untagged peer frames bypass tab ownership; any local process can take
   the extension slot.
-- SonarQube (scan of the tip, SCM off because of the worktree): 0 bugs, 1 intended vulnerability (vm, D63/D73),
+- SonarQube (scan of the tip, SCM off because of the worktree): 0 bugs, 1 intended vulnerability (vm, D63/D73 — marked NOSONAR, and since D74 the vm runs inside the locked-down child),
   53 code smells, coverage server 70% / extension 57% (< 80 gate). Which smells to fix is waiting on the owner.
 - Extension bundle is now unminified (~0.8 MB per entry, D67) — intended for store review.
