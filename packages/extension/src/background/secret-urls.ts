@@ -16,14 +16,13 @@ export async function redactSecretUrl(url: string, hashes: readonly string[], ha
   } catch {
     return url;
   }
-  let changed = false;
-  for (const [k, v] of [...u.searchParams]) {
-    if (v && hashes.includes(await hash(v))) {
-      u.searchParams.set(k, MASK);
-      changed = true;
-    }
+  // collect first: set() drops repeated keys, and changing the live params mid-loop would skip the next one
+  const secretKeys = new Set<string>();
+  for (const [k, v] of u.searchParams) {
+    if (v && hashes.includes(await hash(v))) secretKeys.add(k);
   }
-  return changed ? u.toString() : url;
+  for (const k of secretKeys) u.searchParams.set(k, MASK);
+  return secretKeys.size ? u.toString() : url;
 }
 
 async function redactEntry(x: unknown, hashes: readonly string[], hash: Hash): Promise<unknown> {

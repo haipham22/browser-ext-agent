@@ -11,7 +11,10 @@ const LOOPBACK = /^(localhost|0\.0\.0\.0|\[::\]|127(\.\d{1,3}){3}|\[::1\]|\[::ff
 
 /** "example.org." and "EXAMPLE.org" are example.org; every loopback spelling is one host (dogfood: rule bypasses). */
 function canonHost(host: string): string {
-  const h = host.toLowerCase().replace(/\.+$/, '');
+  // a loop, not /\.+$/: the page picks the host, and a long run of dots made that regex quadratic
+  let end = host.length;
+  while (host[end - 1] === '.') end--;
+  const h = host.slice(0, end).toLowerCase();
   return LOOPBACK.test(h) ? 'localhost' : h;
 }
 

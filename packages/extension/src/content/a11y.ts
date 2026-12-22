@@ -95,7 +95,7 @@ function iconName(el: Element): string {
   if (el instanceof HTMLAnchorElement && el.href) {
     try {
       const u = new URL(el.href, location.href);
-      const last = u.pathname.split('/').filter(Boolean).at(-1);
+      const last = u.pathname.split('/').findLast(Boolean);
       return last ? `→ ${decodeURIComponent(last).slice(0, 40)}` : `→ ${u.host}`;
     } catch {
       return '';

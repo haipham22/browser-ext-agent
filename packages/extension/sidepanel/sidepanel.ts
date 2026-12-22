@@ -8,9 +8,9 @@ import { STORAGE_KEYS, type ActivityEntry } from '../src/shared/types.js';
  * only — params/results can carry page text, never inject it as HTML.
  */
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const list = $<HTMLUListElement>('list');
-const filter = $<HTMLInputElement>('filter');
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const list = byId<HTMLUListElement>('list');
+const filter = byId<HTMLInputElement>('filter');
 const expanded = new Set<string>();
 let entries: ActivityEntry[] = [];
 
@@ -87,9 +87,9 @@ function render(): void {
   const shown = entries.filter((e) => matches(e, q)).reverse(); // newest first
   list.replaceChildren(...shown.map(renderEntry));
   const cmds = entries.filter((e) => e.kind === 'command').length;
-  $('count').textContent = cmds ? `(${cmds})` : '';
-  ($<HTMLButtonElement>('clear')).disabled = entries.length === 0;
-  const emptyEl = $('empty');
+  byId('count').textContent = cmds ? `(${cmds})` : '';
+  (byId<HTMLButtonElement>('clear')).disabled = entries.length === 0;
+  const emptyEl = byId('empty');
   emptyEl.textContent = q && entries.length > 0 ? 'No matching entries.' : 'No agent commands yet.';
   // connection rows alone are not agent activity: keep the empty hint visible
   emptyEl.style.display = shown.some((e) => e.kind === 'command') ? 'none' : '';
@@ -98,9 +98,9 @@ function render(): void {
 /** Saved scenarios (R8, D42): read from storage.local; delete goes through the SW store. */
 function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
   const items = Object.values(all ?? {}).sort((a, b) => a.name.localeCompare(b.name));
-  $('scen-count').textContent = items.length ? `(${items.length})` : '';
-  $('scen-empty').style.display = items.length ? 'none' : '';
-  $<HTMLUListElement>('scen-list').replaceChildren(
+  byId('scen-count').textContent = items.length ? `(${items.length})` : '';
+  byId('scen-empty').style.display = items.length ? 'none' : '';
+  byId<HTMLUListElement>('scen-list').replaceChildren(
     ...items.map((s) => {
       const li = el('li', 'scen');
       const params = Object.keys(s.params);
@@ -123,8 +123,8 @@ function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
 }
 
 function renderStatus(status: unknown): void {
-  $('dot').className = status === 'connected' ? 'dot on' : 'dot';
-  $('dot').title = typeof status === 'string' ? status : 'disconnected';
+  byId('dot').className = status === 'connected' ? 'dot on' : 'dot';
+  byId('dot').title = typeof status === 'string' ? status : 'disconnected';
 }
 
 async function init(): Promise<void> {
@@ -148,7 +148,7 @@ async function init(): Promise<void> {
   });
   filter.addEventListener('input', render);
   // the SW owns the buffer: ask it to clear so its in-memory copy matches
-  $('clear').addEventListener('click', () => void chrome.runtime.sendMessage({ type: 'activity_clear' }));
+  byId('clear').addEventListener('click', () => void chrome.runtime.sendMessage({ type: 'activity_clear' }));
 }
 
 await init();

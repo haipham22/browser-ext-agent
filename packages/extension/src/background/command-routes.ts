@@ -8,10 +8,9 @@ import { navigate, waitUrl } from './page-navigation.js';
 import { blockedDomains, getActiveTabId, getAllowBackground, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
 import { PageError, configLoaded, focus, swState, tabOwners } from './sw-state.js';
 import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
-import { runs, scenarios } from './sw-stores.js';
+import { runs, scenarios, secretHashes } from './sw-stores.js';
 import { redactResultUrls } from './secret-urls.js';
 import { sha256Hex } from './scenario-store.js';
-import { secretHashes } from './sw-stores.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
 
@@ -65,48 +64,76 @@ export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown>
   return runs.end(typeof p.runId === 'string' ? p.runId : '', state, typeof p.reason === 'string' ? p.reason : undefined);
 }
 
+const tabList: RouteHandler = async () => tabListView(await chrome.tabs.query({}), blockedDomains());
+
+const tabNew: RouteHandler = async (_cmd, p) => {
+  const url = p.url as string | undefined;
+  if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
+  const tab = await chrome.tabs.create({ url, active: true });
+  // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
+  return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
+};
+
+const tabSelect: RouteHandler = async (_cmd, p) => {
+  const id = p.tabId as number;
+  await chrome.tabs.update(id, { active: true });
+  return { selected: id };
+};
+
+const tabClose: RouteHandler = async (_cmd, p) => {
+  const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
+  await chrome.tabs.remove(id);
+  return { closed: id };
+};
+
+const scenarioSave: RouteHandler = async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true);
+const scenarioList: RouteHandler = async () => scenarios.list();
+const scenarioGet: RouteHandler = async (_cmd, p) => scenarios.get(typeof p.name === 'string' ? p.name : '');
+const scenarioDelete: RouteHandler = async (_cmd, p) => scenarios.remove(typeof p.name === 'string' ? p.name : '');
+const runBegin: RouteHandler = (_cmd, p) => handleRunBegin(p);
+const runEnd: RouteHandler = (_cmd, p) => handleRunEnd(p);
+const runList: RouteHandler = async () => runs.list();
+
+const evalTopFrame: RouteHandler = async (_cmd, p, signal) => {
+  // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
+  if (p.frameId != null && p.frameId !== 0) throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
+  return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
+};
+
+const handleDialog: RouteHandler = async (_cmd, p) => armDialog(p);
+const listFrames: RouteHandler = async (_cmd, p) => frameList(await getPageTabId(p));
+
+const waitFor: RouteHandler = async (cmd, p, signal) => {
+  const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
+  // url waits must outlive the content script (it dies on navigation)
+  if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
+  return pageCommand(cmd.id, cmd.action, p, signal);
+};
+
 export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   navigate: async (_cmd, p, signal) => {
     const url = typeof p.url === 'string' ? p.url : '';
     if (isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
     return navigate(url, p.tabId as number | undefined, signal);
   },
-  tab_list: async () => tabListView(await chrome.tabs.query({}), blockedDomains()),
-  tab_new: async (_cmd, p) => {
-    const url = p.url as string | undefined;
-    if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
-    const tab = await chrome.tabs.create({ url, active: true });
-    // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
-    return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
-  },
-  tab_select: async (_cmd, p) => {
-    const id = p.tabId as number;
-    await chrome.tabs.update(id, { active: true });
-    return { selected: id };
-  },
-  tab_close: async (_cmd, p) => {
-    const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
-    await chrome.tabs.remove(id);
-    return { closed: id };
-  },
+  tab_list: tabList,
+  tab_new: tabNew,
+  tab_select: tabSelect,
+  tab_close: tabClose,
   screenshot: async (_cmd, p) => screenshot(await resolvePageTab(p)),
-  scenario_save: async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true),
-  scenario_list: async () => scenarios.list(),
-  scenario_get: async (_cmd, p) => scenarios.get(typeof p.name === 'string' ? p.name : ''),
-  scenario_delete: async (_cmd, p) => scenarios.remove(typeof p.name === 'string' ? p.name : ''),
-  run_begin: (_cmd, p) => handleRunBegin(p),
-  run_end: (_cmd, p) => handleRunEnd(p),
-  run_list: async () => runs.list(),
-  eval_js: async (_cmd, p, signal) => {
-    // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
-    if (p.frameId != null && p.frameId !== 0) throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
-    return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
-  },
+  scenario_save: scenarioSave,
+  scenario_list: scenarioList,
+  scenario_get: scenarioGet,
+  scenario_delete: scenarioDelete,
+  run_begin: runBegin,
+  run_end: runEnd,
+  run_list: runList,
+  eval_js: evalTopFrame,
   press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
   // R21: a submit can name the navigation it expects, like click/press (D62)
   type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal)),
-  handle_dialog: async (_cmd, p) => armDialog(p),
-  frame_list: async (_cmd, p) => frameList(await getPageTabId(p)),
+  handle_dialog: handleDialog,
+  frame_list: listFrames,
   click: async (cmd, p, signal) => {
     if (p.trusted === true) {
       if (p.frameId != null && p.frameId !== 0) {
@@ -116,12 +143,7 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
     }
     return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal));
   },
-  wait_for: async (cmd, p, signal) => {
-    const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
-    // url waits must outlive the content script (it dies on navigation)
-    if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
-    return pageCommand(cmd.id, cmd.action, p, signal);
-  },
+  wait_for: waitFor,
   scroll: async (cmd, p, signal) => {
     const direction = typeof p.direction === 'string' ? p.direction : '';
     if (!SCROLL_DIRECTIONS.has(direction)) throw new PageError('INVALID_PARAMS', 'direction must be up, down, left or right (not performed)');
