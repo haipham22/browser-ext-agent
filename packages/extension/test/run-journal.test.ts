@@ -6,9 +6,10 @@ import { createRunJournal, MAX_RUNS } from '../src/background/run-journal.js';
 function setup() {
   let data: RunRecord[] = [];
   const j = createRunJournal({
-    load: async () => structuredClone(data),
-    save: async (all) => {
+    load: () => Promise.resolve(structuredClone(data)),
+    save: (all) => {
       data = structuredClone(all);
+      return Promise.resolve();
     },
     now: () => 7,
   });

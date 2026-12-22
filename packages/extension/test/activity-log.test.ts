@@ -14,7 +14,7 @@ function setup(initial: ActivityEntry[] = [], max?: number, redact?: (s: string)
   let t = 1000;
   const saves: ActivityEntry[][] = [];
   const save = vi.fn((e: ActivityEntry[]) => saves.push(e));
-  const log = createActivityLog({ load: async () => initial, save, now: () => t, max, redact });
+  const log = createActivityLog({ load: () => Promise.resolve(initial), save, now: () => t, max, redact });
   return { log, save, saves, tick: (ms: number) => (t += ms), last: () => saves.at(-1) ?? [] };
 }
 

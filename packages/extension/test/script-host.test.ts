@@ -11,7 +11,7 @@ const vm = (await import(/* @vite-ignore */ ['node', 'vm'].join(':'))) as Vm;
 
 /** Host with fake offscreen: `worker` gets every start/reply the host sends; `emit` plays the Worker. */
 function setup(
-  exec: (cmd: Command) => Promise<LocalResponse> = async (c) => ({ ok: true, result: { did: c.action } }),
+  exec: (cmd: Command) => Promise<LocalResponse> = (c) => Promise.resolve({ ok: true, result: { did: c.action } }),
 ) {
   const sent: ToOffscreen[] = [];
   const executed: Command[] = [];
@@ -23,14 +23,17 @@ function setup(
       return exec(c);
     },
     cancel: (id) => cancelled.push(id),
-    send: async (m) => {
+    send: (m) => {
       sent.push(m);
+      return Promise.resolve();
     },
-    openDoc: async () => {
+    openDoc: () => {
       docOpen = true;
+      return Promise.resolve();
     },
-    closeDoc: async () => {
+    closeDoc: () => {
       docOpen = false;
+      return Promise.resolve();
     },
   });
   const started = () => sent.find((m) => m.type === 'start');
@@ -89,7 +92,7 @@ describe('R14 browser_script host (D76)', () => {
   });
 
   it('a failed call is traced; an unknown-outcome code marks the run', async () => {
-    const t = setup(async () => ({ ok: false, error: { code: 'COMMAND_TIMEOUT', message: 'no answer' } }));
+    const t = setup(() => Promise.resolve({ ok: false, error: { code: 'COMMAND_TIMEOUT', message: 'no answer' } }));
     const p = t.host.run(cmd({ code: 'x' }), live());
     await tick();
     t.host.onEvent('S1', { type: 'call', id: 1, name: 'click', params: '{}' });
@@ -111,7 +114,7 @@ describe('R14 browser_script host (D76)', () => {
       t.host.onEvent('S1', { type: 'call', id: 1, name: 'waitFor', params: '{}' });
       await vi.advanceTimersByTimeAsync(1_000);
       const r = await p;
-      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^COMMAND_TIMEOUT/) });
+      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/^COMMAND_TIMEOUT/) as unknown });
       expect(r.unknownOutcome).toBeTruthy();
       expect(t.cancelled).toEqual(['S1#1']);
       expect(r.trace.at(-1)).toMatch(/cancelled in the browser/);
@@ -132,7 +135,7 @@ describe('R14 browser_script host (D76)', () => {
     const p = t.host.run(cmd({ code: 'x' }), ac.signal);
     await tick();
     ac.abort();
-    expect(await p).toMatchObject({ ok: false, error: expect.stringMatching(/^COMMAND_CANCELLED/) });
+    expect(await p).toMatchObject({ ok: false, error: expect.stringMatching(/^COMMAND_CANCELLED/) as unknown });
   });
 
   it('rejects missing or oversized code before opening anything', async () => {

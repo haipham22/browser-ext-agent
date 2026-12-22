@@ -10,6 +10,7 @@ import { createMcpHttpHandler, MCP_HTTP_PATH } from '../src/mcp-http.js';
 import { registerTools } from '../src/mcp/tools.js';
 import { localExtensionRevision } from '../src/revision.js';
 import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
+import { parseFrame } from './parse-frame.js';
 
 const TOKEN = 'test-token';
 let nextPort = 19765;
@@ -30,7 +31,7 @@ async function start(): Promise<number> {
     registerTools(s, {
       send: (a, p, o) => makeSendCommand(ref.ws!)(a, p, o),
       attachDirs: () => [],
-      attachInbox: async () => '/tmp/bea-test-inbox',
+      attachInbox: () => '/tmp/bea-test-inbox',
     });
     return s;
   };
@@ -57,7 +58,7 @@ async function fakeExtension(port: number): Promise<WebSocket> {
   // a current build: handshake with the revision this server expects (R7)
   ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame(localExtensionRevision(), COMMAND_ACTIONS))));
   ext.on('message', (data) => {
-    const cmd = JSON.parse(String(data));
+    const cmd = parseFrame(data);
     if (cmd.action === 'tab_list') {
       ext.send(
         JSON.stringify({
@@ -147,7 +148,7 @@ describe('MCP over HTTP', () => {
       ext.once('error', rej);
     });
     ext.on('message', (data) => {
-      const m = JSON.parse(String(data)) as { action: string; params?: { id?: string } };
+      const m = parseFrame<{ action: string; params?: { id?: string } }>(data);
       if (m.action === 'cancel' && m.params?.id) cancelled.push(m.params.id);
       // deliberately never answer wait_for so it stays in-flight until aborted
     });

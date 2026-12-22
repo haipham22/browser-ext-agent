@@ -46,8 +46,8 @@ function setup(enabled = true) {
       return s;
     },
     // real awaits so two connect() calls interleave like in the SW
-    isEnabled: async () => enabled,
-    getEndpoint: async () => ({ url: 'ws://h:1', token: 't k' }),
+    isEnabled: () => Promise.resolve(enabled),
+    getEndpoint: () => Promise.resolve({ url: 'ws://h:1', token: 't k' }),
     onMessage: () => {},
     onStatus: (s) => statuses.push(s),
     log: { info: () => {}, warn },
@@ -72,8 +72,8 @@ describe('capabilities hello (R7)', () => {
         sockets.push(s);
         return s;
       },
-      isEnabled: async () => true,
-      getEndpoint: async () => ({ url: 'ws://h:1', token: '' }),
+      isEnabled: () => Promise.resolve(true),
+      getEndpoint: () => Promise.resolve({ url: 'ws://h:1', token: '' }),
       onMessage: () => {},
       onStatus: (s) => {
         if (s === 'connected') sentAtConnected = sockets[0]!.sent.length;

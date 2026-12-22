@@ -12,12 +12,12 @@ async function connect(snapshot: () => unknown) {
   const sent: Sent[] = [];
   const server = new McpServer({ name: 't', version: '0' });
   registerTools(server, {
-    send: async (action, params) => {
+    send: (action, params) => {
       sent.push({ action, params });
-      return { result: action === 'snapshot' ? snapshot() : { tabId: 4 } };
+      return Promise.resolve({ result: action === 'snapshot' ? snapshot() : { tabId: 4 } });
     },
     attachDirs: () => [],
-    attachInbox: async () => '/tmp/x',
+    attachInbox: () => '/tmp/x',
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
@@ -45,7 +45,7 @@ describe('browser_snapshot offset', () => {
     async (extra) => {
       const { call, sent } = await connect(() => ({}));
       const r = await call('browser_snapshot', { offset: 20, ...extra });
-      expect(r).toMatchObject({ isError: true, text: expect.stringContaining('INVALID_PARAMS') });
+      expect(r).toMatchObject({ isError: true, text: expect.stringContaining('INVALID_PARAMS') as unknown });
       expect(sent).toEqual([]);
     },
   );

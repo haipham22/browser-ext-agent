@@ -13,9 +13,10 @@ async function connect(): Promise<Client> {
   server.registerTool(
     'wait',
     { description: 'd', inputSchema: { text: z.string(), timeoutMs: z.number().optional() } },
-    async () => ({
-      content: [{ type: 'text', text: 'ok' }],
-    }),
+    () =>
+      Promise.resolve({
+        content: [{ type: 'text', text: 'ok' }],
+      }),
   );
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);

@@ -8,8 +8,8 @@ const area = () => {
   const data: Params = {};
   return {
     setAccessLevel: async () => {},
-    get: async (key: string) => (key in data ? { [key]: structuredClone(data[key]) } : {}),
-    set: async (values: Params) => void Object.assign(data, structuredClone(values)),
+    get: (key: string) => Promise.resolve(key in data ? { [key]: structuredClone(data[key]) } : {}),
+    set: (values: Params) => Promise.resolve(void Object.assign(data, structuredClone(values))),
   };
 };
 
@@ -24,39 +24,40 @@ const cdp: Array<{ method: string; params: Params }> = [];
 const fakeChrome = {
   storage: { local: area(), session: area(), onChanged: event() },
   runtime: { id: 'ext', onMessage: event() },
-  webNavigation: { onCommitted: event(), onCompleted: event(), getAllFrames: async () => [] },
+  webNavigation: { onCommitted: event(), onCompleted: event(), getAllFrames: () => Promise.resolve([]) },
   tabs: {
-    sendMessage: async (_id: number, msg: { action: string }) => answer(msg),
+    sendMessage: (_id: number, msg: { action: string }) => Promise.resolve(answer(msg)),
     onRemoved: event(),
     onUpdated: {
       addListener: (fn: Updated) => void updated.add(fn),
       removeListener: (fn: Updated) => void updated.delete(fn),
     },
     onCreated: event(),
-    query: async (q: { active?: boolean }) => (q.active ? tabs.filter((t) => t.active) : tabs),
-    get: async (id: number) => {
+    query: (q: { active?: boolean }) => Promise.resolve(q.active ? tabs.filter((t) => t.active) : tabs),
+    get: (id: number) => {
       const tab = tabs.find((t) => t.id === id);
-      if (!tab) throw new Error(`No tab with id: ${id}.`);
-      return tab;
+      if (!tab) return Promise.reject(new Error(`No tab with id: ${id}.`));
+      return Promise.resolve(tab);
     },
-    create: async (o: { url?: string }) => {
+    create: (o: { url?: string }) => {
       const tab = { id: 9, windowId: 1, active: true, status: 'complete', url: o.url ?? 'chrome://newtab/' };
       tabs = [...tabs.map((t) => ({ ...t, active: false })), tab];
-      return tab;
+      return Promise.resolve(tab);
     },
-    update: async (id: number) => {
+    update: (id: number) => {
       tabs = tabs.map((t) => ({ ...t, active: t.id === id }));
-      return tabs.find((t) => t.id === id);
+      return Promise.resolve(tabs.find((t) => t.id === id));
     },
-    remove: async (id: number) => {
+    remove: (id: number) => {
       tabs = tabs.filter((t) => t.id !== id);
+      return Promise.resolve();
     },
   },
   scripting: {
     // only page-navigation's status probe uses it here
-    executeScript: async () => {
-      if (loaded.error) throw new Error(loaded.error);
-      return [{ result: loaded.status }];
+    executeScript: () => {
+      if (loaded.error) return Promise.reject(new Error(loaded.error));
+      return Promise.resolve([{ result: loaded.status }]);
     },
   },
   debugger: {
@@ -64,15 +65,16 @@ const fakeChrome = {
     onDetach: event(),
     attach: async () => {},
     detach: async () => {},
-    sendCommand: async (_tab: unknown, method: string, params: Params = {}) => {
+    sendCommand: (_tab: unknown, method: string, params: Params = {}) => {
       cdp.push({ method, params });
       if (params.type === 'mouseWheel') scroll += Number(params.deltaX) + Number(params.deltaY);
       if (params.type === 'rawKeyDown') scroll += params.key === 'PageUp' ? -600 : 600;
-      if (method !== 'Runtime.evaluate') return {};
-      if (String(params.expression).startsWith('JSON.stringify')) return { result: { value: '{"w":1000,"h":500}' } };
-      return {
+      if (method !== 'Runtime.evaluate') return Promise.resolve({});
+      if (String(params.expression).startsWith('JSON.stringify'))
+        return Promise.resolve({ result: { value: '{"w":1000,"h":500}' } });
+      return Promise.resolve({
         result: { value: /^String\(scroll[XY]\)$/.test(String(params.expression)) ? String(scroll) : 'evaluated' },
-      };
+      });
     },
   },
 };
@@ -227,11 +229,11 @@ describe('navigate', () => {
   });
 
   it('a redirect onto a blocked domain leaves no tab behind', async () => {
-    const create = vi.spyOn(fakeChrome.tabs, 'create').mockImplementation(async () => {
+    const create = vi.spyOn(fakeChrome.tabs, 'create').mockImplementation(() => {
       const tab = { id: 9, windowId: 1, active: true, status: 'complete', url: 'https://bank.example/' };
       tabs = [...tabs, tab];
       setTimeout(() => updated.forEach((fn) => fn(9, { status: 'complete' })), 0);
-      return tab;
+      return Promise.resolve(tab);
     });
     await expect(route('navigate', { url: 'https://a.example/go' })).rejects.toThrow(
       /after redirects; the tab was closed/,

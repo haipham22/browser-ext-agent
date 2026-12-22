@@ -1,10 +1,11 @@
+import { stripVTControlCharacters } from 'node:util';
+
 import { describe, it, expect } from 'vitest';
 
 import { formatLine, formatFields } from '../src/log.js';
 import { buildBanner, lanIPv4s } from '../src/banner.js';
 
-// eslint-disable-next-line no-control-regex -- strips ANSI colours
-const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
+const strip = stripVTControlCharacters;
 
 describe('formatLine', () => {
   it('HH:MM:SS LEVEL message key=value', () => {

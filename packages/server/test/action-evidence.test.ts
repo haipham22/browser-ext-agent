@@ -4,11 +4,11 @@ import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
 import { sendAction, type ToolCtx } from '../src/mcp/tool-helpers.js';
 
 const ctxFailing = (e: Error): ToolCtx => ({
-  send: async () => {
-    throw e;
+  send: () => {
+    return Promise.reject(e);
   },
   attachDirs: () => [],
-  attachInbox: async () => '/tmp/x',
+  attachInbox: () => '/tmp/x',
 });
 
 describe('R16 sendAction evidence', () => {
@@ -21,11 +21,11 @@ describe('R16 sendAction evidence', () => {
       ),
     ).rejects.toMatchObject({
       code: 'ELEMENT_OBSCURED',
-      message: expect.stringMatching(/\[evidence: NOT_DISPATCHED — safe to retry/),
+      message: expect.stringMatching(/\[evidence: NOT_DISPATCHED — safe to retry/) as unknown,
     });
     await expect(sendAction(ctxFailing(new ExtAgentError('COMMAND_TIMEOUT')), 'click', {})).rejects.toMatchObject({
       code: 'COMMAND_TIMEOUT',
-      message: expect.stringMatching(/\[evidence: DISPATCHED_UNCONFIRMED/),
+      message: expect.stringMatching(/\[evidence: DISPATCHED_UNCONFIRMED/) as unknown,
     });
   });
   it('peer-proxy "CODE: detail" errors and the not-sent bridge path', async () => {
@@ -37,7 +37,7 @@ describe('R16 sendAction evidence', () => {
       ),
     ).rejects.toMatchObject({
       code: 'COMMAND_CANCELLED',
-      message: expect.stringMatching(/NOT_DISPATCHED/),
+      message: expect.stringMatching(/NOT_DISPATCHED/) as unknown,
     });
     await expect(sendAction(ctxFailing(new Error('weird')), 'type', {})).rejects.toThrow(
       /weird \[evidence: DISPATCHED_UNCONFIRMED/,
@@ -66,7 +66,7 @@ describe('R16 sendAction evidence', () => {
     ).rejects.toThrow(/\[evidence: NOT_DISPATCHED/);
   });
   it('success passes through untouched', async () => {
-    const ok: ToolCtx = { ...ctxFailing(new Error('x')), send: async () => ({ result: { clicked: 'e1' } }) };
+    const ok: ToolCtx = { ...ctxFailing(new Error('x')), send: () => Promise.resolve({ result: { clicked: 'e1' } }) };
     expect(await sendAction(ok, 'click', {})).toEqual({ result: { clicked: 'e1' } });
   });
 });

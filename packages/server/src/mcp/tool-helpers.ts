@@ -25,7 +25,7 @@ export interface ToolCtx {
    * the per-process id inside file-stage.ts stands in for it.
    */
   attachDirs: () => readonly string[];
-  attachInbox: (sessionId?: string) => Promise<string>;
+  attachInbox: (sessionId?: string) => string;
   /** the calling MCP session's id, when the transport provides one (HTTP mode) */
   sessionId?: string;
 }

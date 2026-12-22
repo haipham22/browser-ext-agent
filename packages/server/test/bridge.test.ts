@@ -5,6 +5,7 @@ import { WsServer, type ExtensionEvent } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { unwrapPeerEnvelope } from '../src/peer-envelope.js';
 import { COMMAND_ACTIONS, capabilitiesFrame, type Capabilities } from '@haipham22/browser-ext-agent-shared';
+import { parseFrame } from './parse-frame.js';
 
 // a server running next to the sources of revision 'rev-now' (local clone)
 const EXPECTED = () => ({ protocolVersion: 1, minExtensionProtocol: 1, expectedRevision: 'rev-now' });
@@ -19,7 +20,7 @@ function extSocket(over: Partial<Capabilities> = {}): WebSocket {
 /** Answers every command with ok and records which actions reached it. */
 function answerAll(s: WebSocket, seen: string[] = []): string[] {
   s.on('message', (d) => {
-    const cmd = JSON.parse(String(d));
+    const cmd = parseFrame(d);
     seen.push(cmd.action);
     if (cmd.action !== 'apply_config') s.send(JSON.stringify({ id: cmd.id, ok: true, result: [] }));
   });
@@ -61,7 +62,7 @@ describe('bridge', () => {
     const client = extSocket();
     await new Promise((r) => client.on('open', r));
     client.on('message', (data) => {
-      const cmd = JSON.parse(String(data));
+      const cmd = parseFrame(data);
       if (cmd.action === 'tab_list') {
         client.send(JSON.stringify({ id: cmd.id, ok: true, result: { tabs: [{ id: 1 }] } }));
       }
@@ -101,12 +102,12 @@ describe('peer proxy', () => {
     const ext = extSocket();
     await new Promise((r) => ext.on('open', r));
     ext.on('message', (d) => {
-      const cmd = JSON.parse(String(d));
+      const cmd = parseFrame(d);
       ext.send(JSON.stringify({ id: cmd.id, ok: true, result: { value: 'Title' } }));
     });
     const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
     await new Promise((r) => peer.on('open', r));
-    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(parseFrame(d))));
     peer.send(JSON.stringify({ id: 'peer-1', action: 'eval_js', params: { expression: 'document.title' } }));
     expect(await reply).toEqual({ id: 'peer-1', ok: true, result: { value: 'Title' } });
     ext.close();
@@ -118,7 +119,7 @@ describe('peer proxy', () => {
     await ws.waitForListening();
     const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
     await new Promise((r) => peer.on('open', r));
-    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(parseFrame(d))));
     peer.send(JSON.stringify({ id: 'peer-9', action: 'from_the_future', params: {} }));
     const got = (await reply) as { id: string; ok: boolean; error: { code: string } };
     expect(got).toMatchObject({ id: 'peer-9', ok: false, error: { code: 'EXTENSION_OUTDATED' } });
@@ -130,7 +131,7 @@ describe('peer proxy', () => {
     await ws.waitForListening();
     const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
     await new Promise((r) => peer.on('open', r));
-    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(parseFrame(d))));
     peer.send(JSON.stringify({ id: 'peer-10', action: 'click', params: 'x' }));
     const got = (await reply) as { id: string; ok: boolean; error: { code: string } };
     expect(got).toMatchObject({ id: 'peer-10', ok: false, error: { code: 'INVALID_PARAMS' } });
@@ -167,7 +168,7 @@ describe('extension socket replacement', () => {
 
     const b = extSocket();
     b.on('message', (data) => {
-      const cmd = JSON.parse(String(data));
+      const cmd = parseFrame(data);
       if (cmd.action === 'tab_list') b.send(JSON.stringify({ id: cmd.id, ok: true, result: { tabs: [] } }));
     });
     await new Promise((r) => b.on('open', r));
@@ -205,7 +206,7 @@ describe('cancellation (R4)', () => {
   }> {
     const client = extSocket();
     const frames: Array<{ id: string; action: string; params: Record<string, unknown> }> = [];
-    client.on('message', (d) => frames.push(JSON.parse(String(d))));
+    client.on('message', (d) => frames.push(parseFrame(d)));
     await new Promise((r) => client.on('open', r));
     return { client, frames };
   }
@@ -249,7 +250,7 @@ describe('cancellation (R4)', () => {
     const { client, frames } = await silentExtension();
     const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
     await new Promise((r) => peer.on('open', r));
-    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(JSON.parse(String(d)))));
+    const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(parseFrame(d))));
     peer.send(JSON.stringify({ id: 'peer-a', action: 'wait_for', params: {} }));
     await new Promise((r) => setTimeout(r, 20));
     peer.send(JSON.stringify({ id: 'cancel-peer-a', action: 'cancel', params: { id: 'peer-a' } }));

@@ -8,7 +8,11 @@ describe('R17 agent guide (MCP instructions)', () => {
   it('is short, versioned, and names only tools this server registers', () => {
     const names: string[] = [];
     const fake = { registerTool: (name: string) => names.push(name) } as unknown as McpServer;
-    const ctx: ToolCtx = { send: async () => ({}), attachDirs: () => [], attachInbox: async () => '/tmp/x' };
+    const ctx: ToolCtx = {
+      send: () => Promise.resolve({}),
+      attachDirs: () => [],
+      attachInbox: () => '/tmp/x',
+    };
     registerTools(fake, ctx);
     // browser_script runs in the extension's sandbox (D76): always registered, no --sandbox flag
     expect(names).toContain('browser_script');

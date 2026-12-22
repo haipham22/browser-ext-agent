@@ -12,11 +12,11 @@ export function registerAttachTools(server: McpServer, baseCtx: ToolCtx): void {
       description: `Where browser_attach_files reads files from: by default each agent session gets a PRIVATE staging inbox ({dir} — one folder per session, cleaned up when the session ends or after 24h idle). Copy the files you want to attach into it with your own tools (shell cp / Write), then pass the file NAMES to browser_attach_files. If the server was started with --attach-dir / ATTACH_DIRS, returns {dirs} instead: files may come straight from those folders, no inbox needed.`,
       inputSchema: {},
     },
-    async (_args, extra) => {
+    (_args, extra) => {
       const ctx = scoped(baseCtx, extra);
       const dirs = ctx.attachDirs();
       if (dirs.length > 0) return { content: [{ type: 'text', text: JSON.stringify({ dirs }) }] };
-      const dir = await ctx.attachInbox(ctx.sessionId);
+      const dir = ctx.attachInbox(ctx.sessionId);
       return { content: [{ type: 'text', text: JSON.stringify({ dir }) }] };
     },
   );
@@ -37,7 +37,7 @@ export function registerAttachTools(server: McpServer, baseCtx: ToolCtx): void {
     async ({ paths, ref, target, mode, tabId, frameId }, extra) => {
       const ctx = scoped(baseCtx, extra);
       const allowed = ctx.attachDirs();
-      const dirs = allowed.length > 0 ? allowed : [await ctx.attachInbox(ctx.sessionId)];
+      const dirs = allowed.length > 0 ? allowed : [ctx.attachInbox(ctx.sessionId)];
       const params = await withAttachments({ paths, ...elementParams(ref, target), mode, tabId, frameId }, dirs);
       const r = await sendAction(ctx, 'attach_files', params);
       return withSnapshot(ctx, { tabId, frameId }, r.result);
@@ -61,7 +61,7 @@ export function registerAttachTools(server: McpServer, baseCtx: ToolCtx): void {
           'browser_unstage_files works only in staging mode (no --attach-dir / ATTACH_DIRS)',
         );
       }
-      const dir = await ctx.attachInbox(ctx.sessionId);
+      const dir = ctx.attachInbox(ctx.sessionId);
       const r = await unstageFiles(paths, dir);
       return { content: [{ type: 'text', text: JSON.stringify(r) }] };
     },

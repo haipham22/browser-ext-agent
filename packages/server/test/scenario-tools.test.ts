@@ -13,14 +13,15 @@ interface Sent {
 function fakeCtx(opts: { failOn?: string; err?: Error; noJournal?: boolean } = {}): { ctx: ToolCtx; sent: Sent[] } {
   const sent: Sent[] = [];
   const ctx: ToolCtx = {
-    send: async (action, params, o) => {
+    send: (action, params, o) => {
       sent.push({ action, params, run: o?.run });
-      if (opts.noJournal && action === 'run_begin') throw new ExtAgentError('EXTENSION_OUTDATED', 'no run_begin');
-      if (action === opts.failOn) throw opts.err ?? new Error('ELEMENT_NOT_FOUND: nope');
-      return { result: action === 'eval_js' ? { value: '42' } : { done: action } };
+      if (opts.noJournal && action === 'run_begin')
+        return Promise.reject(new ExtAgentError('EXTENSION_OUTDATED', 'no run_begin'));
+      if (action === opts.failOn) return Promise.reject(opts.err ?? new Error('ELEMENT_NOT_FOUND: nope'));
+      return Promise.resolve({ result: action === 'eval_js' ? { value: '42' } : { done: action } });
     },
     attachDirs: () => [],
-    attachInbox: async () => '/tmp/bea-test-inbox',
+    attachInbox: () => '/tmp/bea-test-inbox',
   };
   return { ctx, sent };
 }
@@ -30,11 +31,13 @@ const steps = [
   { action: 'click' as const, params: { target: { name: 'Go' } } },
 ];
 const live = () => new AbortController().signal;
+const run = async (...args: Parameters<typeof runSteps>) =>
+  JSON.parse(await runSteps(...args)) as { status: string; state: string; runId: string };
 
 describe('runSteps (browser_scenario + saved scenarios)', () => {
   it('journals the run: begin, each step tagged, end ok, then the extract', async () => {
     const { ctx, sent } = fakeCtx();
-    const out = JSON.parse(await runSteps(ctx, steps, { name: 'go', extract: '1', signal: live() }));
+    const out = await run(ctx, steps, { name: 'go', extract: '1', signal: live() });
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'navigate', 'click', 'eval_js', 'run_end']);
     const runId = sent[0]!.params!.runId as string;
     expect(sent[0]!.params).toMatchObject({ name: 'go', actions: ['navigate', 'click'] });
@@ -65,13 +68,13 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
 
   it('with stopOnError:false says that the other steps ran', async () => {
     const { ctx } = fakeCtx({ failOn: 'navigate' });
-    const out = JSON.parse(await runSteps(ctx, steps, { stopOnError: false, signal: live() }));
+    const out = await run(ctx, steps, { stopOnError: false, signal: live() });
     expect(out.status).toMatch(/^ran all 2 steps, failed: step 1 — the other steps DID run/);
   });
 
   it('stops at the failed step, skips the extract and says so', async () => {
     const { ctx, sent } = fakeCtx({ failOn: 'navigate' });
-    const out = JSON.parse(await runSteps(ctx, steps, { extract: '1', signal: live() }));
+    const out = await run(ctx, steps, { extract: '1', signal: live() });
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'navigate', 'run_end']);
     expect(out.status).toMatch(/^stopped at step 1\/2/);
     expect(out).toMatchObject({ state: 'stopped', lastConfirmedStep: 0, extracted: null });
@@ -79,7 +82,7 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
 
   it('an unknown-outcome error (connection lost) = interrupted, last confirmed step reported, nothing replayed', async () => {
     const { ctx, sent } = fakeCtx({ failOn: 'click', err: new ExtAgentError('EXTENSION_NOT_CONNECTED') });
-    const out = JSON.parse(await runSteps(ctx, steps, { extract: '1', stopOnError: false, signal: live() }));
+    const out = await run(ctx, steps, { extract: '1', stopOnError: false, signal: live() });
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'navigate', 'click', 'run_end']);
     expect(out).toMatchObject({ state: 'interrupted', lastConfirmedStep: 1, extracted: null });
     expect(out.status).toMatch(
@@ -90,23 +93,23 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
 
   it('reads the code of a proxied "CODE: detail" error (timeout = interrupted)', async () => {
     const { ctx } = fakeCtx({ failOn: 'navigate', err: new Error('COMMAND_TIMEOUT: peer request timed out') });
-    const out = JSON.parse(await runSteps(ctx, steps, { signal: live() }));
+    const out = await run(ctx, steps, { signal: live() });
     expect(out).toMatchObject({ state: 'interrupted', lastConfirmedStep: 0 });
   });
 
   it('runs without checkpoints on an extension that predates the journal', async () => {
     const { ctx, sent } = fakeCtx({ noJournal: true });
-    const out = JSON.parse(await runSteps(ctx, steps, { signal: live() }));
+    const out = await run(ctx, steps, { signal: live() });
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'navigate', 'click']);
     expect(sent[1]!.run).toBeUndefined();
-    expect(out).toMatchObject({ state: 'ok', runId: expect.stringMatching(/not journaled/) });
+    expect(out).toMatchObject({ state: 'ok', runId: expect.stringMatching(/not journaled/) as unknown });
   });
 
   it('does not start steps after an abort and marks the run interrupted', async () => {
     const { ctx, sent } = fakeCtx();
     const ac = new AbortController();
     ac.abort();
-    const out = JSON.parse(await runSteps(ctx, steps, { signal: ac.signal }));
+    const out = await run(ctx, steps, { signal: ac.signal });
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'run_end']);
     expect(out).toMatchObject({ state: 'interrupted', lastConfirmedStep: 0 });
   });

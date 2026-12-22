@@ -18,8 +18,9 @@ describe('command queue (R4)', () => {
       await gate.promise;
       order.push('a:end');
     });
-    const b = q.run('b', 'tab:1', async () => {
+    const b = q.run('b', 'tab:1', () => {
       order.push('b:start');
+      return Promise.resolve();
     });
     await new Promise((r) => setTimeout(r, 10));
     expect(order).toEqual(['a:start']);
@@ -32,8 +33,8 @@ describe('command queue (R4)', () => {
     const q = createCommandQueue();
     const gate = deferred();
     const blocked = q.run('a', 'tab:1', () => gate.promise);
-    await expect(q.run('b', 'tab:2', async () => 'two')).resolves.toBe('two');
-    await expect(q.run('c', null, async () => 'free')).resolves.toBe('free');
+    await expect(q.run('b', 'tab:2', () => Promise.resolve('two'))).resolves.toBe('two');
+    await expect(q.run('c', null, () => Promise.resolve('free'))).resolves.toBe('free');
     gate.resolve();
     await blocked;
   });
@@ -43,8 +44,9 @@ describe('command queue (R4)', () => {
     const gate = deferred();
     let ran = false;
     const a = q.run('a', 'tab:1', () => gate.promise);
-    const b = q.run('b', 'tab:1', async () => {
+    const b = q.run('b', 'tab:1', () => {
       ran = true;
+      return Promise.resolve();
     });
     expect(q.cancel('b')).toBe(true);
     await expect(b).rejects.toThrow(/before it ran/);
@@ -64,8 +66,9 @@ describe('command queue (R4)', () => {
       await finish.promise;
       order.push('a:settled');
     });
-    const b = q.run('b', 'tab:1', async () => {
+    const b = q.run('b', 'tab:1', () => {
       order.push('b:start');
+      return Promise.resolve();
     });
     await new Promise((r) => setTimeout(r, 0));
     q.cancel('a');
@@ -82,7 +85,7 @@ describe('command queue (R4)', () => {
   it('a failing command does not block its lane; cancel of unknown id is a no-op', async () => {
     const q = createCommandQueue();
     await expect(q.run('a', 'tab:1', async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
-    await expect(q.run('b', 'tab:1', async () => 'ok')).resolves.toBe('ok');
+    await expect(q.run('b', 'tab:1', () => Promise.resolve('ok'))).resolves.toBe('ok');
     expect(q.cancel('nope')).toBe(false);
     expect(q.size()).toBe(0);
   });
@@ -102,8 +105,9 @@ describe('command queue (R4)', () => {
           });
         }),
     );
-    const b = q.run('b', 'tab:1', async () => {
+    const b = q.run('b', 'tab:1', () => {
       ranB = true;
+      return Promise.resolve();
     });
     await new Promise((r) => setTimeout(r, 0)); // let a start
     expect(q.cancelAll()).toBe(2);

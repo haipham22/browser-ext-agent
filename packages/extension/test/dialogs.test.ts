@@ -25,8 +25,9 @@ describe('debugger pool (R6)', () => {
   it('a failed attach is not cached', async () => {
     let fail = true;
     const pool = createDebuggerPool({
-      attach: async () => {
-        if (fail) throw new Error('nope');
+      attach: () => {
+        if (fail) return Promise.reject(new Error('nope'));
+        return Promise.resolve();
       },
       detach: async () => {},
     });
@@ -66,9 +67,10 @@ function armSetup() {
   let listener: ((tabId: number, method: string, params: unknown) => void) | null = null;
   const release = vi.fn();
   const arms = createDialogArms({
-    acquire: async () => release,
-    send: async (_t, method, params) => {
+    acquire: () => Promise.resolve(release),
+    send: (_t, method, params) => {
       sent.push([method, params]);
+      return Promise.resolve();
     },
     onEvent: (fn) => {
       listener = fn;
