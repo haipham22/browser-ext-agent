@@ -17,13 +17,24 @@ import {
 export type { LogEntry } from './console-channel.js';
 
 const MAX_ENTRIES = 500;
-const buffer: LogEntry[] = [];
-let installed = false;
-let capturing = false;
-let since: string | null = null;
+
+/**
+ * R39: capture-early.js (document_start, registered only while enabled) and content.js (document_idle)
+ * are separate bundles in the same isolated world — they share ONE buffer through this global.
+ */
+interface CaptureState {
+  buffer: LogEntry[];
+  installed: boolean;
+  capturing: boolean;
+  since: string | null;
+}
+const KEY = '__beaConsoleCapture';
+const g = globalThis as unknown as Record<string, CaptureState | undefined>;
+const state: CaptureState = (g[KEY] ??= { buffer: [], installed: false, capturing: false, since: null });
+const buffer = state.buffer;
 
 function push(e: LogEntry): void {
-  if (!capturing) return;
+  if (!state.capturing) return;
   buffer.push(e);
   if (buffer.length > MAX_ENTRIES) buffer.shift();
 }
@@ -45,8 +56,8 @@ function pushOwn(level: LogEntry['level'], args: unknown[]): void {
 }
 
 function install(): void {
-  if (installed) return;
-  installed = true;
+  if (state.installed) return;
+  state.installed = true;
   for (const level of LOG_LEVELS) {
     const original = console[level].bind(console);
     console[level] = (...args: unknown[]) => {
@@ -70,18 +81,18 @@ function install(): void {
 
 export function startCapture(): void {
   install();
-  if (!capturing) since = new Date().toISOString();
-  capturing = true;
+  if (!state.capturing) state.since = new Date().toISOString();
+  state.capturing = true;
   document.documentElement.setAttribute(CAPTURE_ATTR, '');
 }
 
 export function stopCapture(): void {
-  capturing = false;
+  state.capturing = false;
   document.documentElement.removeAttribute(CAPTURE_ATTR);
 }
 
 /** When capture was switched on: logs written before (while the page loaded) are not in the buffer. */
-export const capturingSince = (): string | null => (capturing ? since : null);
+export const capturingSince = (): string | null => (state.capturing ? state.since : null);
 
 export function getLogs(filter: { level?: string; since?: number }): LogEntry[] {
   return buffer.filter((e) => (!filter.level || e.level === filter.level) && (!filter.since || e.ts > filter.since));

@@ -14,6 +14,7 @@ import { compilePatterns, redactText } from '../content/redact.js';
 import { getActiveTabId } from './page-tabs.js';
 import { PageError, debuggers, dialogs, openDialogs, swState, tabOwners } from './sw-state.js';
 import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
+import { syncEarlyCapture } from './early-capture.js';
 import { rememberSecretTyped, runs, scenarios } from './sw-stores.js';
 import { type LocalResponse, createScriptHost } from './script-host.js';
 import { OFFSCREEN_PATH, type ScriptEvent } from '../../sandbox/messages.js';
@@ -326,7 +327,9 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
  * restart the kick-each-other loop. The popup toggle (userGesture=true) does.
  */
 async function syncConnection(userGesture: boolean): Promise<void> {
-  if (!(await getEnabled())) {
+  const enabled = await getEnabled();
+  syncEarlyCapture(enabled).catch((e: unknown) => console.error('[bea] early console capture:', e));
+  if (!enabled) {
     conn.disconnect(CLOSE_DISABLED, 'disabled by user');
     return;
   }
