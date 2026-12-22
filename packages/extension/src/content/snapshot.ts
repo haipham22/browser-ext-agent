@@ -97,12 +97,17 @@ function formatInteractiveLine(
     if (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors)) {
       masked = true;
       line = `- [ref=${ref}] [masked sensitive field] (${tag})`;
+    } else if (el.type === 'checkbox' || el.type === 'radio') {
+      // the value of a box is a constant ("on"), its state is what the agent verifies against
+      if (el.checked) line += ' (checked)';
     } else {
       if (el.value) line += ` value=${maskInputValue(el.value)}`;
       if (el.required) line += ' (required)';
     }
   } else if (el instanceof HTMLTextAreaElement && el.value) {
     line += ` value=${maskInputValue(el.value)}`;
+  } else if (el.getAttribute('aria-checked') === 'true') {
+    line += ' (checked)';
   }
   return { line: '  '.repeat(depth) + line, suppressChildren: !masked && !!name };
 }
