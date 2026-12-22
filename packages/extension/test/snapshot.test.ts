@@ -143,6 +143,33 @@ describe('buildSnapshot (DOM)', () => {
     expect(ref).toMatch(/^e\d+$/);
   });
 
+  it('checkbox, radio and ARIA switches print their checked state, not their constant value', () => {
+    document.body.innerHTML = `
+      <label><input type="checkbox" checked> Agree</label><label><input type="checkbox"> News</label>
+      <label><input type="radio" name="r" checked> Card</label><div role="switch" aria-checked="true" aria-label="Dark"></div>`;
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('checkbox "Agree" (checked)');
+    expect(out).toMatch(/checkbox "News"\n/);
+    expect(out).toContain('radio "Card" (checked)');
+    expect(out).toContain('switch "Dark" (checked)');
+    expect(out).not.toContain('value=');
+  });
+
+  it('R26: a sliver at the viewport edge is not counted as covered', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const top = this.id === 'edge' ? -16 : 100;
+      return { x: 0, y: top, width: 100, height: 18, top, left: 0, bottom: top + 18, right: 100, toJSON: () => ({}) } as DOMRect;
+    });
+    document.body.innerHTML = '<a id="edge" href="#a">Edge row</a><a id="next" href="#b">Next row</a>';
+    const next = document.getElementById('next')!;
+    const origFromPoint = document.elementFromPoint;
+    document.elementFromPoint = (() => next) as typeof document.elementFromPoint;
+    const res = buildSnapshot(cfg);
+    document.elementFromPoint = origFromPoint;
+    expect(res.omittedCovered).toBe(0);
+    expect(res.outline).toContain('Edge row');
+  });
+
   it('R26: viewport scope leaves out lines covered by an overlay and counts them', () => {
     document.body.innerHTML = `
       <main><a href="/a">Under drawer</a><button id="own">Own icon <span id="icon">i</span></button></main>
