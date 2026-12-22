@@ -176,6 +176,12 @@ describe('buildSnapshot (DOM)', () => {
     expect(out).not.toContain('"print(a + b);"');
   });
 
+  it('a paragraph that only wraps a link prints the link once', () => {
+    document.body.innerHTML = '<p><a href="#i1">Issue 1</a></p>';
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toMatch(/^- \[ref=e\d+\] link "Issue 1"$/);
+  });
+
   it('R29: a later full-scope page starts with the parents of its first entry', () => {
     document.body.innerHTML = '<main><ul>' + Array.from({ length: 6 }, (_, i) => `<li>Row ${i}</li>`).join('') + '</ul></main>';
     const page = buildSnapshot(cfg, { scope: 'full', offset: 4, limit: 2 }).outline.split('\n');

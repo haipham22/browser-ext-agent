@@ -148,7 +148,9 @@ function formatNonInteractiveLine(
   }
   if (TEXT_LEAF_TAGS.has(tag)) {
     // a paragraph keeps the words of its inline links/code ("methods (e.g., , , etc.)" lost them, R29)
-    const ownText = tag === 'p' ? (el.textContent ?? '') : text || (el.children.length === 0 ? (el.textContent ?? '') : '');
+    // ...but only when it has words of its own: a <p> that just wraps a link printed it twice (dogfood round 2)
+    const prose = tag === 'p' && text.trim() !== '';
+    const ownText = prose ? (el.textContent ?? '') : text || (el.children.length === 0 ? (el.textContent ?? '') : '');
     const t = redactText(oneLine(ownText), patterns);
     return hasWords(t) ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
   }
