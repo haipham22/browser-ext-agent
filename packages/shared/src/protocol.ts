@@ -138,7 +138,10 @@ export const targetSchema = z
       text: z.string().min(1).optional(),
       exact: z.boolean().optional(),
     },
-    { error: (iss) => (iss.code === 'invalid_type' ? 'target must be an object: {role, name}, {text} or {selector}' : undefined) },
+    {
+      error: (iss) =>
+        iss.code === 'invalid_type' ? 'target must be an object: {role, name}, {text} or {selector}' : undefined,
+    },
   )
   .refine(
     (t) => {

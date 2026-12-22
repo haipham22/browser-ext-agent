@@ -13,7 +13,13 @@ const ctxFailing = (e: Error): ToolCtx => ({
 
 describe('R16 sendAction evidence', () => {
   it('tags errors, keeps the code', async () => {
-    await expect(sendAction(ctxFailing(new ExtAgentError('ELEMENT_OBSCURED', 'ELEMENT_OBSCURED: <div> covers <button>')), 'click', {})).rejects.toMatchObject({
+    await expect(
+      sendAction(
+        ctxFailing(new ExtAgentError('ELEMENT_OBSCURED', 'ELEMENT_OBSCURED: <div> covers <button>')),
+        'click',
+        {},
+      ),
+    ).rejects.toMatchObject({
       code: 'ELEMENT_OBSCURED',
       message: expect.stringMatching(/\[evidence: NOT_DISPATCHED — safe to retry/),
     });
@@ -23,20 +29,41 @@ describe('R16 sendAction evidence', () => {
     });
   });
   it('peer-proxy "CODE: detail" errors and the not-sent bridge path', async () => {
-    await expect(sendAction(ctxFailing(new Error('COMMAND_CANCELLED: command 1 cancelled before it ran (not performed)')), 'type', {})).rejects.toMatchObject({
+    await expect(
+      sendAction(
+        ctxFailing(new Error('COMMAND_CANCELLED: command 1 cancelled before it ran (not performed)')),
+        'type',
+        {},
+      ),
+    ).rejects.toMatchObject({
       code: 'COMMAND_CANCELLED',
       message: expect.stringMatching(/NOT_DISPATCHED/),
     });
-    await expect(sendAction(ctxFailing(new Error('weird')), 'type', {})).rejects.toThrow(/weird \[evidence: DISPATCHED_UNCONFIRMED/);
+    await expect(sendAction(ctxFailing(new Error('weird')), 'type', {})).rejects.toThrow(
+      /weird \[evidence: DISPATCHED_UNCONFIRMED/,
+    );
   });
   it('a redirect onto a blocked domain did navigate', async () => {
-    const after = new ExtAgentError('DOMAIN_BLOCKED', 'the URL ended on a blocked domain after redirects; the tab was closed');
+    const after = new ExtAgentError(
+      'DOMAIN_BLOCKED',
+      'the URL ended on a blocked domain after redirects; the tab was closed',
+    );
     await expect(sendAction(ctxFailing(after), 'navigate', {})).rejects.toThrow(/DISPATCHED_UNCONFIRMED/);
-    await expect(sendAction(ctxFailing(new ExtAgentError('DOMAIN_BLOCKED', 'https://x.test')), 'navigate', {})).rejects.toThrow(/NOT_DISPATCHED/);
+    await expect(
+      sendAction(ctxFailing(new ExtAgentError('DOMAIN_BLOCKED', 'https://x.test')), 'navigate', {}),
+    ).rejects.toThrow(/NOT_DISPATCHED/);
   });
   it('a switch-off mid-command may have run, one before sending has not', async () => {
-    await expect(sendAction(ctxFailing(new Error('EXTENSION_NOT_ENABLED: switched off while the command was running')), 'click', {})).rejects.toThrow(/DISPATCHED_UNCONFIRMED/);
-    await expect(sendAction(ctxFailing(new Error('EXTENSION_NOT_ENABLED: the user switched it off (not performed)')), 'click', {})).rejects.toThrow(/\[evidence: NOT_DISPATCHED/);
+    await expect(
+      sendAction(
+        ctxFailing(new Error('EXTENSION_NOT_ENABLED: switched off while the command was running')),
+        'click',
+        {},
+      ),
+    ).rejects.toThrow(/DISPATCHED_UNCONFIRMED/);
+    await expect(
+      sendAction(ctxFailing(new Error('EXTENSION_NOT_ENABLED: the user switched it off (not performed)')), 'click', {}),
+    ).rejects.toThrow(/\[evidence: NOT_DISPATCHED/);
   });
   it('success passes through untouched', async () => {
     const ok: ToolCtx = { ...ctxFailing(new Error('x')), send: async () => ({ result: { clicked: 'e1' } }) };

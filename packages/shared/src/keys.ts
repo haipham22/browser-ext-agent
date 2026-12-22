@@ -67,7 +67,8 @@ function keyDef(name: string, shift: boolean): { key: string } & KeyDef {
     const d = NAMED_KEYS[named]!;
     return { key: named === 'Space' ? ' ' : named, ...d };
   }
-  if ([...name].length !== 1) throw invalid(`unknown key "${name}" (named keys: ${Object.keys(NAMED_KEYS).join(', ')}; or one character)`);
+  if ([...name].length !== 1)
+    throw invalid(`unknown key "${name}" (named keys: ${Object.keys(NAMED_KEYS).join(', ')}; or one character)`);
   if (/^[a-z]$/i.test(name)) {
     const upper = name.toUpperCase();
     const key = shift ? upper : name.toLowerCase();

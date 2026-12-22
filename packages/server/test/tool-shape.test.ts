@@ -10,9 +10,13 @@ import { strictTools } from '../src/mcp/tool-helpers.js';
 async function connect(): Promise<Client> {
   const server = new McpServer({ name: 't', version: '0' });
   strictTools(server);
-  server.registerTool('wait', { description: 'd', inputSchema: { text: z.string(), timeoutMs: z.number().optional() } }, async () => ({
-    content: [{ type: 'text', text: 'ok' }],
-  }));
+  server.registerTool(
+    'wait',
+    { description: 'd', inputSchema: { text: z.string(), timeoutMs: z.number().optional() } },
+    async () => ({
+      content: [{ type: 'text', text: 'ok' }],
+    }),
+  );
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   const client = new Client({ name: 'c', version: '0' });
@@ -20,7 +24,7 @@ async function connect(): Promise<Client> {
   return client;
 }
 
-const textOf = (r: unknown): string => ((r as { content: Array<{ text: string }> }).content[0]?.text ?? '');
+const textOf = (r: unknown): string => (r as { content: Array<{ text: string }> }).content[0]?.text ?? '';
 
 import { snapshotFooter } from '../src/mcp/tool-helpers.js';
 
@@ -62,7 +66,9 @@ describe('R30 one error shape', () => {
   });
 
   it('every error text carries its code, once', () => {
-    expect(new ExtAgentError('ATTACH_REFUSED', 'a.txt: no such file').message).toContain('(ATTACH_REFUSED: a.txt: no such file)');
+    expect(new ExtAgentError('ATTACH_REFUSED', 'a.txt: no such file').message).toContain(
+      '(ATTACH_REFUSED: a.txt: no such file)',
+    );
     expect(new ExtAgentError('REF_STALE', 'REF_STALE: e6 removed').message).toContain('(REF_STALE: e6 removed)');
     expect(new ExtAgentError('INVALID_URL').message).toContain('(INVALID_URL)');
   });

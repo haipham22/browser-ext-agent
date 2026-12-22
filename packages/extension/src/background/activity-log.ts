@@ -119,7 +119,14 @@ export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
       mutate(() => {
         const last = entries.at(-1);
         if (last?.kind === 'connection' && last.target === text) return; // no repeated status rows
-        entries.push({ id: `${ts}-${++seq}`, ts, kind: 'connection', action: 'connection', target: text, status: 'info' });
+        entries.push({
+          id: `${ts}-${++seq}`,
+          ts,
+          kind: 'connection',
+          action: 'connection',
+          target: text,
+          status: 'info',
+        });
       });
     },
     clear() {

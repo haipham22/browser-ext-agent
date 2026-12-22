@@ -39,7 +39,11 @@ describe('redact', () => {
     expect(patternIssue('x'.repeat(MAX_PATTERN_LENGTH + 1))).toMatch(/longer/);
     expect(patternIssue('sk-[A-Za-z0-9_-]{20,}')).toBeNull();
     expect(patternIssue('eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}')).toBeNull();
-    const pats = compilePatterns({ blockedDomains: [], blockedSelectors: [], sensitivePatterns: ['(a+)+$', 'sk-[a-z]{5,}'] });
+    const pats = compilePatterns({
+      blockedDomains: [],
+      blockedSelectors: [],
+      sensitivePatterns: ['(a+)+$', 'sk-[a-z]{5,}'],
+    });
     expect(pats).toHaveLength(1);
   });
 

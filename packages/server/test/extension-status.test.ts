@@ -21,7 +21,13 @@ async function start(): Promise<WsServer> {
 }
 
 function fail(server: WsServer): Promise<string> {
-  return new Promise((resolve) => server.dispatch({ id: 'c1', action: 'snapshot', params: {} }, () => resolve('ok'), (e) => resolve(e.message)));
+  return new Promise((resolve) =>
+    server.dispatch(
+      { id: 'c1', action: 'snapshot', params: {} },
+      () => resolve('ok'),
+      (e) => resolve(e.message),
+    ),
+  );
 }
 
 describe('extension status the agent and the popup can act on', () => {

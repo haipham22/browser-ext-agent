@@ -7,7 +7,8 @@ import { makeViewPos } from '../src/content/snapshot-scope.js';
 
 describe('R24 web-component roles', () => {
   it('maps widget suffixes, keeps unknown tags', () => {
-    document.body.innerHTML = '<sl-button>Primary</sl-button><md-icon-button></md-icon-button><ion-checkbox></ion-checkbox><my-card></my-card><x-btn role="link"></x-btn>';
+    document.body.innerHTML =
+      '<sl-button>Primary</sl-button><md-icon-button></md-icon-button><ion-checkbox></ion-checkbox><my-card></my-card><x-btn role="link"></x-btn>';
     const [a, b, c, d, e] = Array.from(document.body.children);
     expect([a, b, c, d, e].map((el) => ariaRole(el!))).toEqual(['button', 'button', 'checkbox', 'my-card', 'link']);
   });
@@ -31,7 +32,8 @@ describe('R23 clip-aware viewport', () => {
       return { x: 0, y: top, top, bottom, left: 0, right: 100, width: 100, height: bottom - top, toJSON: () => ({}) };
     });
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
-      (el: Element) => ({ overflowX: 'visible', overflowY: el.id === 'side' ? 'auto' : 'visible' }) as CSSStyleDeclaration,
+      (el: Element) =>
+        ({ overflowX: 'visible', overflowY: el.id === 'side' ? 'auto' : 'visible' }) as CSSStyleDeclaration,
     );
     const pos = makeViewPos();
     expect(['in', 'out', 'up'].map((id) => pos(document.getElementById(id)!))).toEqual(['in', 'below', 'above']);

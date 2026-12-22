@@ -7,7 +7,8 @@ describe('R15 findAll', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
-      (el: Element) => ({ display: (el as HTMLElement).hidden ? 'none' : 'block', visibility: 'visible' }) as CSSStyleDeclaration,
+      (el: Element) =>
+        ({ display: (el as HTMLElement).hidden ? 'none' : 'block', visibility: 'visible' }) as CSSStyleDeclaration,
     );
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const top = Number(this.getAttribute('data-top') ?? 10);

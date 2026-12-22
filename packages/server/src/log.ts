@@ -8,7 +8,14 @@ export type Level = 'INFO' | 'WARN' | 'ERROR';
 export type Fields = Record<string, string | number | boolean | undefined | null>;
 
 const COLOR = process.stderr.isTTY === true;
-const ANSI = { dim: '\x1b[2m', bold: '\x1b[1m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', cyan: '\x1b[36m' };
+const ANSI = {
+  dim: '\x1b[2m',
+  bold: '\x1b[1m',
+  green: '\x1b[32m',
+  yellow: '\x1b[33m',
+  red: '\x1b[31m',
+  cyan: '\x1b[36m',
+};
 export type Paint = keyof typeof ANSI;
 
 export function paint(c: Paint, s: string): string {

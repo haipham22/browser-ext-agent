@@ -18,8 +18,17 @@ const zodNoFunction = {
     b.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]core[\\/](compile|doc|util)\.js$/ }, (args) => {
       const src = readFileSync(args.path, 'utf8');
       const n = src.split(ZOD_SINK).length - 1;
-      if (n !== 1) throw new Error(`zod patch (D67): expected one "${ZOD_SINK}" in ${args.path}, found ${n} — re-review the zod upgrade`);
-      return { contents: src.replace(ZOD_SINK, 'const F = function () { throw new EvalError("code generation disabled (D67)"); };'), loader: 'js' };
+      if (n !== 1)
+        throw new Error(
+          `zod patch (D67): expected one "${ZOD_SINK}" in ${args.path}, found ${n} — re-review the zod upgrade`,
+        );
+      return {
+        contents: src.replace(
+          ZOD_SINK,
+          'const F = function () { throw new EvalError("code generation disabled (D67)"); };',
+        ),
+        loader: 'js',
+      };
     });
   },
 };

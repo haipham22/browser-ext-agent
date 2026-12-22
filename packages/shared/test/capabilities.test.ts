@@ -35,7 +35,9 @@ describe('capabilities (R7)', () => {
   it('revision is only compared when the server knows the sources', () => {
     expect(connectionIssue(ext, { ...server, expectedRevision: 'abc' })).toBeNull();
     expect(connectionIssue(ext, { ...server, expectedRevision: 'new' })).toMatch(/revision abc.*new/);
-    expect(connectionIssue({ ...ext, implementationRevision: 'unknown' }, { ...server, expectedRevision: 'new' })).toBeNull();
+    expect(
+      connectionIssue({ ...ext, implementationRevision: 'unknown' }, { ...server, expectedRevision: 'new' }),
+    ).toBeNull();
   });
 
   it('a missing action fails only that action', () => {

@@ -9,7 +9,9 @@ const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 describe('formatLine', () => {
   it('HH:MM:SS LEVEL message key=value', () => {
     const d = new Date(2026, 11, 9, 7, 53, 5);
-    expect(formatLine('INFO', 'listening', { ws: 'ws://x:1', mcp: 'stdio' }, d)).toBe('07:53:05 INFO  listening ws=ws://x:1 mcp=stdio');
+    expect(formatLine('INFO', 'listening', { ws: 'ws://x:1', mcp: 'stdio' }, d)).toBe(
+      '07:53:05 INFO  listening ws=ws://x:1 mcp=stdio',
+    );
     expect(formatLine('WARN', 'replaced', undefined, d)).toBe('07:53:05 WARN  replaced');
   });
   it('drops empty fields', () => {
@@ -41,7 +43,9 @@ describe('buildBanner', () => {
     const t = strip(buildBanner({ ...base, mode: 'http', host: '0.0.0.0', lan }).join('\n'));
     expect(t).toContain('Server URL:  ws://localhost:8765');
     expect(t).toContain('Token:       TOK');
-    expect(t).toContain('claude mcp add --transport http browser-ext-agent http://192.168.1.20:8765/mcp --header "Authorization: Bearer TOK"');
+    expect(t).toContain(
+      'claude mcp add --transport http browser-ext-agent http://192.168.1.20:8765/mcp --header "Authorization: Bearer TOK"',
+    );
     expect(t).toContain('2 LAN IPs');
     expect(t).toContain('10.0.0.5 (wlan0)');
     expect(t).toContain('http://localhost:8765/mcp');

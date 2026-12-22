@@ -121,7 +121,8 @@ export function sideScroller(el: Element): SideScroll | null {
     if (r.left < c.left && a.scrollLeft > 0) return { box: a, direction: 'left' };
   }
   const page = document.documentElement;
-  if (r.left >= window.innerWidth - MIN_PROBE_PX && window.scrollX + window.innerWidth < page.scrollWidth - 1) return { box: null, direction: 'right' };
+  if (r.left >= window.innerWidth - MIN_PROBE_PX && window.scrollX + window.innerWidth < page.scrollWidth - 1)
+    return { box: null, direction: 'right' };
   if (r.right <= MIN_PROBE_PX && window.scrollX > 0) return { box: null, direction: 'left' };
   return null;
 }
@@ -149,7 +150,10 @@ export function sideLines(cut: Element[]): string[] {
   });
   const rest = groups.slice(MAX_SIDE_LINES).reduce((n, g) => n + g.n, 0);
   if (rest) lines.push(`→ ${rest} more cut off sideways in other containers (scope:"full")`);
-  if (unreachable) lines.push(`⋯ ${unreachable} off-screen sideways, scrolling does not reach them (closed drawer, carousel) — scope:"full" lists them`);
+  if (unreachable)
+    lines.push(
+      `⋯ ${unreachable} off-screen sideways, scrolling does not reach them (closed drawer, carousel) — scope:"full" lists them`,
+    );
   return lines;
 }
 
@@ -171,7 +175,13 @@ function popTo(stack: number[], entries: SnapshotEntry[], depth: number): void {
 }
 
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
-export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number; covered: number; side: Element[] } {
+export function viewportFilter(entries: SnapshotEntry[]): {
+  kept: SnapshotEntry[];
+  above: number;
+  below: number;
+  covered: number;
+  side: Element[];
+} {
   const keep = Array.from({ length: entries.length }, () => false);
   const stack: number[] = [];
   for (const [i, e] of entries.entries()) {

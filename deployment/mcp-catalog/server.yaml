@@ -33,5 +33,5 @@ config:
       example: 8765
       value: 8765
     - name: CDP_URL
-      example: ""
-      value: ""
+      example: ''
+      value: ''

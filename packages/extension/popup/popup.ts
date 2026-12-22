@@ -56,7 +56,11 @@ async function refresh(): Promise<void> {
     chrome.storage.session.get([STORAGE_KEYS.CONN_STATUS, STORAGE_KEYS.COMPAT_ISSUE]),
     chrome.storage.local.get(STORAGE_KEYS.ENABLED),
   ]);
-  render(l[STORAGE_KEYS.ENABLED] === true, s[STORAGE_KEYS.CONN_STATUS] as string | undefined, s[STORAGE_KEYS.COMPAT_ISSUE] as string | undefined);
+  render(
+    l[STORAGE_KEYS.ENABLED] === true,
+    s[STORAGE_KEYS.CONN_STATUS] as string | undefined,
+    s[STORAGE_KEYS.COMPAT_ISSUE] as string | undefined,
+  );
 }
 
 async function init(): Promise<void> {

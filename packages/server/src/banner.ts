@@ -35,7 +35,10 @@ export const CLEARTEXT_WARNING =
 const isWildcard = (h: string) => h === '0.0.0.0' || h === '::';
 
 function mcpAdd(url: string, token?: string): string {
-  return `claude mcp add --transport http browser-ext-agent ${url}` + (token ? ` --header "Authorization: Bearer ${token}"` : '');
+  return (
+    `claude mcp add --transport http browser-ext-agent ${url}` +
+    (token ? ` --header "Authorization: Bearer ${token}"` : '')
+  );
 }
 
 /** "What to paste where" block printed after startup. Pure — tested. */
@@ -90,8 +93,13 @@ function buildBannerBody(b: BannerInput): string[] {
       cmd(mcpAdd(`http://${primary}:${b.port}${b.mcpPath}`, b.token)),
     );
     if (remoteHosts.length > 1) {
-      const others = b.lan.slice(1).map((l) => `${l.address} (${l.iface})`).join(', ');
-      L.push(`      This machine has ${remoteHosts.length} LAN IPs — if the agent cannot reach ${primary} (${b.lan[0]!.iface}), use: ${others}`);
+      const others = b.lan
+        .slice(1)
+        .map((l) => `${l.address} (${l.iface})`)
+        .join(', ');
+      L.push(
+        `      This machine has ${remoteHosts.length} LAN IPs — if the agent cannot reach ${primary} (${b.lan[0]!.iface}), use: ${others}`,
+      );
     }
     L.push('', '  3. Agent on this machine:');
   } else {

@@ -33,8 +33,12 @@ describe('prepareScenarioForSave (R8)', () => {
   it('rejects refs, unsupported actions, missing targets', () => {
     const withRef = { ...search, steps: [{ action: 'click', params: { ref: 'e12' } }] };
     expect(code(() => prepareScenarioForSave(withRef))).toBe('INVALID_PARAMS');
-    expect(code(() => prepareScenarioForSave({ ...search, steps: [{ action: 'tab_select', params: { tabId: 1 } }] }))).toBe('INVALID_PARAMS');
-    expect(code(() => prepareScenarioForSave({ ...search, steps: [{ action: 'click', params: {} }] }))).toBe('INVALID_PARAMS');
+    expect(
+      code(() => prepareScenarioForSave({ ...search, steps: [{ action: 'tab_select', params: { tabId: 1 } }] })),
+    ).toBe('INVALID_PARAMS');
+    expect(code(() => prepareScenarioForSave({ ...search, steps: [{ action: 'click', params: {} }] }))).toBe(
+      'INVALID_PARAMS',
+    );
   });
 
   it('rejects bad names and declared params no step uses', () => {
@@ -78,7 +82,9 @@ describe('attach_files steps (D52)', () => {
     expect(() => prepareScenarioForSave(step({ paths: ['a.png'] }))).toThrow(/target/);
     expect(() => prepareScenarioForSave(step({ target: { role: 'textbox' } }))).toThrow(/paths/);
     expect(() =>
-      prepareScenarioForSave(step({ paths: ['a.png'], target: { role: 'textbox' }, files: [{ name: 'a', mime: 'x', b64: 'AA' }] })),
+      prepareScenarioForSave(
+        step({ paths: ['a.png'], target: { role: 'textbox' }, files: [{ name: 'a', mime: 'x', b64: 'AA' }] }),
+      ),
     ).toThrow(/never file contents/);
     const tooMany = Array.from({ length: ATTACH_LIMITS.maxFiles + 1 }, () => 'a.png');
     expect(() => prepareScenarioForSave(step({ paths: tooMany, target: { role: 'textbox' } }))).toThrow(/at most/);

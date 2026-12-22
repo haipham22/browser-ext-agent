@@ -12,7 +12,9 @@ export const MAX_SECRET_HASHES = 200;
 
 // saved scenarios (R8, D42): storage.local survives browser restarts
 export const scenarios = createScenarioStore({
-  load: async () => (await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS] as Record<string, SavedScenario> | undefined ?? {},
+  load: async () =>
+    ((await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS] as
+      Record<string, SavedScenario> | undefined) ?? {},
   save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIOS]: all }),
   wasTypedIntoSecret: async (text) => (await secretHashes()).includes(await sha256Hex(text)),
   sensitivePatterns: () => compilePatterns(swState.secretConfig),
@@ -20,12 +22,17 @@ export const scenarios = createScenarioStore({
 
 // checkpointed scenario runs (R9, D44): storage.local so a browser restart mid-run still shows up
 export const runs = createRunJournal({
-  load: async () => (await chrome.storage.local.get(STORAGE_KEYS.SCENARIO_RUNS))[STORAGE_KEYS.SCENARIO_RUNS] as RunRecord[] | undefined ?? [],
+  load: async () =>
+    ((await chrome.storage.local.get(STORAGE_KEYS.SCENARIO_RUNS))[STORAGE_KEYS.SCENARIO_RUNS] as
+      RunRecord[] | undefined) ?? [],
   save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIO_RUNS]: all }),
 });
 
 export async function secretHashes(): Promise<string[]> {
-  return (await chrome.storage.session.get(STORAGE_KEYS.SENSITIVE_TYPED))[STORAGE_KEYS.SENSITIVE_TYPED] as string[] | undefined ?? [];
+  return (
+    ((await chrome.storage.session.get(STORAGE_KEYS.SENSITIVE_TYPED))[STORAGE_KEYS.SENSITIVE_TYPED] as
+      string[] | undefined) ?? []
+  );
 }
 
 /** D8: remember (as a hash) what went into a secret field so it can never be saved in a scenario. */

@@ -10,7 +10,9 @@ type Vm = { createContext(o: object): object; runInContext(code: string, ctx: ob
 const vm = (await import(/* @vite-ignore */ ['node', 'vm'].join(':'))) as Vm;
 
 /** Host with fake offscreen: `worker` gets every start/reply the host sends; `emit` plays the Worker. */
-function setup(exec: (cmd: Command) => Promise<LocalResponse> = async (c) => ({ ok: true, result: { did: c.action } })) {
+function setup(
+  exec: (cmd: Command) => Promise<LocalResponse> = async (c) => ({ ok: true, result: { did: c.action } }),
+) {
   const sent: ToOffscreen[] = [];
   const executed: Command[] = [];
   const cancelled: string[] = [];
@@ -48,9 +50,19 @@ describe('R14 browser_script host (D76)', () => {
     expect(t.isOpen()).toBe(true);
     expect(t.started()).toMatchObject({ scriptId: 'S1', start: { code: 'x', sleepCap: 60_000 } });
     // a forged session in the params is replaced by the script's own
-    t.host.onEvent('S1', { type: 'call', id: 1, name: 'click', params: JSON.stringify({ target: { text: 'Go' }, session: 'other' }) });
+    t.host.onEvent('S1', {
+      type: 'call',
+      id: 1,
+      name: 'click',
+      params: JSON.stringify({ target: { text: 'Go' }, session: 'other' }),
+    });
     await tick();
-    expect(t.executed[0]).toMatchObject({ id: 'S1#1', action: 'click', params: { target: { text: 'Go' }, tabId: 7, session: 'sess-a' }, run: { runId: 'r1', step: 0 } });
+    expect(t.executed[0]).toMatchObject({
+      id: 'S1#1',
+      action: 'click',
+      params: { target: { text: 'Go' }, tabId: 7, session: 'sess-a' },
+      run: { runId: 'r1', step: 0 },
+    });
     expect(t.replies()[0]).toMatchObject({ type: 'reply', id: 1, ok: true, value: JSON.stringify({ did: 'click' }) });
     t.host.onEvent('S1', { type: 'log', line: 'hello' });
     t.host.onEvent('S1', { type: 'done', ok: true, result: JSON.stringify({ n: 1 }) });
@@ -149,7 +161,13 @@ function fakeWorker() {
 describe('R14 worker runtime (D76)', () => {
   it('runs the code, proxies browser calls and packs the result', async () => {
     const w = fakeWorker();
-    w.deliver({ type: 'start', code: 'const n = await browser.click({ ref: "e1" }); log("got", n); return { n, f: typeof fetch };', methods: ['click'], sleepCap: 1000, max: 20000 });
+    w.deliver({
+      type: 'start',
+      code: 'const n = await browser.click({ ref: "e1" }); log("got", n); return { n, f: typeof fetch };',
+      methods: ['click'],
+      sleepCap: 1000,
+      max: 20000,
+    });
     await tick();
     const call = w.posted.find((m) => m.type === 'call')!;
     expect(call).toMatchObject({ name: 'click', params: JSON.stringify({ ref: 'e1' }) });

@@ -5,7 +5,14 @@ import { OWNED_ACTIONS } from './tab-owners.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
-import { blockedDomains, getActiveTabId, getAllowBackground, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
+import {
+  blockedDomains,
+  getActiveTabId,
+  getAllowBackground,
+  getPageTabId,
+  isBlockedDomain,
+  resolvePageTab,
+} from './page-tabs.js';
 import { PageError, configLoaded, focus, openedTabs, swState, tabOwners } from './sw-state.js';
 import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
@@ -18,7 +25,16 @@ import { sha256Hex } from './scenario-store.js';
 // wait_for) run without it so they do not flash the debugging banner
 // not screenshot: a capture taken right after focus emulation flips the tab's visibility sometimes
 // never returns (R5 E2E: 1 of 4), while a plain capture of a hidden tab returned 4 of 4
-export const FOCUS_ACTIONS = new Set(['click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'eval_js', 'attach_files']);
+export const FOCUS_ACTIONS = new Set([
+  'click',
+  'type',
+  'press',
+  'select_option',
+  'set_checked',
+  'scroll',
+  'eval_js',
+  'attach_files',
+]);
 
 /** R5 (D46): an input action aimed at an allowed background tab runs with focus emulation. */
 export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise<unknown> {
@@ -37,7 +53,10 @@ const TAB_LEVEL_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'tab_select'
 async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
   const tab = await chrome.tabs.get(await getPageTabId(p));
   if ([tab.url, tab.pendingUrl].some((u) => u?.startsWith('chrome-extension:'))) {
-    throw new PageError('PAGE_NOT_ACCESSIBLE', 'the popup and side panel belong to the user, not to the agent (not performed)');
+    throw new PageError(
+      'PAGE_NOT_ACCESSIBLE',
+      'the popup and side panel belong to the user, not to the agent (not performed)',
+    );
   }
 }
 
@@ -50,8 +69,7 @@ export async function guardTab(action: string, p: Record<string, unknown>): Prom
   let tabId: number;
   if (action === 'handle_dialog' || action === 'tab_select' || action === 'tab_close') {
     tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
-  }
-  else tabId = await getPageTabId(p);
+  } else tabId = await getPageTabId(p);
   assertTabAllowed(await chrome.tabs.get(tabId), swState.secretConfig.blockedDomains);
 }
 
@@ -75,7 +93,11 @@ export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown>
   if (state !== 'ok' && state !== 'stopped' && state !== 'interrupted') {
     throw new PageError('INVALID_PARAMS', 'run_end state must be ok | stopped | interrupted');
   }
-  return runs.end(typeof p.runId === 'string' ? p.runId : '', state, typeof p.reason === 'string' ? p.reason : undefined);
+  return runs.end(
+    typeof p.runId === 'string' ? p.runId : '',
+    state,
+    typeof p.reason === 'string' ? p.reason : undefined,
+  );
 }
 
 const tabList: RouteHandler = async () => tabListView(await chrome.tabs.query({}), blockedDomains());
@@ -114,7 +136,8 @@ const runList: RouteHandler = async () => runs.list();
 
 const evalTopFrame: RouteHandler = async (_cmd, p, signal) => {
   // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
-  if (p.frameId != null && p.frameId !== 0) throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
+  if (p.frameId != null && p.frameId !== 0)
+    throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
   return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
 };
 
@@ -164,11 +187,19 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   wait_for: waitFor,
   scroll: async (cmd, p, signal) => {
     const direction = typeof p.direction === 'string' ? p.direction : '';
-    if (!SCROLL_DIRECTIONS.has(direction)) throw new PageError('INVALID_PARAMS', 'direction must be up, down, left or right (not performed)');
-    if (p.method === 'key' && (direction === 'left' || direction === 'right')) throw new PageError('INVALID_PARAMS', 'method "key" scrolls up/down only (not performed)');
+    if (!SCROLL_DIRECTIONS.has(direction))
+      throw new PageError('INVALID_PARAMS', 'direction must be up, down, left or right (not performed)');
+    if (p.method === 'key' && (direction === 'left' || direction === 'right'))
+      throw new PageError('INVALID_PARAMS', 'method "key" scrolls up/down only (not performed)');
     // one container (wide table, sidebar): the wheel would hit whatever sits at the viewport centre
     if (p.ref !== undefined || p.target !== undefined) return pageCommand(cmd.id, cmd.action, p, signal);
-    return trustedScroll(await getPageTabId(p), direction, p.amount as number | undefined, p.method as string | undefined, signal);
+    return trustedScroll(
+      await getPageTabId(p),
+      direction,
+      p.amount as number | undefined,
+      p.method as string | undefined,
+      signal,
+    );
   },
 };
 
@@ -182,9 +213,14 @@ export const expectDeps: ExpectDeps = {
 };
 
 /** R13 (D62): arm the expected navigation/popup before the click/press is dispatched. */
-export async function expecting(p: Record<string, unknown>, signal: AbortSignal, dispatch: () => Promise<unknown>): Promise<unknown> {
+export async function expecting(
+  p: Record<string, unknown>,
+  signal: AbortSignal,
+  dispatch: () => Promise<unknown>,
+): Promise<unknown> {
   const kind = p.expect as ExpectKind | undefined;
-  if (kind !== undefined && !EXPECT_KINDS.includes(kind)) throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
+  if (kind !== undefined && !EXPECT_KINDS.includes(kind))
+    throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
   const tabId = kind ? await getPageTabId(p) : 0;
   const spec = { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined };
   if (kind !== 'popup') return withExpect(expectDeps, spec, signal, dispatch);
@@ -216,7 +252,10 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
     if (cmd.action === 'tab_select') await assertMayFocus(p.tabId as number, session);
     const direct = cmd.action === 'tab_close' || cmd.action === 'tab_select';
-    tabOwners.claim(direct ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p), session);
+    tabOwners.claim(
+      direct ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p),
+      session,
+    );
   }
   const handler = COMMAND_ROUTES[cmd.action];
   const result = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);

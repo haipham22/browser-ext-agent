@@ -32,7 +32,10 @@ function withoutFileBytes(p: Record<string, unknown>): Record<string, unknown> {
   return { ...p, files };
 }
 
-export function summarizeParams(p: Record<string, unknown> | undefined, redact: (s: string) => string = same): Record<string, unknown> {
+export function summarizeParams(
+  p: Record<string, unknown> | undefined,
+  redact: (s: string) => string = same,
+): Record<string, unknown> {
   return (clipDeep(withoutFileBytes(p ?? {}), redact) as Record<string, unknown>) ?? {};
 }
 
@@ -44,7 +47,10 @@ export const TYPED_MASK = '•••';
  * only after the page answered `sensitive` false and the target does not look
  * secret by name (D49).
  */
-export function maskTypedText(action: string, p: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+export function maskTypedText(
+  action: string,
+  p: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
   if (action !== 'type' || p?.text == null) return p;
   return { ...p, text: TYPED_MASK };
 }
@@ -88,7 +94,8 @@ const TARGET_FIELDS: Array<(p: Record<string, unknown>) => string | null> = [
 export function targetOf(p: Record<string, unknown> | undefined): string {
   if (!p) return '';
   if (p.url) return fmt(asText(p.url).replace(/^https?:\/\//, ''), 100);
-  const scenario = (p.scenario as { name?: unknown } | undefined)?.name ?? (typeof p.name === 'string' ? p.name : undefined);
+  const scenario =
+    (p.scenario as { name?: unknown } | undefined)?.name ?? (typeof p.name === 'string' ? p.name : undefined);
   if (scenario != null) return `scenario "${fmt(scenario, 60)}"`;
   const parts = TARGET_FIELDS.map((fn) => fn(p)).filter((x): x is string => x !== null);
   if (p.tabId != null && parts.length === 0) parts.push(`tab ${fmt(p.tabId, 20)}`);
@@ -102,7 +109,13 @@ export function summarizeResult(action: string, result: unknown): string {
     if (typeof r.dataUrl === 'string') return `image ${Math.round((r.dataUrl.length * 3) / 4 / 1024)} KB`;
     if (action === 'snapshot' && typeof r.outline === 'string') {
       const lines = r.outline.split('\n');
-      return `${lines.length} lines\n` + lines.slice(0, 3).map((l) => clip(l, 120)).join('\n');
+      return (
+        `${lines.length} lines\n` +
+        lines
+          .slice(0, 3)
+          .map((l) => clip(l, 120))
+          .join('\n')
+      );
     }
   }
   if (result === undefined) return '';

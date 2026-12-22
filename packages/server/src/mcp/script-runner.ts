@@ -1,4 +1,9 @@
-import { ExtAgentError, SCRIPT_LIMITS, type RunEndState, type ScriptRunResult } from '@haipham22/browser-ext-agent-shared';
+import {
+  ExtAgentError,
+  SCRIPT_LIMITS,
+  type RunEndState,
+  type ScriptRunResult,
+} from '@haipham22/browser-ext-agent-shared';
 import { beginRun, codeOf, finishRun } from './scenario-runner.js';
 import type { ToolCtx } from './tool-helpers.js';
 
@@ -34,15 +39,26 @@ function parsed(v: unknown): unknown {
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** the script was (maybe) running when its answer was lost: its calls may have acted on the page */
-const LOST_ANSWER_CODES: ReadonlySet<string> = new Set(['COMMAND_TIMEOUT', 'COMMAND_CANCELLED', 'EXTENSION_NOT_CONNECTED', 'EXTENSION_NOT_ENABLED']);
+const LOST_ANSWER_CODES: ReadonlySet<string> = new Set([
+  'COMMAND_TIMEOUT',
+  'COMMAND_CANCELLED',
+  'EXTENSION_NOT_CONNECTED',
+  'EXTENSION_NOT_ENABLED',
+]);
 
 async function execute(ctx: ToolCtx, code: string, o: ScriptOptions, runId: string | null): Promise<ScriptRunResult> {
   const timeoutMs = Math.min(o.timeoutMs ?? SCRIPT_LIMITS.defaultTimeoutMs, SCRIPT_LIMITS.maxTimeoutMs);
   try {
-    if (o.signal.aborted) throw new ExtAgentError('COMMAND_CANCELLED', 'the agent aborted the call before the script started');
+    if (o.signal.aborted)
+      throw new ExtAgentError('COMMAND_CANCELLED', 'the agent aborted the call before the script started');
     const reply = await ctx.send(
       'script_run',
-      { code, timeoutMs, ...(o.tabId !== undefined ? { tabId: o.tabId } : {}), ...(runId ? { journal: { runId, step: 0 } } : {}) },
+      {
+        code,
+        timeoutMs,
+        ...(o.tabId !== undefined ? { tabId: o.tabId } : {}),
+        ...(runId ? { journal: { runId, step: 0 } } : {}),
+      },
       { timeoutMs: timeoutMs + ANSWER_MARGIN_MS },
     );
     return reply.result as ScriptRunResult;
@@ -61,7 +77,9 @@ function endState(r: ScriptRunResult): RunEndState {
 function hintFor(r: ScriptRunResult, code: string): string | undefined {
   if (!r.ok) {
     const noDom = /\b(document|window|location) is not defined/.test(r.error ?? '');
-    return noDom ? 'the script has no DOM — read the page with browser.eval(expression) or browser.snapshot()' : undefined;
+    return noDom
+      ? 'the script has no DOM — read the page with browser.eval(expression) or browser.snapshot()'
+      : undefined;
   }
   const noReturn = r.result == null && !/\breturn\b/.test(code);
   return noReturn ? 'the script returned nothing — end it with return <value> to get data back' : undefined;

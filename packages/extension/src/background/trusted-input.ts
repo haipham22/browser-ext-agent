@@ -72,7 +72,10 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
     onAbort = (): void => {
       // a busy loop keeps the page frozen after a detach: stop the script itself first, detach after (dogfood)
       terminating = true;
-      void chrome.debugger.sendCommand(target, 'Runtime.terminateExecution').catch(() => undefined).finally(release);
+      void chrome.debugger
+        .sendCommand(target, 'Runtime.terminateExecution')
+        .catch(() => undefined)
+        .finally(release);
       reject(new PageError('COMMAND_CANCELLED', 'eval_js cancelled — the page script was terminated'));
     };
   });
@@ -88,23 +91,29 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
     });
     const guarded = openDialogs.guard(tabId, evaluation).catch((e: unknown) => {
       if (Date.now() - started >= EVAL_TIMEOUT_MS - 50) {
-        throw new PageError('EVAL_FAILED', `the expression ran ${EVAL_TIMEOUT_MS / 1000}s and was terminated (busy loop?) — the page is responsive again`);
+        throw new PageError(
+          'EVAL_FAILED',
+          `the expression ran ${EVAL_TIMEOUT_MS / 1000}s and was terminated (busy loop?) — the page is responsive again`,
+        );
       }
       const reason = e instanceof Error ? e.message : JSON.stringify(e);
       if (/reference chain|returned by value|serializ/i.test(reason)) {
-        throw new PageError('EVAL_FAILED', 'the expression ran, but its value cannot be sent as JSON (circular, or too deep) — return plain data');
+        throw new PageError(
+          'EVAL_FAILED',
+          'the expression ran, but its value cannot be sent as JSON (circular, or too deep) — return plain data',
+        );
       }
       throw e;
     });
-    const r = (await Promise.race([guarded, aborted])) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } };
+    const r = (await Promise.race([guarded, aborted])) as {
+      result?: { value?: unknown };
+      exceptionDetails?: { exception?: { description?: string } };
+    };
     if (r.exceptionDetails) {
-      throw new PageError(
-        'EVAL_FAILED',
-        r.exceptionDetails.exception?.description ?? 'unknown JS error',
-      );
+      throw new PageError('EVAL_FAILED', r.exceptionDetails.exception?.description ?? 'unknown JS error');
     }
     const v = r.result?.value;
-    return withHandledDialog(tabId, started, { value: typeof v === 'string' ? v : JSON.stringify(v) ?? 'undefined' });
+    return withHandledDialog(tabId, started, { value: typeof v === 'string' ? v : (JSON.stringify(v) ?? 'undefined') });
   } finally {
     signal.removeEventListener('abort', onAbort);
     if (!terminating) release();
@@ -116,7 +125,10 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
  * (Shopee variations, captcha-protected flows) ignore synthetic .click()
  * from content scripts. Gets coordinates from content script then dispatches.
  */
-export async function trustedClick(p: { ref?: unknown; target?: unknown; tabId?: unknown }, signal: AbortSignal): Promise<unknown> {
+export async function trustedClick(
+  p: { ref?: unknown; target?: unknown; tabId?: unknown },
+  signal: AbortSignal,
+): Promise<unknown> {
   const tabId = await getPageTabId(p);
   const started = Date.now();
   // like an untrusted click: the next command must not reach the page this click is leaving
@@ -130,7 +142,11 @@ async function addressOf(tabId: number): Promise<string | undefined> {
   return tab.pendingUrl || tab.url;
 }
 
-async function clickAtElement(tabId: number, p: { ref?: unknown; target?: unknown }, signal: AbortSignal): Promise<object> {
+async function clickAtElement(
+  tabId: number,
+  p: { ref?: unknown; target?: unknown },
+  signal: AbortSignal,
+): Promise<object> {
   const target = { tabId };
   // attach FIRST: the debugging banner shifts the page — coords measured
   // before attach would be stale by the time the click lands
@@ -149,7 +165,8 @@ async function clickAtElement(tabId: number, p: { ref?: unknown; target?: unknow
     // last point where nothing was dispatched yet — cancelled here = not performed
     if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the click was dispatched');
     // the coordinates belong to the page they were measured on
-    if ((await addressOf(tabId)) !== address) throw new PageError('COMMAND_CANCELLED', 'the page was replaced before the click (not performed)');
+    if ((await addressOf(tabId)) !== address)
+      throw new PageError('COMMAND_CANCELLED', 'the page was replaced before the click (not performed)');
     await chrome.debugger.sendCommand(target, CDP_MOUSE, {
       type: 'mouseMoved',
       x: coords.x,
@@ -244,7 +261,8 @@ export async function trustedScroll(
     await new Promise((r) => setTimeout(r, 150));
     const after = await readScroll(target, axis);
     const moved = after !== before;
-    const note = 'the page did not move; a scrollable area at the centre of the viewport may have — pass its ref or target to scroll it on purpose';
+    const note =
+      'the page did not move; a scrollable area at the centre of the viewport may have — pass its ref or target to scroll it on purpose';
     return { [axis]: after, before, moved, method: method ?? 'wheel', ...(moved || method === 'key' ? {} : { note }) };
   } finally {
     release();

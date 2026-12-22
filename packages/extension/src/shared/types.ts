@@ -70,9 +70,7 @@ export interface DialogNotice {
   message: string;
 }
 
-export type CommandResult =
-  | { ok: true; result: unknown }
-  | { ok: false; error: { code: string; message: string } };
+export type CommandResult = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
 export interface SecretConfigMessage {
   type: 'config_updated';

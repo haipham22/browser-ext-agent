@@ -17,7 +17,8 @@ const PARENT_ORIGIN = new URL(location.href).origin;
 const workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));
 const workers = new Map<string, Worker>();
 
-const up = (scriptId: string, msg: unknown): void => window.parent.postMessage({ kind: 'worker', scriptId, msg }, PARENT_ORIGIN);
+const up = (scriptId: string, msg: unknown): void =>
+  window.parent.postMessage({ kind: 'worker', scriptId, msg }, PARENT_ORIGIN);
 
 function start(scriptId: string, startMsg: Record<string, unknown>): void {
   workers.get(scriptId)?.terminate();

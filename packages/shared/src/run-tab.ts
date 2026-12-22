@@ -34,7 +34,11 @@ export class RunTabs {
   tabFor(action: string): number | undefined {
     if (TABLESS_ACTIONS.has(action)) return undefined;
     if (action === 'navigate') return this.asked === undefined ? undefined : this.open.at(-1);
-    if (this.lost) throw new ExtAgentError('TAB_NOT_FOUND', 'the tab this run worked on is closed — navigate or select a tab first (not performed)');
+    if (this.lost)
+      throw new ExtAgentError(
+        'TAB_NOT_FOUND',
+        'the tab this run worked on is closed — navigate or select a tab first (not performed)',
+      );
     return this.open.at(-1);
   }
 

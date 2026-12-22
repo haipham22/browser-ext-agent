@@ -63,9 +63,7 @@ describe('bridge', () => {
     client.on('message', (data) => {
       const cmd = JSON.parse(String(data));
       if (cmd.action === 'tab_list') {
-        client.send(
-          JSON.stringify({ id: cmd.id, ok: true, result: { tabs: [{ id: 1 }] } }),
-        );
+        client.send(JSON.stringify({ id: cmd.id, ok: true, result: { tabs: [{ id: 1 }] } }));
       }
     });
     const r = await send('tab_list');
@@ -95,7 +93,6 @@ describe('bridge', () => {
     client.close();
   });
 });
-
 
 describe('peer proxy', () => {
   it('owner forwards the extension response unwrapped to a peer', async () => {
@@ -162,7 +159,10 @@ describe('extension socket replacement', () => {
     const aClosed = new Promise<number>((r) => a.on('close', (code) => r(code)));
     // A never answers: its command stays pending until B replaces it
     // catch now: the rejection lands while we wait for B to open
-    const pendingOnA = send('snapshot', {}).then(() => null, (e: Error) => e);
+    const pendingOnA = send('snapshot', {}).then(
+      () => null,
+      (e: Error) => e,
+    );
     await new Promise((r) => setTimeout(r, 20));
 
     const b = extSocket();
@@ -199,7 +199,10 @@ describe('extension socket replacement', () => {
 
 describe('cancellation (R4)', () => {
   /** Fake extension that never answers but records every frame it receives. */
-  async function silentExtension(): Promise<{ client: WebSocket; frames: Array<{ id: string; action: string; params: Record<string, unknown> }> }> {
+  async function silentExtension(): Promise<{
+    client: WebSocket;
+    frames: Array<{ id: string; action: string; params: Record<string, unknown> }>;
+  }> {
     const client = extSocket();
     const frames: Array<{ id: string; action: string; params: Record<string, unknown> }> = [];
     client.on('message', (d) => frames.push(JSON.parse(String(d))));
@@ -233,7 +236,9 @@ describe('cancellation (R4)', () => {
     const cmd = frames.find((f) => f.action === 'wait_for')!;
     expect(frames.filter((f) => f.action === 'cancel').map((f) => f.params.id)).toEqual([cmd.id]);
     // an already-aborted signal never reaches the extension
-    await expect(send('click', { ref: 'e1' }, { signal: ac.signal })).rejects.toMatchObject({ code: 'COMMAND_CANCELLED' });
+    await expect(send('click', { ref: 'e1' }, { signal: ac.signal })).rejects.toMatchObject({
+      code: 'COMMAND_CANCELLED',
+    });
     expect(frames.some((f) => f.action === 'click')).toBe(false);
     client.close();
   });
@@ -261,7 +266,9 @@ describe('cancellation (R4)', () => {
 });
 
 describe('capabilities handshake (R7)', () => {
-  async function server(onEvent?: (e: ExtensionEvent, d?: string) => void): Promise<ReturnType<typeof makeSendCommand>> {
+  async function server(
+    onEvent?: (e: ExtensionEvent, d?: string) => void,
+  ): Promise<ReturnType<typeof makeSendCommand>> {
     port = nextPort++;
     ws = new WsServer(port, 'localhost', undefined, 3000, onEvent, undefined, EXPECTED);
     await ws.waitForListening();
@@ -285,7 +292,10 @@ describe('capabilities handshake (R7)', () => {
 
   it('older extension within the protocol range works; a missing action fails only that command', async () => {
     const send = await server();
-    const client = extSocket({ implementationRevision: 'unknown', actions: COMMAND_ACTIONS.filter((a) => a !== 'wait_for') });
+    const client = extSocket({
+      implementationRevision: 'unknown',
+      actions: COMMAND_ACTIONS.filter((a) => a !== 'wait_for'),
+    });
     const seen = answerAll(client);
     await new Promise((r) => client.on('open', r));
     await settle();

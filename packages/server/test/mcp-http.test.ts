@@ -27,7 +27,11 @@ async function start(): Promise<number> {
   const ref: { ws: WsServer | null } = { ws: null };
   const makeServer = () => {
     const s = new McpServer({ name: 'test', version: '0' }, { capabilities: { tools: {} } });
-    registerTools(s, { send: (a, p, o) => makeSendCommand(ref.ws!)(a, p, o), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
+    registerTools(s, {
+      send: (a, p, o) => makeSendCommand(ref.ws!)(a, p, o),
+      attachDirs: () => [],
+      attachInbox: async () => '/tmp/bea-test-inbox',
+    });
     return s;
   };
   server = new WsServer(port, 'localhost', TOKEN, 2000, () => {}, createMcpHttpHandler({ token: TOKEN, makeServer }));
@@ -55,7 +59,13 @@ async function fakeExtension(port: number): Promise<WebSocket> {
   ext.on('message', (data) => {
     const cmd = JSON.parse(String(data));
     if (cmd.action === 'tab_list') {
-      ext.send(JSON.stringify({ id: cmd.id, ok: true, result: [{ id: 7, title: 'Example', url: 'https://example.com', active: true }] }));
+      ext.send(
+        JSON.stringify({
+          id: cmd.id,
+          ok: true,
+          result: [{ id: 7, title: 'Example', url: 'https://example.com', active: true }],
+        }),
+      );
     }
   });
   await new Promise((r) => ext.on('open', r));
@@ -66,7 +76,12 @@ const post = (port: number, headers: Record<string, string>, path = '/mcp') =>
   fetch(`http://localhost:${port}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '0' } } }),
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '0' } },
+    }),
   });
 
 describe('MCP over HTTP', () => {

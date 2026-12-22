@@ -151,13 +151,20 @@ export interface FoundElement {
 }
 
 /** Every match of a target (R15, D64) — `[]` when none; the agent picks, nothing is acted on. */
-export function findAll(p: Record<string, unknown>, redact: (s: string) => string): { total: number; matches: FoundElement[] } {
+export function findAll(
+  p: Record<string, unknown>,
+  redact: (s: string) => string,
+): { total: number; matches: FoundElement[] } {
   const parsed = targetSchema.safeParse(p.target);
   if (!parsed.success) throw new Error(`INVALID_PARAMS: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
   // visible first, by the same test click's pre-check uses — a hidden-first list is useless on link-heavy pages (dogfood)
   const shown = (el: Element): boolean => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true }));
+    return (
+      r.width > 0 &&
+      r.height > 0 &&
+      (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true }))
+    );
   };
   const found = findTarget(parsed.data)
     .map((el) => ({ el, vis: shown(el) }))
