@@ -1,29 +1,18 @@
-import { COMMAND_ACTIONS, type Command, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
+import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
 import { type ActivityEntry, STORAGE_KEYS } from '../shared/types.js';
 import { CLOSE_DISABLED, type ConnStatus, type SocketLike, createConnection } from './connection.js';
-import { createActivityLog, shouldLog } from './activity-log.js';
+import { createActivityLog } from './activity-log.js';
 import { createCommandQueue } from './command-queue.js';
+import { createCommandPipeline } from './command-pipeline.js';
 import { compilePatterns, redactText } from '../content/redact.js';
 import { getActiveTabId } from './page-tabs.js';
-import { debuggers, swState, tabOwners } from './sw-state.js';
+import { debuggers, swState } from './sw-state.js';
 import { routeWithFocus } from './command-routes.js';
 import { listenUiMessages } from './sw-messages.js';
-import {
-  forActivityLog,
-  getEnabled,
-  handleApplyConfig,
-  laneFor,
-  outcomeOf,
-  rememberIfSecretTyped,
-  openScriptDoc,
-  pinnedTab,
-  toCommandError,
-  withFollowUpSnapshot,
-  withTabId,
-} from './sw-routing.js';
+import { getEnabled, openScriptDoc } from './sw-routing.js';
 import { syncEarlyCapture } from './early-capture.js';
 import { runs } from './sw-stores.js';
-import { type LocalResponse, createScriptHost } from './script-host.js';
+import { createScriptHost } from './script-host.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -64,7 +53,7 @@ const conn = createConnection({
       token: (o[STORAGE_KEYS.EXT_TOKEN] as string | undefined) ?? '',
     };
   },
-  onMessage: (raw) => void handleServerMessage(raw),
+  onMessage: (raw) => void pipeline.handleServerMessage(raw),
   // describes the LOADED build so the server can detect a not-reloaded extension (R7)
   hello: () => JSON.stringify(capabilitiesFrame(__BEA_REVISION__, COMMAND_ACTIONS)),
   onStatus: (status: ConnStatus) => {
@@ -87,106 +76,18 @@ const conn = createConnection({
   log: console,
 });
 
-/** Server-internal frames, never answered: true when cmd was one of them. */
-async function handleInternalFrame(cmd: Command): Promise<boolean> {
-  switch (cmd.action) {
-    case 'apply_config':
-      await handleApplyConfig(cmd);
-      return true;
-    case 'session_end':
-      if (typeof cmd.params?.session === 'string') tabOwners.release(cmd.params.session);
-      return true;
-    case 'cancel':
-      // server gave up (timeout / agent abort): skip if queued, stop waits if running
-      queue.cancel(typeof cmd.params?.id === 'string' ? cmd.params.id : '');
-      return true;
-    case 'compat_status':
-      // R28: connected, but every tool call fails EXTENSION_OUTDATED — the popup shows why
-      if (String(cmd.id).startsWith('compat-') && typeof cmd.params?.issue === 'string') {
-        await chrome.storage.session.set({
-          [STORAGE_KEYS.CONN_STATUS]: 'outdated',
-          [STORAGE_KEYS.COMPAT_ISSUE]: cmd.params.issue.slice(0, 300),
-        });
-      }
-      return true;
-    default:
-      return false;
-  }
-}
-
-/** One command through the whole pipeline: lane, journal, route, activity log. Never throws. */
-async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
-  let response: LocalResponse & { id: string };
-  const logId = shouldLog(cmd.action) ? activity.start(await forActivityLog(cmd)) : null;
-  let journaled = false;
-  try {
-    const lane = await laneFor(cmd);
-    const pin = pinnedTab(cmd, lane);
-    const { followUpSnapshot, ...actionParams } = cmd.params ?? {};
-    const routed = { ...cmd, params: pin === undefined ? actionParams : { ...actionParams, tabId: pin } };
-    const result = withTabId(
-      await queue.run(
-        cmd.id,
-        lane,
-        async (signal) => {
-          if (cmd.run) {
-            // R9: intent is on disk before the step touches the page
-            await runs.intent(cmd.run);
-            journaled = true;
-          }
-          if (cmd.action === 'script_run') return scriptHost.run(cmd, signal);
-          const acted = await routeWithFocus(routed, signal);
-          return followUpSnapshot && typeof followUpSnapshot === 'object'
-            ? withFollowUpSnapshot(cmd, acted, followUpSnapshot as Record<string, unknown>, pin, signal)
-            : acted;
-        },
-        { first: cmd.action === 'snapshot' && cmd.params?.followUp === true },
-      ),
-      pin,
-    );
-    const outcome = outcomeOf(cmd, result);
-    // the step already acted on the page: a journal write failure must not turn it into an error
-    if (journaled) await runs.result(cmd.run!, outcome.ok).catch((err) => console.error(JOURNAL_LOG, err));
-    response = { id: cmd.id, ok: true, result };
-    await rememberIfSecretTyped(cmd, result);
-    if (logId) activity.finish(logId, outcome);
-  } catch (e) {
-    const error = toCommandError(e);
-    response = { id: cmd.id, ok: false, error };
-    if (logId) activity.finish(logId, { ok: false, error: error.message });
-    if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error(JOURNAL_LOG, err));
-  }
-  return response;
-}
-
-async function handleServerMessage(raw: string): Promise<void> {
-  let cmd: Command;
-  try {
-    cmd = JSON.parse(raw) as Command;
-  } catch {
-    return;
-  }
-  if (await handleInternalFrame(cmd)) return;
-  const answer = execute(cmd);
-  if (cmd.action === 'script_run') {
-    scriptAnswers.add(answer);
-    void answer.finally(() => scriptAnswers.delete(answer));
-  }
-  conn.send(JSON.stringify(await answer));
-}
-
-/** script_run commands whose answer is not sent yet: a switch-off lets them answer before the socket closes (R44) */
-const scriptAnswers = new Set<Promise<unknown>>();
-
-async function answerScriptsBeforeClose(): Promise<void> {
-  if (scriptAnswers.size === 0) return;
-  scriptHost.stopAll('EXTENSION_NOT_ENABLED: the user switched the extension off while the script ran');
-  // the answers are sent by handleServerMessage, which awaited them first
-  await Promise.race([Promise.allSettled(scriptAnswers), new Promise((r) => setTimeout(r, 2000))]);
-}
+const pipeline = createCommandPipeline({
+  queue,
+  activity,
+  runs,
+  route: routeWithFocus,
+  runScript: (cmd, signal) => scriptHost.run(cmd, signal),
+  stopScripts: (reason) => scriptHost.stopAll(reason),
+  send: (frame) => conn.send(frame),
+});
 
 const scriptHost = createScriptHost({
-  exec: execute,
+  exec: (cmd) => pipeline.execute(cmd),
   cancel: (id) => queue.cancel(id),
   activeTab: () => getActiveTabId().catch(() => undefined),
   send: async (m) => {
@@ -223,7 +124,7 @@ async function syncConnection(userGesture: boolean): Promise<void> {
   const enabled = await getEnabled();
   syncEarlyCapture(enabled).catch((e: unknown) => console.error('[bea] early console capture:', e));
   if (!enabled) {
-    await answerScriptsBeforeClose();
+    await pipeline.answerScriptsBeforeClose();
     conn.disconnect(CLOSE_DISABLED, 'disabled by user');
     return;
   }
