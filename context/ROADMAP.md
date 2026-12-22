@@ -59,6 +59,7 @@ last_reviewed: "2026-12-22"
 | R40 | `browser_eval` value cut at 20000 chars with the total size and a slice hint (both extension and CDP paths) | D90 |
 | R47 | Scenario steps and `browser.<method>` script calls refuse unknown params up front, naming the key and the known ones `[next-ext]` | D91 |
 | R42 | Plain clicks wait 0.5 s (not 2 s) for a navigation to start; typing without submit does not wait at all `[next-ext]` | D92 |
+| R41 | A wrong token never shows "connected" first; a URL or token typed in the popup is kept when the popup closes without leaving the field `[next-ext]` | D93 |
 
 ## 2. Backlog
 
@@ -70,7 +71,6 @@ check this list before every extension release and clear the tag once shipped.
 | R37 | An action result says when its snapshot shows a different page than the one acted on (tab navigated meanwhile) | Dogfood round 2 (user-rushed): a type result carried another page's outline | `[next-ext]` |
 | R38 | Screenshot masking inside shadow DOM (and patterns split over text nodes) | D83 | `[next-ext]` |
 | R39 | Console logs and exceptions from page load (capture starts at document_idle today) | Dogfood round 3: an empty log on a page that warned while loading | `[next-ext]` |
-| R41 | A wrong token logs "connected" before "unauthorized"; a token typed without leaving the field is lost when the popup closes | Dogfood round 3 (user-picky) | `[next-ext]` |
 | R44 | `browser_find` says when a match is covered; a script cut off by a switch-off returns the calls it finished | Dogfood round 3 | `[next-ext]` |
 | R46 | A call without `tabId` goes to the session's own tab, or the result names the tab (with background tabs on, one agent clicked in the other agent's tab after its 60 s claim ran out) | Dogfood round 3 (P-SECOND-SESSION) | `[next-ext]` |
 | R48 | Vertical inner scrollers get a marker with their ref, like sideways ones; the activity log names the agent session | Dogfood round 3 | `[next-ext]` |

@@ -109,6 +109,20 @@ async function init(): Promise<void> {
 
   urlInput.addEventListener('change', () => void save(true));
   tokenInput.addEventListener('change', () => void save(true));
+  // R41: closing the popup fires no 'change', so a value typed without leaving the field was lost
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  for (const input of [urlInput, tokenInput]) {
+    input.addEventListener('input', () => {
+      clearTimeout(typing);
+      typing = setTimeout(() => void save(true), 600);
+    });
+  }
+  // closed within the pause: save what is there now
+  window.addEventListener('pagehide', () => {
+    if (typing === undefined) return;
+    clearTimeout(typing);
+    void save(true);
+  });
 
   // toggle = single consent gesture: save server-url/token before connecting;
   // sendMessage -> SW syncConnection (storage change alone does not trigger SW)
