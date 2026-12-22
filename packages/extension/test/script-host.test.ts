@@ -36,7 +36,7 @@ function setup(exec: (cmd: Command) => Promise<LocalResponse> = async (c) => ({ 
   return { host, sent, executed, cancelled, started, replies, isOpen: () => docOpen };
 }
 
-const cmd = (params: Record<string, unknown>, id = 'S1'): Command => ({ id, action: 'script_run', params }) as Command;
+const cmd = (params: Record<string, unknown>, id = 'S1'): Command => ({ id, action: 'script_run', params });
 const live = () => new AbortController().signal;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 

@@ -27,10 +27,10 @@ function startServer(args: string[]) {
   const child = spawn(process.execPath, [BIN, '--port', String(port), ...args], { stdio: ['pipe', 'ignore', 'pipe'] });
   running.push(child);
   let stderr = '';
-  child.stderr!.on('data', (d: Buffer) => (stderr += String(d)));
+  child.stderr.on('data', (d: Buffer) => (stderr += String(d)));
   const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`server on port ${port} not ready; stderr:\n${stderr}`)), 20_000);
-    child.stderr!.on('data', (d: Buffer) => {
+    child.stderr.on('data', (d: Buffer) => {
       if (String(d).includes('MCP ready')) {
         clearTimeout(timer);
         resolve();
@@ -49,7 +49,7 @@ describe('D60 — stdio server lifecycle follows the MCP client', () => {
   it('stdio mode: when stdin closes the process exits cleanly', async () => {
     const s = startServer([]);
     await s.ready;
-    s.child.stdin!.end(); // the MCP client went away
+    s.child.stdin.end(); // the MCP client went away
     const { code } = await s.exit;
     expect(code).toBe(0);
     expect(s.stderr()).toContain('stdin closed');
@@ -58,7 +58,7 @@ describe('D60 — stdio server lifecycle follows the MCP client', () => {
   it('--http mode: stdin stays closed and the daemon keeps running', async () => {
     const s = startServer(['--http']);
     await s.ready;
-    s.child.stdin!.end(); // stdin is closed from the start in daemon mode — must not kill it
+    s.child.stdin.end(); // stdin is closed from the start in daemon mode — must not kill it
     const outcome = await Promise.race([s.exit.then(() => 'exited' as const), new Promise((r) => setTimeout(() => r('alive' as const), 2_500))]);
     expect(outcome).toBe('alive');
     s.child.kill(); // graceful shutdown (SIGTERM handled) -> exit code 0

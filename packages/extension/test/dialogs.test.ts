@@ -18,7 +18,7 @@ describe('debugger pool (R6)', () => {
     expect(detach).not.toHaveBeenCalled();
     r2();
     expect(detach).toHaveBeenCalledTimes(1);
-    await (await pool.acquire(1))();
+    (await pool.acquire(1))();
     expect(attach).toHaveBeenCalledTimes(2);
   });
 

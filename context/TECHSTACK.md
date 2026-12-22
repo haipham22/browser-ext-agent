@@ -2,7 +2,7 @@
 type: techstack
 tier: T0
 status: DRAFT
-last_reviewed: "2026-12-21"
+last_reviewed: "2026-12-22"
 ---
 
 # TECHSTACK — browser-ext-agent
@@ -35,6 +35,7 @@ last_reviewed: "2026-12-21"
 | Bundler | esbuild | 0.28 | Bundle server (1 file) + extension 6 entries (extension unminified, zod Function sinks inert — D67) |
 | Store gate | storecheck (exact) + scripts/check-store-bundle.mjs | 0.1.0 | CI cws job, before upload (D67) |
 | Test runner | vitest | 4.1 | ESM-native, nhanh |
+| Lint / format | ESLint + typescript-eslint (type-aware) · Prettier | 10 / 8 · 3 | Catches unawaited promises, one code style (D88) |
 | Database | none | — | Server stateless |
 | Deploy | npm publish (server); Chrome Web Store sau (extension) | — | D12 |
 
@@ -66,6 +67,9 @@ node >= 20 (dev: 24) · typescript 5.7 · zod 4.6 · ws 8.18 ·
 | `pnpm dev:server` | Chạy server (TS trực tiếp, node strip-types) | ✅ |
 | `pnpm build` | Typecheck + bundle cả workspace | ✅ |
 | `pnpm test` | vitest across all 3 packages (194 tests) | ✅ |
+| `pnpm lint` | ESLint on the whole repo | ✅ |
+| `pnpm format` / `pnpm format:check` | Prettier write / check (Markdown excluded) | ✅ |
+| `make check` | lint + format check + extension typecheck + tests | ✅ |
 | `node packages/server/release/index.js` | Chạy bin đúng như `npx` sẽ chạy | ✅ |
 | `node packages/server/make-bin.mjs` | Bundle `packages/server/bin/mcp.js` (not committed, D39); also run by root `prepare` on `pnpm install` and on `npx github:...` installs | ✅ |
 | `pnpm --filter extension exec node compile.mjs` | Bundle extension → `packages/extension/release/` (load unpacked) | ✅ |
@@ -91,4 +95,5 @@ Full list in `deployment/.env.example`.
 |---|---|---|
 | 2026-11-27 | Created from template | — |
 | 2026-11-27 | Điền stack thật sau lần dựng v1 | Code v1 tồn tại |
+| 2026-12-22 | Add ESLint + Prettier (D88) | ROADMAP R45 |
 | 2026-12-21 | Add `SERVER_VERSION` env override for the peer version handshake (D60) | Server 0.5.1 handover |

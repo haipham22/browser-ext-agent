@@ -135,7 +135,7 @@ async function clickAtElement(tabId: number, p: { ref?: unknown; target?: unknow
   // attach FIRST: the debugging banner shifts the page — coords measured
   // before attach would be stale by the time the click lands
   const release = await debuggers.acquire(tabId);
-  let clickedRef = '';
+  let clickedRef: string;
   try {
     const address = await addressOf(tabId);
     const reply = (await sendToPage(tabId, {
@@ -197,7 +197,7 @@ async function turnWheel(target: chrome.debugger.Debuggee, deltaX: number, delta
     expression: 'JSON.stringify({w: innerWidth, h: innerHeight})',
     returnByValue: true,
   })) as { result?: { value?: string } };
-  const { w = 800, h = 600 } = JSON.parse(dims.result?.value ?? '{}');
+  const { w = 800, h = 600 } = JSON.parse(dims.result?.value ?? '{}') as { w?: number; h?: number };
   await chrome.debugger.sendCommand(target, CDP_MOUSE, {
     type: 'mouseWheel',
     x: Math.round(w / 2),

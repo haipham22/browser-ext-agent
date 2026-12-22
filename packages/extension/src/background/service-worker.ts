@@ -1,5 +1,5 @@
 import { COMMAND_ACTIONS, type Command, ExtAgentError, capabilitiesFrame, secretConfigSchema, wireMessage } from '@haipham22/browser-ext-agent-shared';
-import { type DialogNotice, STORAGE_KEYS } from '../shared/types.js';
+import { type ActivityEntry, type DialogNotice, STORAGE_KEYS } from '../shared/types.js';
 import { CLOSE_DISABLED, type ConnStatus, type SocketLike, createConnection } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { CancelledError, createCommandQueue } from './command-queue.js';
@@ -68,12 +68,12 @@ async function getEnabled(): Promise<boolean> {
 const activity = createActivityLog({
   // the side panel shows params/results: same sensitivePatterns as page text (A5)
   redact: (s) => redactText(s, compilePatterns(swState.secretConfig)),
-  load: async () => (await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] ?? [],
+  load: async () => (await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] as ActivityEntry[] | undefined ?? [],
   save: (entries) => chrome.storage.session.set({ [STORAGE_KEYS.ACTIVITY_LOG]: entries }),
 });
 
 function setBadge(on: boolean): void {
-  chrome.action.setBadgeText({ text: on ? 'ON' : '' });
+  void chrome.action.setBadgeText({ text: on ? 'ON' : '' });
 }
 
 let prevConnStatus: ConnStatus | null = null;
@@ -84,8 +84,8 @@ const conn = createConnection({
   getEndpoint: async () => {
     const o = await chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]);
     return {
-      url: o[STORAGE_KEYS.SERVER_URL] || 'ws://localhost:8765',
-      token: o[STORAGE_KEYS.EXT_TOKEN] ?? '',
+      url: (o[STORAGE_KEYS.SERVER_URL] as string | undefined) || 'ws://localhost:8765',
+      token: (o[STORAGE_KEYS.EXT_TOKEN] as string | undefined) ?? '',
     };
   },
   onMessage: (raw) => void handleServerMessage(raw),

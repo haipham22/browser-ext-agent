@@ -8,6 +8,8 @@ test:
 	pnpm test
 
 check:
+	pnpm lint
+	pnpm format:check
 	pnpm --filter @haipham22/browser-ext-agent-extension exec tsc --noEmit
 	pnpm test
 

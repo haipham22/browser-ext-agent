@@ -102,7 +102,7 @@ export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promis
         o = observe(spec);
       } catch (e) {
         signal.removeEventListener('abort', onAbort);
-        reject(e);
+        reject(e instanceof Error ? e : new Error(String(e)));
         return;
       }
       if (o.done) {

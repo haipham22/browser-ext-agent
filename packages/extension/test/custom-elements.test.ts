@@ -28,7 +28,7 @@ describe('R23 clip-aware viewport', () => {
     const boxes: Record<string, [number, number]> = { side: [100, 300], in: [120, 140], out: [400, 420], up: [20, 40] };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const [top, bottom] = boxes[this.id] ?? [0, 0];
-      return { x: 0, y: top, top, bottom, left: 0, right: 100, width: 100, height: bottom - top, toJSON: () => ({}) } as DOMRect;
+      return { x: 0, y: top, top, bottom, left: 0, right: 100, width: 100, height: bottom - top, toJSON: () => ({}) };
     });
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
       (el: Element) => ({ overflowX: 'visible', overflowY: el.id === 'side' ? 'auto' : 'visible' }) as CSSStyleDeclaration,

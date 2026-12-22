@@ -9,7 +9,7 @@ const GUARDS = { blockedSelectors: ['.blocked'], sensitivePatterns: [] };
 function stubInteractableDom(): void {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     x: 10, y: 10, width: 100, height: 24, top: 10, left: 10, bottom: 34, right: 110, toJSON: () => ({}),
-  } as DOMRect);
+  });
   Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true });
 }
 
