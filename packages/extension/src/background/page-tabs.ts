@@ -13,6 +13,11 @@ import { PageError, swState } from './sw-state.js';
 export async function resolvePageTab(p: Record<string, unknown>): Promise<PageTabChoice> {
   const activeId = await getActiveTabId();
   const requested = p.tabId;
+  // R51: the front tab of ANOTHER window (a popup window from expect:"popup", OAuth) is on screen, not a background tab
+  if (typeof requested === 'number' && requested !== activeId) {
+    const tab = await chrome.tabs.get(requested).catch(() => null);
+    if (tab?.active) return { tabId: requested, background: false };
+  }
   const background = requested != null && requested !== activeId;
   const allowed = background && (await getAllowBackground());
   const exists =
@@ -36,8 +41,18 @@ export async function getAllowBackground(): Promise<boolean> {
   return o[STORAGE_KEYS.BACKGROUND_TABS] === true;
 }
 
+/**
+ * The tab untargeted page commands act on: the front tab of the last focused NORMAL window. A popup window
+ * (window.open(…, 'popup')) left focused used to take every untargeted call, even right after navigate
+ * opened a tab elsewhere (R51); its tab is still reachable by tabId (resolvePageTab).
+ */
 export async function getActiveTabId(): Promise<number> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const win = await Promise.resolve()
+    .then(() => chrome.windows.getLastFocused({ windowTypes: ['normal'] }))
+    .catch(() => undefined);
+  const [tab] = await chrome.tabs.query(
+    win?.id !== undefined ? { active: true, windowId: win.id } : { active: true, currentWindow: true },
+  );
   if (!tab?.id) throw new PageError('NOT_ACTIVATED', 'no active tab');
   return tab.id;
 }

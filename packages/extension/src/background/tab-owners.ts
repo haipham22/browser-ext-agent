@@ -46,7 +46,7 @@ export function createTabOwners(now: () => number = Date.now, idleMs = OWNER_IDL
     if (o && o.session !== session && t - o.at < idleMs) {
       throw new ExtAgentError(
         'TAB_OWNED',
-        `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; it frees ${Math.ceil((idleMs - (t - o.at)) / 1000)}s after that session's last action (a restarted agent counts as a new session), or open your own tab (browser_tab_new)`,
+        `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; it frees ${Math.ceil((idleMs - (t - o.at)) / 1000)}s after that session's last action (a restarted agent counts as a new session); with background tabs on in the extension popup you can open your own tab (browser_tab_new) and pass its tabId`,
       );
     }
   };

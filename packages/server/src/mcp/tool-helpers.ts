@@ -84,9 +84,11 @@ export async function withSnapshot(
 ): Promise<{ content: TextContent[] }> {
   let snap: { result?: unknown } | null = null;
   let missing = '(empty page — nothing visible to outline)';
-  // R37: snapshot the tab the action reported, not whatever is active now — unless it opened one to go on with
+  // R37: snapshot the tab the action reported, or the tab it opened to go on with (R51: a popup window's tab is
+  // not "the active tab" any more, so it is named explicitly)
   const r = (result ?? {}) as { tabId?: unknown; openedTab?: unknown };
-  const tabId = params.tabId ?? (r.openedTab === undefined && typeof r.tabId === 'number' ? r.tabId : undefined);
+  const reported = typeof r.openedTab === 'number' ? r.openedTab : r.tabId;
+  const tabId = params.tabId ?? (typeof reported === 'number' ? reported : undefined);
   try {
     snap = await ctx.send('snapshot', { ...params, tabId });
   } catch (e) {

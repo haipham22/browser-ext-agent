@@ -25,6 +25,8 @@ export interface ExpectDeps {
   get(tabId: number): Promise<TabInfo>;
   onUpdated: Listener<[number, { status?: string; url?: string }, TabInfo]>;
   onCreated: Listener<[TabInfo]>;
+  /** R56: the acting tab closing ends the wait at once (window.close() on submit waited the full timeout) */
+  onRemoved?: Listener<[number]>;
   isBlocked: (url: string) => boolean;
   /** true when the page in tabId opened this tab */
   openedBy(tab: TabInfo, tabId: number): boolean;
@@ -115,8 +117,18 @@ export function armExpect(
       dispose();
       reject(deps.fail('COMMAND_CANCELLED', `expect ${kind} cancelled — the action may already have run`));
     };
+    const onRemoved = (id: number): void => {
+      // a popup already opened keeps the wait going even if its opener closes (OAuth windows)
+      if (id !== tabId || (watched !== tabId && watched !== null)) return;
+      dispose();
+      resolve({ tabClosed: true });
+    };
     deps.onUpdated.addListener(onUpdated);
     cleanups.push(() => deps.onUpdated.removeListener(onUpdated));
+    if (deps.onRemoved) {
+      deps.onRemoved.addListener(onRemoved);
+      cleanups.push(() => deps.onRemoved?.removeListener(onRemoved));
+    }
     if (kind === 'popup') {
       deps.onCreated.addListener(onCreated);
       cleanups.push(() => deps.onCreated.removeListener(onCreated));

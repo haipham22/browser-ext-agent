@@ -16,11 +16,11 @@ function ctxRecording(): { ctx: ToolCtx; sent: Array<Record<string, unknown> | u
 }
 
 describe('R37 snapshot follows the tab the action reported', () => {
-  it('uses result.tabId when the call had none, keeps an explicit tabId, ignores it when a tab was opened', async () => {
+  it('uses result.tabId when the call had none, keeps an explicit tabId, follows the tab it opened', async () => {
     const { ctx, sent } = ctxRecording();
     await withSnapshot(ctx, { frameId: undefined }, { clicked: 'e1', tabId: 7 });
     await withSnapshot(ctx, { tabId: 3 }, { clicked: 'e1', tabId: 7 });
     await withSnapshot(ctx, {}, { clicked: 'e1', tabId: 7, openedTab: 9 });
-    expect(sent.map((p) => p?.tabId)).toEqual([7, 3, undefined]);
+    expect(sent.map((p) => p?.tabId)).toEqual([7, 3, 9]);
   });
 });
