@@ -17,6 +17,7 @@ type Updated = (id: number, change: { status: string }) => void;
 const updated = new Set<Updated>();
 let tabs: Tab[] = [];
 let scroll = 0;
+let nextId = 9;
 /** the page's answer to a content-script message */
 let answer: (msg: { action: string }) => unknown = () => ({ ok: true, result: {} });
 const cdp: Array<{ method: string; params: Params }> = [];
@@ -39,9 +40,10 @@ const fakeChrome = {
       if (!tab) return Promise.reject(new Error(`No tab with id: ${id}.`));
       return Promise.resolve(tab);
     },
-    create: (o: { url?: string }) => {
-      const tab = { id: 9, windowId: 1, active: true, status: 'complete', url: o.url ?? 'chrome://newtab/' };
-      tabs = [...tabs.map((t) => ({ ...t, active: false })), tab];
+    create: (o: { url?: string; active?: boolean }) => {
+      const active = o.active !== false;
+      const tab = { id: nextId++, windowId: 1, active, status: 'complete', url: o.url ?? 'chrome://newtab/' };
+      tabs = [...tabs.map((t) => (active ? { ...t, active: false } : t)), tab];
       return Promise.resolve(tab);
     },
     update: (id: number) => {
@@ -98,6 +100,7 @@ beforeEach(() => {
     { id: 2, windowId: 1, active: false, url: 'https://b.example/' },
   ];
   scroll = 1000;
+  nextId = 9;
   loaded = {};
   cdp.length = 0;
 });
@@ -122,6 +125,32 @@ describe('command routes', () => {
   ])('does not open %s', async (url) => {
     await expect(route('tab_new', { url })).rejects.toMatchObject({ code: 'INVALID_URL' });
     await expect(route('navigate', { url })).rejects.toMatchObject({ code: 'INVALID_URL' });
+    expect(tabs).toHaveLength(2);
+  });
+
+  it("R50: a session does not push another live session's front tab into the background", async () => {
+    await route('click', { ref: 'e1', session: 'aaa' }); // session aaa claims the front tab 1
+    await expect(route('tab_new', { url: 'https://c.example/', session: 'bbb' })).rejects.toMatchObject({
+      code: 'TAB_OWNED',
+    });
+    expect(tabs.find((t) => t.active)?.id).toBe(1);
+    await chrome.storage.local.set({ backgroundTabs: true });
+    const r = (await route('tab_new', { url: 'https://c.example/', session: 'bbb' })) as {
+      active: boolean;
+      note: string;
+    };
+    expect(r).toMatchObject({ id: 9, active: false });
+    expect(r.note).toMatch(/opened in the background/);
+    expect(tabs.find((t) => t.active)?.id).toBe(1);
+    await chrome.storage.local.set({ backgroundTabs: false });
+    // the owner itself may still open tabs in front
+    expect(await route('tab_new', { session: 'aaa' })).toMatchObject({ active: true });
+  });
+
+  it("dogfood r4: a relative URL never opens the extension's own page", async () => {
+    // refused before any tab opens (the blocked-domain check sees an unparseable URL first)
+    await expect(route('navigate', { url: 'popup.html' })).rejects.toThrow();
+    await expect(route('tab_new', { url: 'popup.html' })).rejects.toThrow();
     expect(tabs).toHaveLength(2);
   });
 

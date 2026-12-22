@@ -53,6 +53,8 @@ export async function navigate(
   url: string,
   tabId: number | undefined,
   signal: AbortSignal,
+  // R50: a new tab opened while another agent drives the front one must not push that one to the background
+  openActive = true,
 ): Promise<{ tabId?: number; title?: string; url?: string; httpStatus?: number }> {
   // Chrome silently drops top-level data:/javascript: navigations from an extension: the call waited 15 s and reported the OLD page (dogfood)
   assertOpenable(url);
@@ -63,7 +65,7 @@ export async function navigate(
   if (tabId) {
     tab = await chrome.tabs.update(tabId, { url });
   } else {
-    tab = await chrome.tabs.create({ url, active: true });
+    tab = await chrome.tabs.create({ url, active: openActive });
   }
   if (!tab.id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
   const loaded = await waitTabComplete(tab.id, 15_000, signal, url);

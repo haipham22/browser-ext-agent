@@ -8,6 +8,7 @@ function fakeTabs() {
   const tabs = new Map<number, Tab>();
   const updated = new Set<(id: number, c: { status?: string; url?: string }, t: Tab) => void>();
   const created = new Set<(t: Tab) => void>();
+  const removed = new Set<(id: number) => void>();
   const deps: ExpectDeps = {
     get: (id) => {
       const t = tabs.get(id);
@@ -16,6 +17,7 @@ function fakeTabs() {
     },
     onUpdated: { addListener: (f) => updated.add(f), removeListener: (f) => updated.delete(f) },
     onCreated: { addListener: (f) => created.add(f), removeListener: (f) => created.delete(f) },
+    onRemoved: { addListener: (f) => removed.add(f), removeListener: (f) => removed.delete(f) },
     isBlocked: (u) => u.includes('bank.example'),
     openedBy: (tab, tabId) => tab.openerTabId === tabId,
     fail: (code, msg) => new Error(`${code}: ${msg}`),
@@ -29,7 +31,11 @@ function fakeTabs() {
     tabs.set(t.id!, t);
     for (const f of [...created]) f(t);
   };
-  return { deps, tabs, update, create, listeners: () => updated.size + created.size };
+  const remove = (id: number): void => {
+    tabs.delete(id);
+    for (const f of [...removed]) f(id);
+  };
+  return { deps, tabs, update, create, remove, listeners: () => updated.size + created.size + removed.size };
 }
 
 const signal = () => new AbortController().signal;
@@ -100,5 +106,20 @@ describe('R13 popup via window.open', () => {
     const q = withExpect(g.deps, { kind: 'popup', tabId: 1, timeoutMs: 60 }, signal(), () => Promise.resolve({}));
     g.create({ id: 6, openerTabId: 1, status: 'complete', url: 'about:blank' });
     expect(await q).toMatchObject({ popup: { tabId: 6, url: 'about:blank' } });
+  });
+
+  it('R56: the acting tab closing ends a navigation or popup wait at once with tabClosed', async () => {
+    for (const kind of ['navigation', 'popup'] as const) {
+      const f = fakeTabs();
+      f.tabs.set(1, { id: 1, url: 'https://a.test/', status: 'complete' });
+      const t0 = Date.now();
+      const r = await withExpect(f.deps, { kind, tabId: 1, timeoutMs: 5000 }, signal(), () => {
+        setTimeout(() => f.remove(1), 10);
+        return Promise.resolve({ clicked: 'e1' });
+      });
+      expect(r).toMatchObject({ clicked: 'e1', tabClosed: true });
+      expect(Date.now() - t0).toBeLessThan(1000);
+      expect(f.listeners()).toBe(0);
+    }
   });
 });
