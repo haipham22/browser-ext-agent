@@ -2,7 +2,7 @@ import { targetSchema, type Target } from '@haipham22/browser-ext-agent-shared';
 
 import { accessibleName, ariaRole, isInteractive, isVisible, oneLine } from './a11y.js';
 import { registerRef, resolveRef } from './refs.js';
-import { viewPos } from './snapshot-scope.js';
+import { makeViewPos } from './snapshot-scope.js';
 
 /**
  * Element lookup for page actions (ROADMAP R1): a snapshot ref, or a semantic
@@ -148,6 +148,8 @@ export interface FoundElement {
   rect: { x: number; y: number; w: number; h: number };
   visible: boolean;
   inViewport: boolean;
+  /** on screen, but another element (overlay, modal) is on top: a click fails ELEMENT_OBSCURED (R44) */
+  covered: boolean;
 }
 
 /** Every match of a target (R15, D64) — `[]` when none; the agent picks, nothing is acted on. */
@@ -169,15 +171,18 @@ export function findAll(
   const found = findTarget(parsed.data)
     .map((el) => ({ el, vis: shown(el) }))
     .sort((a, b) => Number(b.vis) - Number(a.vis));
+  const posOf = makeViewPos({ occlusion: true });
   const matches = found.slice(0, MAX_FOUND).map(({ el, vis }) => {
     const r = el.getBoundingClientRect();
+    const pos = posOf(el);
     return {
       ref: registerRef(el),
       role: ariaRole(el),
       name: redact(accessibleName(el)).slice(0, 80),
       rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
       visible: vis,
-      inViewport: viewPos(el) === 'in',
+      inViewport: pos === 'in' || pos === 'covered',
+      covered: pos === 'covered',
     };
   });
   return { total: found.length, matches };

@@ -57,7 +57,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     'browser_find',
     {
       description:
-        'List EVERY element matching a target — {role, name} / {text} / {selector}, exact:false = case-insensitive substring — as {total, matches:[{ref, role, name, rect:{x,y,w,h}, visible, inViewport}]} (first 50; [] when none). Read-only: nothing is clicked. Use it when a target is AMBIGUOUS_TARGET or to count/compare rows, then act on the ref you chose.',
+        'List EVERY element matching a target — {role, name} / {text} / {selector}, exact:false = case-insensitive substring — as {total, matches:[{ref, role, name, rect:{x,y,w,h}, visible, inViewport, covered}]} (first 50; [] when none). Read-only: nothing is clicked. Use it when a target is AMBIGUOUS_TARGET or to count/compare rows, then act on the ref you chose.',
       inputSchema: {
         target: targetSchema,
         tabId: z.number().int().optional(),

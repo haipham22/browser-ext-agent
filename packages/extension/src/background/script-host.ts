@@ -277,7 +277,15 @@ export function createScriptHost(deps: ScriptHostDeps) {
     }
   }
 
-  return { run, onEvent, active: () => runs.size };
+  /** R44: the user switched the extension off — every running script ends now and answers with its trace. */
+  function stopAll(error: string): void {
+    for (const r of runs.values()) {
+      if (r.inflight.size > 0) r.unknownOutcome ??= error;
+      r.settle({ ok: false, error });
+    }
+  }
+
+  return { run, onEvent, stopAll, active: () => runs.size };
 }
 
 export type ScriptHost = ReturnType<typeof createScriptHost>;
