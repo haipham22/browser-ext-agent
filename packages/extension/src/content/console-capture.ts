@@ -9,7 +9,7 @@ import {
   LOG_DATASET_KEY,
   LOG_EVENT,
   LOG_LEVELS,
-  MAX_LOG_TEXT,
+  clipLog,
   parsePageLogFrame,
   type LogEntry,
 } from './console-channel.js';
@@ -27,16 +27,21 @@ interface CaptureState {
   installed: boolean;
   capturing: boolean;
   since: string | null;
+  /** entries pushed out of the ring buffer since capture started (R55) */
+  dropped: number;
 }
 const KEY = '__beaConsoleCapture';
 const g = globalThis as unknown as Record<string, CaptureState | undefined>;
-const state: CaptureState = (g[KEY] ??= { buffer: [], installed: false, capturing: false, since: null });
+const state: CaptureState = (g[KEY] ??= { buffer: [], installed: false, capturing: false, since: null, dropped: 0 });
 const buffer = state.buffer;
 
 function push(e: LogEntry): void {
   if (!state.capturing) return;
   buffer.push(e);
-  if (buffer.length > MAX_ENTRIES) buffer.shift();
+  if (buffer.length > MAX_ENTRIES) {
+    buffer.shift();
+    state.dropped++;
+  }
 }
 
 function pushOwn(level: LogEntry['level'], args: unknown[]): void {
@@ -50,9 +55,8 @@ function pushOwn(level: LogEntry['level'], args: unknown[]): void {
         return String(a);
       }
     })
-    .join(' ')
-    .slice(0, MAX_LOG_TEXT);
-  push({ ts: Date.now(), level, text, source: 'extension' });
+    .join(' ');
+  push({ ts: Date.now(), level, text: clipLog(text), source: 'extension' });
 }
 
 function install(): void {
@@ -93,6 +97,9 @@ export function stopCapture(): void {
 
 /** When capture was switched on: logs written before (while the page loaded) are not in the buffer. */
 export const capturingSince = (): string | null => (state.capturing ? state.since : null);
+
+/** R55: how many older entries the 500-entry buffer pushed out — they are gone, not "never logged" */
+export const droppedEntries = (): number => state.dropped;
 
 export function getLogs(filter: { level?: string; since?: number }): LogEntry[] {
   return buffer.filter((e) => (!filter.level || e.level === filter.level) && (!filter.since || e.ts > filter.since));

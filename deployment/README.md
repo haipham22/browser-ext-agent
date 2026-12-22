@@ -16,3 +16,14 @@ hand and never guess a startup order.
 
 Seed data is a prerequisite for testing, not an afterthought. Seed from the
 sample-data section of `context/PRD.md` so tests exercise realistic data.
+
+## Local seed (R61)
+
+With a server running (`npx browser-ext-agent --http`, extension connected):
+
+    node deployment/local/seed/seed.mjs [http://localhost:8765/mcp] [8811] [bearer-token]
+
+It serves `deployment/local/seed/checkout.html` on 127.0.0.1:8811 (a checkout form, a 40-item inner scroll list,
+a delayed `role=status` confirmation, a load-time console warning) and saves the scenario `seed-checkout`
+(param `name`) so a manual or dogfood test starts with a page and a saved flow. The staging inbox is per MCP
+session, so files are staged by each test itself.

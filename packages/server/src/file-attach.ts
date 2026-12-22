@@ -56,7 +56,10 @@ async function openInsideAllowed(
     throw refused(`${p}: no such file`);
   }
   // the error never echoes the resolved path: it could reveal the layout outside the allowed set
-  if (!allowed.some((d) => insideDir(real, d))) throw refused(`${p}: outside the allowed folders / inbox`);
+  if (!allowed.some((d) => insideDir(real, d)))
+    throw refused(
+      `${p}: outside the allowed folders / inbox — call browser_attach_inbox, copy the file into that folder and pass its name`,
+    );
   let fh: FileHandle;
   try {
     fh = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -76,7 +79,10 @@ async function readOneAttachment(
     if (process.platform === 'linux') {
       // re-check the opened fd so a parent dir swap after realpath cannot escape the inbox
       const opened = await realpath(`/proc/self/fd/${fh.fd}`);
-      if (!allowed.some((d) => insideDir(opened, d))) throw refused(`${p}: outside the allowed folders / inbox`);
+      if (!allowed.some((d) => insideDir(opened, d)))
+        throw refused(
+          `${p}: outside the allowed folders / inbox — call browser_attach_inbox, copy the file into that folder and pass its name`,
+        );
     }
     const st = await fh.stat();
     if (!st.isFile()) throw refused(`${p}: not a regular file`);

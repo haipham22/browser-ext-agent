@@ -67,6 +67,9 @@ last_reviewed: "2026-12-22"
 | R44 | `browser_find` matches carry `covered`; a script cut off by a switch-off answers with the calls it finished `[next-ext]` | D97 |
 | R48 | Entries cut off in a vertical inner scroller get a marker with its ref and the scroll call; activity-log rows name the agent session `[next-ext]` | D98 |
 | R38 | Screenshot masking reaches open shadow roots and text split over several elements `[next-ext]` | D99 |
+| R55 | Console buffer reports dropped entries and marks cut ones `[next-ext]` | D102 |
+| R58 | Error texts say what to do: INVALID_PARAMS / WAIT_TIMEOUT wording, inbox hint on ATTACH_REFUSED, replaced-extension reason | D102 |
+| R61 | Local seed: deployment/local/seed (checkout page + seed-checkout scenario) | D102 |
 
 ## 2. Backlog
 
@@ -80,13 +83,10 @@ check this list before every extension release and clear the tag once shipped.
 | R52 | Remaining secret leaks: screenshot CSS ::before / attr() content, placeholders, iframes redirecting onto a blocked domain or nested in srcdoc; snapshot child lines of a split secret; side-panel params showing URLs with typed secrets; scenario_save keeping typed secrets in URLs / extract / eval and param descriptions; browser_eval reads page secrets (document it) | Dogfood round 4 (user-breaker) | `[next-ext]` |
 | R53 | Touch-only widgets (touchstart / pointerType touch) cannot be operated; synthetic clicks report clientX/Y 0,0 | Dogfood round 4 (user-mobile) | `[next-ext]` |
 | R54 | Screenshot size follows the real window, not the page viewport / emulated DPR | Dogfood round 4 (user-mobile) | `[next-ext]` |
-| R55 | Console buffer (500 entries, 500 chars) drops and cuts silently — say how many were dropped / cut | Dogfood round 4 (user-edge) | `[next-ext]` |
 | R56 | expect navigation/popup on a click that closes its own tab waits the full 10 s; a JS redirect later than the 0.5 s grace (D92) returns the old page with no hint | Dogfood round 4 (user-edge, user-rushed) | `[next-ext]` |
 | R57 | Marker truthfulness: a partly visible inner-box item counted as page "omitted above" at scrollY 0; overflow:hidden clipped text and a closed bottom sheet as "scroll down"; find inViewport:true for rows clipped by their scroll box | Dogfood round 4 (user-edge, user-mobile) | `[next-ext]` |
-| R58 | Error text: generic prefixes that mislead ("invalid command params" for a non-editable element), WAIT_TIMEOUT text without what was last seen, no evidence tag on EXTENSION_NOT_CONNECTED for snapshot / scenario / script, ATTACH_REFUSED not pointing to browser_attach_inbox, a replaced extension reported as "check server URL" | Dogfood round 4 (user-newbie, user-picky, user-edge) | |
 | R59 | Untagged raw WS peers bypass TAB_OWNED (D70 residual); a session that closes without DELETE keeps its 60 s claim | Dogfood round 4 (user-breaker, user-rushed) | `[next-ext]` |
 | R60 | type into a page replaced between queueing and dispatch has no page-replaced check (D95 covers trusted clicks only); calls fired together all answer when the last finishes | Dogfood round 4 (user-rushed) | `[next-ext]` |
-| R61 | No seed script for local dogfood data (saved scenario + staged file) | Dogfood round 4 (all wave-2 roles) | |
 
 ## 3. Not taking from upstream
 
