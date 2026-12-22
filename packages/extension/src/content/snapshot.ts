@@ -1,6 +1,7 @@
 import { isSensitiveInput, maskInputValue, redactText, matchesBlockedSelector } from './redact.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
+import { verticalLines } from './inner-scroll-lines.js';
 import { applyBudget, makeViewPos, sideLines, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
@@ -229,8 +230,10 @@ export interface Snapshot {
 function viewportSnapshot(entries: SnapshotEntry[], limit: number): Snapshot {
   const { kept, above, below, covered, side } = viewportFilter(entries);
   const { lines, truncated } = applyBudget(kept, limit);
-  if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
-  if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
+  const vertical = verticalLines(above, below);
+  if (vertical.pageAbove) lines.unshift(`↑ ${vertical.pageAbove} omitted above (scroll up, or scope:"full")`);
+  if (vertical.pageBelow) lines.push(`↓ ${vertical.pageBelow} omitted below (scroll down, or scope:"full")`);
+  lines.push(...vertical.lines);
   lines.push(...sideLines(side));
   if (covered)
     lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
@@ -239,8 +242,8 @@ function viewportSnapshot(entries: SnapshotEntry[], limit: number): Snapshot {
     total: entries.length,
     nextOffset: null,
     scope: 'viewport',
-    omittedAbove: above,
-    omittedBelow: below,
+    omittedAbove: above.length,
+    omittedBelow: below.length,
     omittedCovered: covered,
     omittedSide: side.length,
     truncated,

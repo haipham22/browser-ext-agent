@@ -41,7 +41,9 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
 
 function matches(e: ActivityEntry, q: string): boolean {
   if (!q) return true;
-  return `${e.action} ${toolName(e.action)} ${e.target} ${e.error ?? ''}`.toLowerCase().includes(q);
+  return `${e.action} ${toolName(e.action)} ${e.session ? `agent ${e.session}` : ''} ${e.target} ${e.error ?? ''}`
+    .toLowerCase()
+    .includes(q);
 }
 
 function renderEntry(e: ActivityEntry): HTMLElement {
@@ -52,6 +54,7 @@ function renderEntry(e: ActivityEntry): HTMLElement {
     el('span', 'time', hhmmss(e.ts)),
     el('span', 'st', STATUS_ICON[e.status]),
     el('span', 'action', toolName(e.action)),
+    ...(e.session ? [el('span', 'session', `agent ${e.session}`)] : []),
     el('span', 'target', e.target),
     el('span', 'ms', e.ms != null ? `${e.ms} ms` : ''),
   );

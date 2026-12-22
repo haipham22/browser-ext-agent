@@ -30,6 +30,14 @@ describe('activity log', () => {
     expect(last()[0]).toMatchObject({ status: 'ok', ms: 250, summary: '{"title":"Example"}' });
   });
 
+  it('R48: a row names the MCP session that sent it (short tag), none for stdio', async () => {
+    const { log, last } = setup();
+    log.start({ action: 'click', params: { ref: 'e1', session: 'a1b2c3d4e5f6' } });
+    log.start({ action: 'click', params: { ref: 'e2' } });
+    await log.flush();
+    expect(last().map((e) => e.session)).toEqual(['a1b2', undefined]);
+  });
+
   it('finish with an error marks the row as error', async () => {
     const { log, last } = setup();
     const id = log.start({ action: 'click', params: { ref: 'e12' } });

@@ -33,6 +33,8 @@ export interface ActivityEntry {
   /** one-line description of what the command targets */
   target: string;
   params?: Record<string, unknown>;
+  /** short tag of the MCP session that sent it (HTTP sessions only, D70) — tells two agents apart (R48) */
+  session?: string;
   status: 'running' | 'ok' | 'error' | 'info';
   ms?: number;
   summary?: string;

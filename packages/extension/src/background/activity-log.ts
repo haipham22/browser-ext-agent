@@ -88,6 +88,7 @@ export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
           action: cmd.action,
           target: redact(targetOf(shown)),
           params: summarizeParams(shown, redact),
+          ...(typeof cmd.params?.session === 'string' ? { session: cmd.params.session.slice(0, 4) } : {}),
           status: 'running',
         });
       });
