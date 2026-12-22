@@ -12,8 +12,6 @@ export type SendCommand = (
 
 export interface ToolCtx {
   send: SendCommand;
-  /** --sandbox: register browser_script (D75) */
-  sandbox?: boolean;
   cdpUrl?: string;
   /** the server's blockedDomains — the CDP fallback must honour them too (A4) */
   blockedDomains?: () => readonly string[];

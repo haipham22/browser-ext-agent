@@ -52,6 +52,9 @@ const entries = [
   { in: 'src/content/dialog-main.ts', out: 'dialog-main', format: 'iife' },
   { in: 'popup/popup.ts', out: 'popup' },
   { in: 'sidepanel/sidepanel.ts', out: 'sidepanel' },
+  // browser_script (D76): offscreen relay + the manifest sandbox page that hosts the Worker
+  { in: 'sandbox/offscreen.ts', out: 'offscreen' },
+  { in: 'sandbox/script-sandbox.ts', out: 'script-sandbox', format: 'iife' },
 ];
 
 for (const e of entries) {
@@ -60,5 +63,7 @@ for (const e of entries) {
 copyFileSync('public/manifest.json', `${outdir}/manifest.json`);
 copyFileSync('popup/popup.html', `${outdir}/popup.html`);
 copyFileSync('sidepanel/sidepanel.html', `${outdir}/sidepanel.html`);
+copyFileSync('sandbox/offscreen.html', `${outdir}/offscreen.html`);
+copyFileSync('sandbox/script-sandbox.html', `${outdir}/script-sandbox.html`);
 cpSync('public/icons', `${outdir}/icons`, { recursive: true });
 console.log('extension compiled to', outdir);

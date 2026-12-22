@@ -30,7 +30,7 @@ last_reviewed: "2026-12-21"
 | R10 | `browser_attach_files`: local files from allowed folders into a page (input / paste / drop), zero context cost | D52 |
 | R12 | Viewport-scoped snapshot (`scope`, BFS `limit`, omitted/truncated markers, expand by ref) `[next-ext]` | D61 |
 | R13 | expect `navigation` / `popup` on `browser_click` / `browser_press` `[next-ext]` | D62 |
-| R14 | `browser_script`: agent JS run server-side in `node:vm` over the scenario `ctx.send`, journaled + cancellable | D63 |
+| R14 | `browser_script`: agent JS run in the extension's sandbox page Worker (offscreen document), each call through the normal command pipeline, journaled + cancellable | D63, D76 |
 | R15 | `browser_find`: every match of a semantic target as `{ref, role, name, rect, visible, inViewport}` `[next-ext]` | D64 |
 | R16 | Action evidence `[evidence: NOT_DISPATCHED \| DISPATCHED_UNCONFIRMED]` on single-tool action errors (server-only) | D65 |
 | R17 | MCP `instructions`: version-matched agent guide (`mcp/agent-guide.ts`, 30 lines) | D66 |

@@ -23,7 +23,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const RUN_STEPS_HELP =
   'steps: [{action, params}] using the same actions as the individual tools (navigate/click/type/eval_js/scroll/wait_for/...; snapshot steps return only total entry count, not the outline). extract: optional JS expression evaluated in the active tab at the end (its value is the main payload). stopOnError default true. Steps are never retried — after a failure, look at the page before running again.';
 
-export function registerScenarioTools(server: McpServer, scoped: Scoped, sandbox: boolean): void {
+export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
   server.registerTool(
     'browser_scenario',
     { description: `Run a MULTI-STEP browser flow server-side and return ONLY the extracted data — saves context vs one snapshot per step. ${RUN_STEPS_HELP} Prefer target {role, name} over ref in steps: refs go stale after a navigation inside the flow.`, inputSchema: {
@@ -36,10 +36,10 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped, sandbox
       text(await runSteps(scoped(extra), steps, { extract, tabId, stopOnError, signal: extra.signal })),
   );
 
-  if (sandbox) server.registerTool(
+  server.registerTool(
     'browser_script',
-    { description: `Run JavaScript SERVER-SIDE that drives the browser — for flows a step list cannot express (loops, branches, retry-until, paging through results). The body runs as an async function: use await and return; the returned value (JSON, cut at ${SCRIPT_LIMITS.maxResultChars} chars) is the payload. Globals: log(...) and browser with navigate(p) click(p) type(p) press(p) selectOption(p) setChecked(p) scroll(p) waitFor(p) newTab(p) selectTab(p) frames() find(p) tabs() sleep(ms), snapshot(p) -> outline text, eval(expression) -> value — p = the same params as the matching browser_* tool (e.g. browser.click({target:{role:"button", name:"Next"}})). Runs in a separate locked-down process: no require/process/fs/network/env; killed at timeoutMs. Returns {ok, state, result|error, trace:["click ok 530ms", "click FAIL 6ms: <error>"], runId}. A failed browser call throws inside the script (catch it to branch). Nothing is retried for you: state "interrupted" = a call's outcome is unknown — inspect the page before running again. timeoutMs default ${SCRIPT_LIMITS.defaultTimeoutMs}, max ${SCRIPT_LIMITS.maxTimeoutMs}; after it (or an abort) every further browser call is refused.`, inputSchema: {
-      code: z.string().min(1).max(50_000),
+    { description: `Run JavaScript that drives the browser — for flows a step list cannot express (loops, branches, retry-until, paging through results). The body runs as an async function: use await and return; the returned value (JSON, cut at ${SCRIPT_LIMITS.maxResultChars} chars) is the payload. Globals: log(...) and browser with navigate(p) click(p) type(p) press(p) selectOption(p) setChecked(p) scroll(p) waitFor(p) newTab(p) selectTab(p) frames() find(p) tabs() sleep(ms), snapshot(p) -> outline text, eval(expression) -> value — p = the same params as the matching browser_* tool (e.g. browser.click({target:{role:"button", name:"Next"}})). Runs inside the extension in a sandboxed Worker: no DOM, no chrome.* APIs, no network (fetch/WebSocket blocked), no files; each browser call goes through the same checks as a tool call; killed at timeoutMs. Returns {ok, state, result|error, trace:["click ok 530ms", "click FAIL 6ms: <error>"], runId}. A failed browser call throws inside the script (catch it to branch). Nothing is retried for you: state "interrupted" = a call's outcome is unknown — inspect the page before running again. timeoutMs default ${SCRIPT_LIMITS.defaultTimeoutMs}, max ${SCRIPT_LIMITS.maxTimeoutMs}; after it (or an abort) every further browser call is refused.`, inputSchema: {
+      code: z.string().min(1).max(SCRIPT_LIMITS.maxCodeChars),
       tabId: z.number().int().optional(),
       timeoutMs: z.number().int().min(1000).max(SCRIPT_LIMITS.maxTimeoutMs).optional(),
     } },

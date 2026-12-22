@@ -35,6 +35,10 @@
       "run_at": "document_idle"
     }
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src blob:; connect-src 'none'"
+  },
   "description": "Let your AI agent drive this browser — only while you have it enabled.",
   "host_permissions": [
     "<all_urls>"
@@ -52,8 +56,14 @@
     "scripting",
     "storage",
     "debugger",
-    "sidePanel"
+    "sidePanel",
+    "offscreen"
   ],
+  "sandbox": {
+    "pages": [
+      "script-sandbox.html"
+    ]
+  },
   "side_panel": {
     "default_path": "sidepanel.html"
   },

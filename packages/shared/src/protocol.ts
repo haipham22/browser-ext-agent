@@ -39,6 +39,8 @@ export const COMMAND_ACTIONS = [
   'run_begin',
   'run_end',
   'run_list',
+  // browser_script: agent JS run in the extension's sandboxed Worker (D76); its browser.* calls run as local commands
+  'script_run',
   // server -> extension: an MCP session closed, release its tabs (R19, D70); never answered
   'session_end',
   // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
@@ -60,6 +62,8 @@ export const commandSchema = z.object({
   params: z.record(z.string(), z.unknown()).default({}),
   // optional: extensions built before R9 ignore it
   run: runTagSchema.optional(),
+  // server-side wait budget for this command instead of the default 30 s (script_run, D76); the extension ignores it
+  timeoutMs: z.number().int().min(1).max(600_000).optional(),
 });
 export type Command = z.infer<typeof commandSchema>;
 

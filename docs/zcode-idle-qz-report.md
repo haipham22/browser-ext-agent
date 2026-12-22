@@ -11,7 +11,7 @@ all conflict there. Merge the tip (`idle/r11-r19-backlog`) to take everything, o
 | Step 0 | `idle/r12-roadmap` | done — D59 pipes escaped (validator clean), R12–R20 in ROADMAP | — | n/a |
 | R12 viewport snapshot | `idle/r12-viewport-snapshot` | done | D61 (+D71, D72) | green |
 | R13 `expect` navigation/popup | `idle/r13-expect-navigation-popup` | done | D62 | green |
-| R14 `browser_script` | `idle/r14-browser-script` (+ D74/D75 on `idle/r11-r19-backlog`) | done; sandbox hardened after dogfood, then moved to a `node --permission` child process and made opt-in (`--sandbox`) | D63, D73, D74, D75 | green |
+| R14 `browser_script` | `idle/r14-browser-script` (+ D74/D75 on `idle/r11-r19-backlog`) | done; sandbox hardened after dogfood, moved to a `node --permission` child (D74, opt-in D75), then into the extension's sandbox page Worker (D76) | D63, D73, D74, D75, D76 | green |
 | R15 `browser_find` | `idle/r15-browser-find` | done | D64 (+D71) | green |
 | R16 action evidence | `idle/r16-action-evidence` | done (server-only; `[next-ext]` dropped) | D65 | green |
 | R17 MCP instructions | `idle/r17-mcp-instructions` | done | D66 | green |
@@ -31,7 +31,11 @@ Final test run (tip `bb124bf`, re-run 2026-12-22): shared 41, extension 95, serv
   running unsandboxed); the Docker image runs `--http --sandbox`; `engines.node` back to >=20. A peer proxy offers the
   tool only if it was started with `--sandbox` itself.
 - Refactors for readability: `service-worker.ts` and `ws-server.ts` split into modules; SonarQube smells in session code.
-- Docs synced for `--sandbox`: README, SETUP, `docs/docker-mcp-catalog.md`, ARCHITECTURE, TECHSTACK.
+- D76 (owner request, 2026-12-22): `browser_script` now runs in the EXTENSION like qz — offscreen document + manifest
+  sandbox page (null origin, CSP `connect-src 'none'`) + Blob Worker, `terminate()` on timeout/abort; every
+  `browser.*` call runs through the normal command pipeline. Supersedes D74/D75: no node child, no `--sandbox` flag,
+  Docker CMD back to `--http`. New manifest permission `offscreen` + `unsafe-eval` in the sandbox CSP (owner lifted
+  those two hard limits for this feature); store gate allows exactly that one sink. Live E2E on Chromium: 10/10.
 
 ## R12 numbers (chars; old default = full-scope page 1)
 

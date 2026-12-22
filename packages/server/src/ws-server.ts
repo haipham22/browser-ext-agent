@@ -181,7 +181,7 @@ export class WsServer {
       fail(new Error(`EXTENSION_OUTDATED: ${issue}`)); // never reaches the page
       return;
     }
-    this.pending.add(command.id, reply, fail);
+    this.pending.add(command.id, reply, fail, command.timeoutMs);
     this.socket!.send(JSON.stringify(command));
   }
 
