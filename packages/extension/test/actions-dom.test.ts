@@ -128,4 +128,22 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     finishScreenshot();
     expect(document.getElementById('bad')!.className).not.toContain('bea-blur-secret');
   });
+
+  it('R38: masks inside open shadow roots and text split over elements', () => {
+    document.body.innerHTML = '<div id="host"></div><p id="card"><b>4111</b> <b>1111</b></p><p id="plain">hi</p>';
+    const shadow = document.getElementById('host')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<span id="inner">key sk-abcdefghij12345</span><input id="pw" type="password">';
+    const patterns = [/sk-[a-z0-9]{10,}/g, /4111 1111/g];
+    expect(prepareScreenshot([], [], patterns)).toBe(3);
+    expect(shadow.getElementById('inner')!.className).toContain('bea-blur-secret');
+    expect(shadow.getElementById('pw')!.className).toContain('bea-blur-secret');
+    expect(shadow.getElementById('bea-mask-style')).not.toBeNull();
+    // the split card number: its <p>, not the parts nor the body
+    expect(document.getElementById('card')!.className).toContain('bea-blur-secret');
+    expect(document.body.className).not.toContain('bea-blur-secret');
+    finishScreenshot();
+    expect(shadow.getElementById('inner')!.className).toBe('');
+    expect(shadow.getElementById('bea-mask-style')).toBeNull();
+    expect(document.getElementById('card')!.className).toBe('');
+  });
 });
