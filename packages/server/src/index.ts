@@ -3,36 +3,15 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { HELP_TEXT, loadConfig } from './config.js';
 import { WsServer } from './ws-server.js';
-import { makeSendCommand, type SendOptions } from './bridge.js';
-import {
-  CLOSE_BAD_TOKEN,
-  CLOSE_HANDOVER,
-  HANDOVER_ACK_WAIT_MS,
-  HANDOVER_TO_PROXY_DELAY_MS,
-  TOKEN_REJECTED_RETRY_MS,
-  createPeerClient,
-  nextAttemptDelay,
-  ownerDialHost,
-  peerUrl,
-} from './peer-client.js';
 import { agentGuide } from './mcp/agent-guide.js';
 import { registerTools } from './mcp/tools.js';
 import { sessionTag } from './mcp/tool-helpers.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
-import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
+import { createMcpHttpHandler } from './mcp-http.js';
 import { log } from './log.js';
-import {
-  TOKEN_REJECTED_ERROR,
-  givingUp,
-  handedOver,
-  httpNotServed,
-  oldOwner,
-  proxyMode,
-  tokenRejected as logTokenRejected,
-  unreachable,
-} from './proxy-log.js';
+import { createOwnerFailover } from './owner-failover.js';
 import { exitWhenStdinCloses, removeOnExit } from './process-lifecycle.js';
 import { CLEARTEXT_WARNING, isLoopback } from './banner.js';
 import { logToken, onExtensionChange, pkgVersion, showBanner } from './startup-log.js';
@@ -51,16 +30,6 @@ if (cfg.help) {
 }
 const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 
-// Multi-session (D23): multiple Claude sessions spawn servers concurrently — only ONE
-// process holds the port and connects to the extension (owner); the rest run in
-// proxy mode, forwarding commands over WS to the owner. If owner dies, a proxy
-// promotes itself to owner and the extension reconnects within backoff.
-type SendFn = (action: string, params?: Record<string, unknown>, opts?: SendOptions) => Promise<{ result?: unknown }>;
-const transport: { send: SendFn; ws: WsServer | null } = {
-  send: () => Promise.resolve({}),
-  ws: null,
-};
-
 /** One McpServer per MCP session: stdio has one, HTTP one per client (D31). */
 function makeMcpServer(): McpServer {
   const server = new McpServer(
@@ -68,7 +37,7 @@ function makeMcpServer(): McpServer {
     { capabilities: { tools: {} }, instructions: agentGuide(pkgVersion()) },
   );
   registerTools(server, {
-    send: (a, p, o) => transport.send(a, p, o),
+    send: (a, p, o) => failover.send(a, p, o),
     cdpUrl: cfg.cdpUrl,
     blockedDomains: () => secretConfig.blockedDomains,
     attachDirs: () => cfg.attachDirs,
@@ -85,102 +54,22 @@ const mcpHttp = cfg.http
         event === 'open'
           ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
           : (removeInbox(s.id),
-            transport.ws?.endSession(sessionTag(s.id)),
+            failover.endSession(sessionTag(s.id)),
             log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox and tab claims die with the session (D53, D70)
     })
   : undefined;
 
-function becomeOwner(): void {
-  transport.ws = new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp, undefined, {
-    // D60: this owner yields the port to a strictly newer peer; --http owners only to http peers
-    ownerVersion: pkgVersion(),
-    ownerHttp: cfg.http,
-    onYielded: () => {
-      log.warn('a newer browser-ext-agent took the port — this session stays alive as a proxy of it');
-      // give the newcomer time to bind and the extension to hop over first
-      setTimeout(() => void becomeProxy(), HANDOVER_TO_PROXY_DELAY_MS);
-    },
-  });
-  transport.ws.setSecretConfig(secretConfig);
-  transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
-}
-
-const noOwner: SendFn = () =>
-  Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable (not performed)'));
-// consecutive proxy attempts that never reached an owner (B3)
-let proxyFailures = 0;
-// the owner refused our token: say so once, not on every retry (D59)
-let tokenRejected = false;
-const tokenRejectedSend: SendFn = () => Promise.reject(new Error(TOKEN_REJECTED_ERROR));
-
-function becomeProxy(): Promise<void> {
-  transport.ws = null;
-  transport.send = noOwner;
-  const url = peerUrl(cfg.host, cfg.port, cfg.extToken, pkgVersion(), cfg.http);
-  return new Promise<void>((resolveProxyReady) => {
-    const client = createPeerClient(url, {
-      onOpen: () => {
-        proxyFailures = 0;
-        transport.send = client.send;
-        // after a token rejection the owner will most likely close us again — stay quiet until it does not
-        if (!tokenRejected) proxyMode(url);
-        if (cfg.http) httpNotServed(cfg.port);
-        // D60: an owner that never answers the handshake is too old to yield — say how to take the port back, once
-        if (client.ownerVersion === null && !tokenRejected) {
-          setTimeout(() => {
-            if (client.ownerVersion === null && transport.send === client.send && !tokenRejected) oldOwner(cfg.port);
-          }, HANDOVER_ACK_WAIT_MS);
-        }
-        resolveProxyReady();
-      },
-      onClose: (wasOpen, code) => {
-        // closed before open — resolve anyway so main does not hang; tool calls fail cleanly meanwhile
-        resolveProxyReady();
-        if (code === CLOSE_HANDOVER) {
-          // D60: the owner yielded the port to this (newer) process — bind it now, no backoff wait
-          handedOver(cfg.port);
-          becomeOwner();
-          void wsServerReady();
-          return;
-        }
-        const rejected = code === CLOSE_BAD_TOKEN;
-        transport.send = rejected ? tokenRejectedSend : noOwner; // B4: never write into the dead link
-        if (rejected && !tokenRejected) logTokenRejected(cfg.port, !!cfg.extToken);
-        tokenRejected = rejected;
-        if (!wasOpen) proxyFailures++;
-        const delay = rejected ? TOKEN_REJECTED_RETRY_MS : nextAttemptDelay(proxyFailures, wasOpen);
-        if (delay === null) {
-          givingUp(ownerDialHost(cfg.host), cfg.port, proxyFailures);
-          return;
-        }
-        if (!wasOpen) unreachable(ownerDialHost(cfg.host), cfg.port, delay);
-        // the owner vanished (or never answered) — try to take the port (the extension reconnects to it)
-        setTimeout(() => {
-          becomeOwner();
-          void wsServerReady();
-        }, delay);
-      },
-    });
-  });
-}
-
-async function wsServerReady(): Promise<void> {
-  const ws = transport.ws;
-  if (!ws) return;
-  try {
-    await ws.waitForListening();
-    proxyFailures = 0;
-    log.info('listening', {
-      ws: `ws://${cfg.host}:${cfg.port}`,
-      mcp: cfg.http ? `http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH}` : 'stdio',
-    });
-  } catch {
-    transport.ws?.close();
-    transport.ws = null;
-    // serving MCP before peer connects = tool calls hit a dead bridge (race)
-    await becomeProxy();
-  }
-}
+const failover = createOwnerFailover({
+  cfg,
+  secretConfig,
+  // D60: this owner yields the port to a strictly newer peer; --http owners only to http peers
+  makeWs: (onYielded) =>
+    new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp, undefined, {
+      ownerVersion: pkgVersion(),
+      ownerHttp: cfg.http,
+      onYielded,
+    }),
+});
 
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
 // a browser_script that leaves a promise rejected must not take the server down (D73);
@@ -194,7 +83,7 @@ process.on('SIGTERM', shutdown);
 if (!cfg.http) exitWhenStdinCloses(shutdown);
 removeOnExit(inboxDirOf());
 function shutdown(): void {
-  transport.ws?.close();
+  failover.close();
   void cdpClose();
   process.exit(0);
 }
@@ -206,8 +95,7 @@ async function main(): Promise<void> {
     extensionRev: localExtensionRevision(),
   });
   sweepStaleInboxes(); // inboxes of sessions that died without cleanup (D53)
-  becomeOwner();
-  await wsServerReady();
+  await failover.start();
   logToken(cfg);
   if (!isLoopback(cfg.host)) log.warn(`bound to ${cfg.host} — ${CLEARTEXT_WARNING}`);
   if (cfg.http) {
