@@ -1,12 +1,12 @@
 # Idle task report — qz-browser-agent ideas (R12–R20) + backlog + dogfood
 
-Date: 2026-12-21. Nothing pushed, tagged, bumped or published. Branches are STACKED (each starts from the previous one,
-not from `main`): every item appends to `context/DECISIONS.md` / `ROADMAP.md`, so parallel branches off `main` would
-all conflict there. Merge the tip (`idle/r11-r19-backlog`) to take everything, or any prefix of the chain.
+Date: 2026-12-21, updated 2026-12-22. Nothing tagged, bumped or published. All work lives on ONE branch,
+`idle/r11-r19-backlog` (pushed to `origin`, 0 behind `main`); the per-item branches in the table were stacked and have
+been folded into it — the Branch column is history. Merge `idle/r11-r19-backlog` to take everything.
 
 ## Items
 
-| Item | Branch | State | D-id | Tests |
+| Item | Branch (history) | State | D-id | Tests |
 |---|---|---|---|---|
 | Step 0 | `idle/r12-roadmap` | done — D59 pipes escaped (validator clean), R12–R20 in ROADMAP | — | n/a |
 | R12 viewport snapshot | `idle/r12-viewport-snapshot` | done | D61 (+D71, D72) | green |
@@ -20,8 +20,9 @@ all conflict there. Merge the tip (`idle/r11-r19-backlog`) to take everything, o
 | R20 dismissed debugger banner | `idle/r20-debugger-dismissed` | done (was NOT a no-op: it re-attached silently) | D69 | green |
 | R11 popup token wording | `idle/r11-r19-backlog` | done | — (D59) | n/a |
 | R21–R25 (from dogfood) | `idle/r11-r19-backlog` | done | D72 | green |
+| R26–R27 (from dogfood) | `idle/r11-r19-backlog` | done | D77 | green |
 
-Final test run (tip `bb124bf`, re-run 2026-12-22): shared 41, extension 95, server 114 — all passed; `pnpm -r build` clean.
+Final test run (tip, after D77, 2026-12-22): shared 41, extension 107, server 113 — all passed; `pnpm -r build` clean.
 
 ## After the first report (on `idle/r11-r19-backlog`)
 
@@ -36,6 +37,9 @@ Final test run (tip `bb124bf`, re-run 2026-12-22): shared 41, extension 95, serv
   `browser.*` call runs through the normal command pipeline. Supersedes D74/D75: no node child, no `--sandbox` flag,
   Docker CMD back to `--http`. New manifest permission `offscreen` + `unsafe-eval` in the sandbox CSP (owner lifted
   those two hard limits for this feature); store gate allows exactly that one sink. Live E2E on Chromium: 10/10.
+- D77: R26 (lines under an open drawer/modal leave the viewport outline, `⊘ N covered` footer) and R27
+  (`browser_frames` injects immediately, 10 s cap instead of a 30 s hang, child-frame URLs without query).
+  R26 checked in headless Chrome: open drawer → drawer only + `⊘ 7 covered`; closed → full page.
 
 ## R12 numbers (chars; old default = full-scope page 1)
 
@@ -56,9 +60,8 @@ Final test run (tip `bb124bf`, re-run 2026-12-22): shared 41, extension 95, serv
 
 ## Open
 
-- R26 covered content (open drawer) still in the viewport outline; R27 `browser_frames` hung 1 of 3 on an ad page.
 - Accepted with token off (D59 trust level, see D73): untagged peer frames bypass tab ownership; any local process can take
   the extension slot.
-- SonarQube (scan of the tip, SCM off because of the worktree): 0 bugs, 1 intended vulnerability (vm, D63/D73 — marked NOSONAR, and since D74 the vm runs inside the locked-down child),
+- SonarQube (scan of the tip, SCM off because of the worktree): 0 bugs, 1 intended vulnerability (the vm of D63/D73 — removed since D76: scripts run in the extension's sandbox Worker; re-scan),
   53 code smells, coverage server 70% / extension 57% (< 80 gate). Which smells to fix is waiting on the owner.
 - Extension bundle is now unminified (~0.8 MB per entry, D67) — intended for store review.
