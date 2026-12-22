@@ -51,9 +51,9 @@ export async function pageCommand(
       if (!r.ok) throw new PageError(r.error.code, r.error.message);
       return r.result;
     };
-    const result = SETTLING_ACTIONS.has(action)
-      ? await withInputOutcome(tabId, signal, run as () => Promise<object>)
-      : await run();
+    // typing without submit never navigates: no settle wait (R42)
+    const settles = SETTLING_ACTIONS.has(action) && !(action === 'type' && p.submit !== true);
+    const result = settles ? await withInputOutcome(tabId, signal, run as () => Promise<object>) : await run();
     return withHandledDialog(tabId, started, result);
   } finally {
     signal.removeEventListener('abort', onAbort);
