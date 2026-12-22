@@ -117,6 +117,10 @@ function formatInteractiveLine(
     }
   } else if (el instanceof HTMLTextAreaElement && el.value) {
     line += ` value=${maskInputValue(el.value)}`;
+  } else if (el instanceof HTMLSelectElement && !matchesBlockedSelector(el, config.blockedSelectors)) {
+    // the chosen option is page text, not something the user typed — show it so a form can be verified (R33)
+    const chosen = Array.from(el.selectedOptions).map((o) => oneLine(o.label || o.text)).filter(Boolean);
+    if (chosen.length) line += ` (selected: ${chosen.map((c) => `"${c.slice(0, 40)}"`).join(', ')})`;
   } else if (el.getAttribute('aria-checked') === 'true') {
     line += ' (checked)';
   }
@@ -143,11 +147,25 @@ function formatNonInteractiveLine(
     return `${pad}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`;
   }
   if (TEXT_LEAF_TAGS.has(tag)) {
-    const ownText = text || (el.children.length === 0 ? (el.textContent ?? '') : '');
+    // a paragraph keeps the words of its inline links/code ("methods (e.g., , , etc.)" lost them, R29)
+    const ownText = tag === 'p' ? (el.textContent ?? '') : text || (el.children.length === 0 ? (el.textContent ?? '') : '');
     const t = redactText(oneLine(ownText), patterns);
-    return t ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
+    return hasWords(t) ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
   }
-  return text ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+  return hasWords(text) ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+}
+
+/** "( )", "|", "·" separators are layout, not content (R34) */
+function hasWords(t: string): boolean {
+  return /[\p{L}\p{N}]/u.test(t);
+}
+
+/** A code block is ONE line: MDN printed every token of a sample as its own entry (4904 entries, R29). */
+function formatCodeLine(el: Element, depth: number, patterns: RegExp[]): string | null {
+  const raw = el.textContent ?? '';
+  const lines = raw.split('\n').filter((l) => l.trim()).length;
+  const t = redactText(oneLine(raw), patterns);
+  return t ? `${'  '.repeat(depth)}- code "${t.slice(0, MAX_TEXT)}"${lines > 1 ? ` (${lines} lines)` : ''}` : null;
 }
 
 export type SnapshotScope = 'viewport' | 'full';
@@ -215,6 +233,12 @@ export function buildSnapshot(
       return;
     }
 
+    if (tag === 'pre') {
+      const line = formatCodeLine(el, depth, config.sensitivePatterns);
+      if (line) push(el, depth, line);
+      return;
+    }
+
     if (isInteractiveEl(el)) {
       const { line, suppressChildren } = formatInteractiveLine(el, tag, depth, config);
       push(el, depth, line);
@@ -256,5 +280,17 @@ export function buildSnapshot(
   const total = entries.length;
   const page = entries.slice(offset, offset + limit).map((e) => e.line);
   const nextOffset = offset + limit < total ? offset + limit : null;
+  // a later page starts mid-tree: print the parents of its first entry so it still reads as a tree (R29)
+  if (offset > 0 && entries[offset]) {
+    const parents: string[] = [];
+    let d = entries[offset]!.depth;
+    for (let i = offset - 1; i >= 0 && d > 0; i--) {
+      if (entries[i]!.depth < d) {
+        parents.unshift(entries[i]!.line);
+        d = entries[i]!.depth;
+      }
+    }
+    if (parents.length) page.unshift(`(context — parents of entry ${offset + 1}:)`, ...parents, '(page:)');
+  }
   return { outline: page.join('\n'), total, nextOffset, scope };
 }

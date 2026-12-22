@@ -12,6 +12,8 @@
 
 export const CLOSE_REPLACED = 4000;
 export const CLOSE_BAD_TOKEN = 4001;
+/** sent on a user switch-off so the server can tell the agent "disabled", not "not connected" (R30) */
+export const CLOSE_DISABLED = 4003;
 
 export interface SocketLike {
   readyState: number;
@@ -23,7 +25,7 @@ export interface SocketLike {
   close(code?: number, reason?: string): void;
 }
 
-export type ConnStatus = 'connected' | 'disconnected' | 'replaced' | 'unauthorized';
+export type ConnStatus = 'connected' | 'disconnected' | 'replaced' | 'unauthorized' | 'outdated';
 
 export interface ConnectionDeps {
   createSocket(url: string): SocketLike;
@@ -40,7 +42,7 @@ export interface ConnectionDeps {
 
 export interface Connection {
   connect(): Promise<void>;
-  disconnect(): void;
+  disconnect(code?: number, reason?: string): void;
   /** Sends on the live socket; false when not open. */
   send(data: string): boolean;
   readonly socket: SocketLike | null;
@@ -138,7 +140,7 @@ export function createConnection(deps: ConnectionDeps): Connection {
     return p;
   }
 
-  function disconnect(): void {
+  function disconnect(code?: number, reason?: string): void {
     generation++;
     delay = MIN_DELAY;
     if (timer !== null) {
@@ -152,7 +154,7 @@ export function createConnection(deps: ConnectionDeps): Connection {
       sock.onopen = null;
       sock.onclose = null;
       sock.onmessage = null;
-      sock.close();
+      sock.close(code, reason);
     }
     deps.onStatus('disconnected');
   }

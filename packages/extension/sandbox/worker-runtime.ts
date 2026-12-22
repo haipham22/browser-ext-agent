@@ -92,7 +92,16 @@ export const WORKER_SOURCE = String.raw`'use strict';
     }
     let out;
     try {
-      const v = await fn(Object.freeze(browser), Object.freeze(log));
+      const api = Object.freeze(browser);
+      const names = Object.keys(browser).join(', ');
+      // browser.applyConfig() used to fail as "is not a function" — say what exists instead (R35)
+      const guarded = new Proxy(api, {
+        get(t, k) {
+          if (typeof k !== 'string' || k in t || k === 'then') return t[k];
+          return () => Promise.reject(new Error('INVALID_PARAMS: browser.' + k + ' does not exist — available: ' + names));
+        },
+      });
+      const v = await fn(guarded, Object.freeze(log));
       out = { type: 'done', ok: true, result: pack(v, max) };
     } catch (e) {
       out = { type: 'done', ok: false, error: describe(e) };

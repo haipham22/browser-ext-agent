@@ -42,6 +42,13 @@ describe('waitFor (DOM)', () => {
     expect(await waitFor({ target: { selector: '#missing' }, state: 'absent', timeoutMs: 200 }, ac.signal)).toMatchObject({ state: 'absent' });
   });
 
+  it('a page-text wait that times out names the text it waited for', async () => {
+    document.body.innerHTML = '<p>hello</p>';
+    await expect(waitFor({ text: 'Account created', timeoutMs: 300 }, new AbortController().signal)).rejects.toThrow(
+      'WAIT_TIMEOUT: text "Account created" did not appear within 300ms',
+    );
+  });
+
   it('reports observed state on timeout and fails fast on abort or non-form value', async () => {
     document.body.innerHTML = '<div id="plain">Hello</div><button id="dis" disabled>Dis</button>';
     const ac = new AbortController();

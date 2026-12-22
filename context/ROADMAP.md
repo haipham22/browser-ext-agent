@@ -45,6 +45,15 @@ last_reviewed: "2026-12-22"
 | R25 | Tool list trimmed: target/expect rules once (browser_click + instructions) | D72 |
 | R26 | Viewport outline leaves out lines covered by an overlay (`⊘ N covered` footer) `[next-ext]` | D77 |
 | R27 | `browser_frames` injects immediately + 10 s cap (no 30 s hang), child-frame URLs without query `[next-ext]` | D77 |
+| R28 | Popup says why the agent's calls fail EXTENSION_OUTDATED (`compat_status` frame) `[next-ext]` | D81 |
+| R29 | Code blocks are one line, paragraphs keep inline-link words, later full pages print their parents, last page marked end `[next-ext]` | D81 |
+| R30 | Strict tool schemas, "required field is missing", failed script/scenario = isError, codes in every error, EXTENSION_NOT_ENABLED on switch-off `[next-ext]` | D81 |
+| R31 | Side panel names rows by MCP tool `[next-ext]` | D81 |
+| R32 | Popup status text coloured by state, amber waiting `[next-ext]` | D81 |
+| R33 | `<select>` selection in snapshots; secret values echoed in result URLs masked `[next-ext]` | D81 |
+| R34 | Icon-only controls named (title / svg title / alt / path), landmarks not named by their text, punctuation lines dropped `[next-ext]` | D81 |
+| R35 | Unknown `browser.<name>` and eval with frameId refused with a clear INVALID_PARAMS `[next-ext]` | D81 |
+| R36 | Cut-off journal step stays "intent" (outcome unknown) `[next-ext]` | D81 |
 
 ## 2. Backlog
 
@@ -53,15 +62,6 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R28 | Popup shows "outdated — rebuild/reload" when the server answers EXTENSION_OUTDATED (it says "connected" while every call fails; the connect-time check and the per-call revision check also disagree after a source edit) | Dogfood D79 (user-edge) | `[next-ext]` |
-| R29 | Full snapshots of code-heavy pages: one line per code token on MDN (4904 entries), prose loses its inline links ("(e.g., , , , etc.)"), offset pages start mid-tree without parent lines, no end marker on the last page | Dogfood D79 (user-edge) | `[next-ext]` |
-| R30 | One error shape for every tool: schema rejections are raw zod text ("Invalid input at option" = missing), unknown top-level keys are ignored (`timeout` vs `timeoutMs` waited 10 s) while scenario steps are strict, `browser_script` failures are not `isError`, a script without `return` gives `result:null` silently, wait_for timeout text ('page not "text"'), a disabled extension reads "check server URL" | Dogfood D79 (user-picky, user-edge, user-newbie) | — |
-| R31 | Activity log: MCP tool names instead of wire actions (`eval_js`, `scenario_get`, `run_begin`), typed values masked like the snapshot (email shows in clear), schema-rejected calls logged | Dogfood D79 (user-picky) | `[next-ext]` |
-| R32 | Popup states distinguishable beyond the 8 px dot (status text colour / icon for replaced, unauthorized, waiting) | Dogfood D79 (user-picky) | `[next-ext]` |
-| R34 | Unnamed controls in snapshots (HN upvote arrows, tinhte icon buttons, MDN "Log in" link): fall back to title / svg <title> / href path; banner names run together ("Navigation MenuSign in…") | Dogfood D80 (user-mobile) | `[next-ext]` |
-| R35 | Calls that ignore their frame: `browser_eval` / `browser.eval` with `frameId` run in the top frame silently — refuse or route; attach refusals and unknown `browser.<name>` in scripts carry no error code | Dogfood D80 (user-breaker) | `[next-ext]` |
-| R36 | Interrupted scenario runs: the cut-off step reads "failed" though it may have run (use "unknown"); "not journaled (extension predates R9)" shown for a revision mismatch | Dogfood D80 (user-rushed) | `[next-ext]` |
-| R33 | A value typed into a sensitive field is echoed back unredacted when the page puts it in a URL or text (GET form → `navigation.url`, scenario `extracted`); the selected option of a `<select>` is not shown in snapshots | Dogfood D79 (user-newbie) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 

@@ -110,7 +110,9 @@ export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promis
         signal.removeEventListener('abort', onAbort);
         reject(
           new Error(
-            `WAIT_TIMEOUT: ${what} not "${spec.state}" after ${spec.timeoutMs}ms (last: ${oneLine(o.observed)})`,
+            spec.state === 'text' && !spec.ref && !spec.target
+              ? `WAIT_TIMEOUT: text ${JSON.stringify(String(spec.text).slice(0, 80))} did not appear within ${spec.timeoutMs}ms`
+              : `WAIT_TIMEOUT: ${what} not "${spec.state}" after ${spec.timeoutMs}ms (last: ${oneLine(o.observed)})`,
           ),
         );
       } else {

@@ -76,6 +76,6 @@ describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
 
   it('without a journal (pre-R9 extension) the script still runs', async () => {
     const out = await run(fakeCtx({ ok: true, result: 1, calls: 0, trace: [] }, false).ctx, 'return 1');
-    expect(out).toMatchObject({ ok: true, runId: 'not journaled (extension predates R9)' });
+    expect(out).toMatchObject({ ok: true, runId: 'not journaled (the extension has no run journal for this call)' });
   });
 });

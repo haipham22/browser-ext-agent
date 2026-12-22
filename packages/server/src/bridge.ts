@@ -37,7 +37,7 @@ export interface SendOptions {
  * Server-internal, fire-and-forget frames (the extension never answers them):
  * only WsServer itself may send them — never a tool call (A2, B2).
  */
-export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set(['apply_config', 'cancel', 'session_end']);
+export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set(['apply_config', 'cancel', 'session_end', 'compat_status']);
 
 export function makeSendCommand(ws: WsServer) {
   return function sendCommand(
@@ -48,9 +48,7 @@ export function makeSendCommand(ws: WsServer) {
     if (INTERNAL_ONLY_ACTIONS.has(action)) {
       return Promise.reject(new ExtAgentError('INVALID_PARAMS', `"${action}" is server-internal`));
     }
-    if (!ws.isExtensionConnected) {
-      return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED', 'not sent (not performed)'));
-    }
+    // not connected: WsServer.dispatch fails it at once and knows WHY (switched off by the user, R30)
     const { signal, run, timeoutMs } = opts;
     if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED', 'aborted before it was sent (not performed)'));
     const id = randomUUID();

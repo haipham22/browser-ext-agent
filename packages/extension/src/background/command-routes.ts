@@ -9,6 +9,9 @@ import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolveP
 import { PageError, configLoaded, focus, swState, tabOwners } from './sw-state.js';
 import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios } from './sw-stores.js';
+import { redactResultUrls } from './secret-urls.js';
+import { sha256Hex } from './scenario-store.js';
+import { secretHashes } from './sw-stores.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
 
@@ -94,7 +97,11 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   run_begin: (_cmd, p) => handleRunBegin(p),
   run_end: (_cmd, p) => handleRunEnd(p),
   run_list: async () => runs.list(),
-  eval_js: async (_cmd, p, signal) => evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal),
+  eval_js: async (_cmd, p, signal) => {
+    // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
+    if (p.frameId != null && p.frameId !== 0) throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
+    return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
+  },
   press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
   // R21: a submit can name the navigation it expects, like click/press (D62)
   type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal)),
@@ -141,6 +148,8 @@ export async function expecting(p: Record<string, unknown>, signal: AbortSignal,
   return withExpect(expectDeps, { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined }, signal, dispatch);
 }
 
+const URL_RESULT_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'click', 'press', 'type', 'tab_list', 'tab_new']);
+
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params;
   await guardTab(cmd.action, p);
@@ -156,5 +165,5 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   const opened = (result as { tabId?: unknown; id?: unknown } | undefined) ?? {};
   const openedId = cmd.action === 'tab_new' ? opened.id : opened.tabId;
   if (session && opensTab && typeof openedId === 'number') tabOwners.claim(openedId, session);
-  return result;
+  return URL_RESULT_ACTIONS.has(cmd.action) ? redactResultUrls(result, await secretHashes(), sha256Hex) : result;
 }

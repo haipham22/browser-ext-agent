@@ -70,7 +70,30 @@ export function accessibleName(el: Element): string {
     if (fromLabels) return fromLabels;
     return oneLine(el.getAttribute('placeholder') ?? el.getAttribute('title') ?? '');
   }
-  return oneLine(el.textContent ?? '') || oneLine(el.getAttribute('title') ?? '');
+  // a landmark/container named by its whole text reads as one run-together string ("Navigation MenuSign in…", R34)
+  if (CONTAINER_ROLES.has(ariaRole(el))) return '';
+  return oneLine(el.textContent ?? '') || oneLine(el.getAttribute('title') ?? '') || iconName(el);
+}
+
+const CONTAINER_ROLES: ReadonlySet<string> = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'region', 'search', 'form', 'dialog', 'menu', 'menubar', 'toolbar', 'tablist', 'listbox', 'list', 'group', 'header', 'nav', 'footer', 'aside']);
+
+/** Icon-only controls (HN upvote arrows, icon buttons, R34): a title / <svg><title> / img alt inside, else the link's last path part. */
+function iconName(el: Element): string {
+  const inner = el.querySelector('[title], svg title, img[alt]:not([alt=""]), [aria-label]');
+  let t = '';
+  if (inner instanceof SVGTitleElement) t = inner.textContent ?? '';
+  else if (inner) t = inner.getAttribute('aria-label') ?? inner.getAttribute('title') ?? inner.getAttribute('alt') ?? '';
+  if (oneLine(t)) return oneLine(t);
+  if (el instanceof HTMLAnchorElement && el.href) {
+    try {
+      const u = new URL(el.href, location.href);
+      const last = u.pathname.split('/').filter(Boolean).at(-1);
+      return last ? `→ ${decodeURIComponent(last).slice(0, 40)}` : `→ ${u.host}`;
+    } catch {
+      return '';
+    }
+  }
+  return '';
 }
 
 /** ARIA-ish role — `textbox`/`link` reads better than a tag; falls back to the tag name. */

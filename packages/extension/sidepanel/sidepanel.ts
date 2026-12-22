@@ -14,6 +14,18 @@ const filter = $<HTMLInputElement>('filter');
 const expanded = new Set<string>();
 let entries: ActivityEntry[] = [];
 
+/** The log shows what the agent called (R31): wire actions are named after their MCP tool. */
+const TOOL_NAME: Record<string, string> = {
+  eval_js: 'browser_eval',
+  frame_list: 'browser_frames',
+  scenario_get: 'browser_scenario_run',
+  script_run: 'browser_script',
+  run_begin: 'run start',
+  run_end: 'run end',
+  run_list: 'browser_scenario_runs',
+};
+const toolName = (action: string): string => TOOL_NAME[action] ?? `browser_${action}`;
+
 const STATUS_ICON: Record<ActivityEntry['status'], string> = { running: '⏳', ok: '✓', error: '✗', info: '' };
 
 function hhmmss(ts: number): string {
@@ -29,7 +41,7 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
 
 function matches(e: ActivityEntry, q: string): boolean {
   if (!q) return true;
-  return `${e.action} ${e.target} ${e.error ?? ''}`.toLowerCase().includes(q);
+  return `${e.action} ${toolName(e.action)} ${e.target} ${e.error ?? ''}`.toLowerCase().includes(q);
 }
 
 function renderEntry(e: ActivityEntry): HTMLElement {
@@ -39,7 +51,7 @@ function renderEntry(e: ActivityEntry): HTMLElement {
   row.append(
     el('span', 'time', hhmmss(e.ts)),
     el('span', 'st', STATUS_ICON[e.status]),
-    el('span', 'action', e.action),
+    el('span', 'action', toolName(e.action)),
     el('span', 'target', e.target),
     el('span', 'ms', e.ms != null ? `${e.ms} ms` : ''),
   );
