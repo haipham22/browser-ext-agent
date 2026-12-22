@@ -97,7 +97,8 @@ function handleAction(action: string, p: Record<string, unknown>, signal: AbortS
     case 'prepare_screenshot': {
       const masked = prepareScreenshot(blocked, config.blockedDomains, patterns);
       // the capture must see the mask: captureVisibleTab right away got the pre-mask frame (dogfood, D8)
-      return afterPaint().then(() => ({ masked }));
+      // css viewport size: the SW scales the device-pixel capture down to it (R54)
+      return afterPaint().then(() => ({ masked, cssWidth: window.innerWidth }));
     }
     case 'finish_screenshot':
       finishScreenshot();

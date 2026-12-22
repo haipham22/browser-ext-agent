@@ -68,6 +68,13 @@ export async function trustedClick(
   return withHandledDialog(tabId, started, result);
 }
 
+/** R49: replaced in the ms between the check and the press — it may have landed on the new page; no release */
+const replacedMidClick = (): PageError =>
+  new PageError(
+    'COMMAND_CANCELLED',
+    'the page was replaced while the click was being dispatched — the press may have reached the new page; inspect it before repeating',
+  );
+
 /** The address a tab shows or is already leaving for. */
 async function addressOf(tabId: number): Promise<string | undefined> {
   const tab = await chrome.tabs.get(tabId);
@@ -92,42 +99,51 @@ async function clickAtElement(
       params: { ref: p.ref, target: p.target },
     })) as CommandResult;
     if (!reply.ok) throw new PageError(reply.error.code, reply.error.message);
-    const coords = reply.result as { x: number; y: number; ref: string; tag?: string };
+    const coords = reply.result as { x: number; y: number; ref: string; tag?: string; touch?: boolean };
     clickedRef = coords.ref;
     // last point where nothing was dispatched yet — cancelled here = not performed
     if (signal.aborted) throw new PageError('COMMAND_CANCELLED', 'cancelled before the click was dispatched');
     // the coordinates belong to the page they were measured on
     if ((await addressOf(tabId)) !== address)
       throw new PageError('COMMAND_CANCELLED', 'the page was replaced before the click (not performed)');
-    await chrome.debugger.sendCommand(target, CDP_MOUSE, {
-      type: 'mouseMoved',
-      x: coords.x,
-      y: coords.y,
-    });
-    await chrome.debugger.sendCommand(target, CDP_MOUSE, {
-      type: 'mousePressed',
-      x: coords.x,
-      y: coords.y,
-      button: 'left',
-      clickCount: 1,
-    });
-    // R49: replaced in the ms between the check and the press — it may have landed on the new page; no release
-    if ((await addressOf(tabId)) !== address)
-      throw new PageError(
-        'COMMAND_CANCELLED',
-        'the page was replaced while the click was being dispatched — the press may have reached the new page; inspect it before repeating',
+    if (coords.touch) {
+      // a tap: Chrome turns it into the touch, pointer and mouse events (and the click) a finger makes
+      await chrome.debugger.sendCommand(target, 'Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: coords.x, y: coords.y }],
+      });
+      if ((await addressOf(tabId)) !== address) throw replacedMidClick();
+      await openDialogs.guard(
+        tabId,
+        chrome.debugger.sendCommand(target, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
       );
-    // the release runs the page's click handler — an unarmed dialog blocks it
-    await openDialogs.guard(
-      tabId,
-      chrome.debugger.sendCommand(target, CDP_MOUSE, {
-        type: 'mouseReleased',
+    } else {
+      await chrome.debugger.sendCommand(target, CDP_MOUSE, {
+        type: 'mouseMoved',
+        x: coords.x,
+        y: coords.y,
+      });
+      await chrome.debugger.sendCommand(target, CDP_MOUSE, {
+        type: 'mousePressed',
         x: coords.x,
         y: coords.y,
         button: 'left',
         clickCount: 1,
-      }),
-    );
+      });
+      // R49: replaced in the ms between the check and the press — it may have landed on the new page; no release
+      if ((await addressOf(tabId)) !== address) throw replacedMidClick();
+      // the release runs the page's click handler — an unarmed dialog blocks it
+      await openDialogs.guard(
+        tabId,
+        chrome.debugger.sendCommand(target, CDP_MOUSE, {
+          type: 'mouseReleased',
+          x: coords.x,
+          y: coords.y,
+          button: 'left',
+          clickCount: 1,
+        }),
+      );
+    }
   } finally {
     release();
   }

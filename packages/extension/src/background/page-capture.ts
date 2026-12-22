@@ -14,13 +14,32 @@ import { BACKGROUND_CAPTURE_MS, PageError, debuggers, openDialogs } from './sw-s
 export async function screenshot(choice: PageTabChoice): Promise<unknown> {
   const { tabId } = choice;
   const tab = await chrome.tabs.get(tabId);
-  await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} });
+  const prepared = (await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} })) as
+    { result?: { cssWidth?: unknown } } | undefined;
+  const cssWidth = typeof prepared?.result?.cssWidth === 'number' ? prepared.result.cssWidth : 0;
   try {
-    if (choice.background) return { dataUrl: await captureBackground(tabId) };
-    return { dataUrl: await captureVisible(tab.windowId) };
+    const raw = choice.background ? await captureBackground(tabId) : await captureVisible(tab.windowId);
+    return { dataUrl: await toCssPixels(raw, cssWidth) };
   } finally {
     await sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} });
   }
+}
+
+/**
+ * R54: captures come in DEVICE pixels (2560x1600 for a 1280x800 window on a 2x screen): scaled down to CSS pixels
+ * so the image matches the rects snapshot / find report, and costs a quarter of the context. Aspect is kept.
+ */
+async function toCssPixels(dataUrl: string, cssWidth: number): Promise<string> {
+  if (!cssWidth || typeof OffscreenCanvas === 'undefined') return dataUrl;
+  const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+  const scale = cssWidth / bitmap.width;
+  if (scale >= 0.95) return dataUrl;
+  const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:image/png;base64,${btoa(bin)}`;
 }
 
 /** Chrome allows two captures per second: wait for the next slot instead of failing. */

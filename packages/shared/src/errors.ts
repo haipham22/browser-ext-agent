@@ -32,7 +32,7 @@ export const ERROR_CODES = {
   PAGE_NOT_ACCESSIBLE:
     'the extension cannot read or act on this page (about:, chrome://, data:, the Web Store, other extensions) — not performed; navigate to an http(s) page first',
   TAB_OWNED:
-    'another agent session is driving this tab — not performed; open your own tab (browser_tab_new) or wait; reading it (snapshot / find) still works',
+    'another agent session is driving this tab — not performed; wait, or (with background tabs on) use your own tab; reading it (snapshot / find) still works',
   DEBUGGER_DISMISSED:
     'the user closed the "is being debugged" banner on this tab — trusted input, eval and armed dialogs stay off there until they switch the extension off and on; ask the user, do not work around it',
   FRAME_NOT_FOUND: 'no frame with that frameId in the tab (it navigated or was removed) — call browser_frames again',
