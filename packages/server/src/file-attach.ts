@@ -152,7 +152,8 @@ export async function withAttachments(
   params: Record<string, unknown>,
   dirs: readonly string[],
 ): Promise<Record<string, unknown>> {
-  const { paths, files: _ignored, ...rest } = params;
+  const { paths, ...rest } = params;
+  delete rest.files;
   if (!Array.isArray(paths) || !paths.every((x) => typeof x === 'string')) {
     throw new ExtAgentError('INVALID_PARAMS', 'attach_files needs paths [string]');
   }

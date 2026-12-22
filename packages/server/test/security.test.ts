@@ -25,6 +25,7 @@ import {
   capabilitiesFrame,
   scenarioStepSchema,
 } from '@haipham22/browser-ext-agent-shared';
+import { parseFrame } from './parse-frame.js';
 
 const EXPECTED = () => ({ protocolVersion: 1, minExtensionProtocol: 1, expectedRevision: 'rev-now' });
 let nextPort = 18965;
@@ -124,7 +125,7 @@ describe('A2 — internal frames never come from outside', () => {
     const ext = new WebSocket(`ws://localhost:${port}`);
     const frames: Array<{ id: string; action: string; params: Record<string, unknown> }> = [];
     ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame('rev-now', COMMAND_ACTIONS))));
-    ext.on('message', (d) => frames.push(JSON.parse(String(d))));
+    ext.on('message', (d) => frames.push(parseFrame(d)));
     await new Promise((r) => ext.on('open', r));
     const send = makeSendCommand(ws!);
     const mine = send('wait_for', { text: 'x' }).catch((e: Error) => e);
@@ -148,13 +149,13 @@ describe('B1 — runSteps keeps a step tabId', () => {
   it('tab_select {tabId:5} without a run-wide tabId reaches the extension with 5', async () => {
     const sent: Array<[string, Record<string, unknown>]> = [];
     const ctx = {
-      send: async (action: string, params: Record<string, unknown>) => {
+      send: (action: string, params: Record<string, unknown>) => {
         sent.push([action, params]);
-        if (action === 'run_begin' || action === 'run_end') return { id: 'x', ok: true };
-        return { id: 'x', ok: true, result: {} };
+        if (action === 'run_begin' || action === 'run_end') return Promise.resolve({ id: 'x', ok: true });
+        return Promise.resolve({ id: 'x', ok: true, result: {} });
       },
       attachDirs: () => [],
-      attachInbox: async () => '/tmp/bea-test-inbox',
+      attachInbox: () => '/tmp/bea-test-inbox',
     } as unknown as ToolCtx;
     await runSteps(
       ctx,
@@ -176,9 +177,9 @@ describe('A2 — browser_scenario refuses internal actions before anything is se
     const sent: string[] = [];
     const server = new McpServer({ name: 't', version: '0' }, { capabilities: { tools: {} } });
     registerTools(server, {
-      send: async (a) => (sent.push(a), { result: {} }),
+      send: (a) => Promise.resolve((sent.push(a), { result: {} })),
       attachDirs: () => [],
-      attachInbox: async () => '/tmp/bea-test-inbox',
+      attachInbox: () => '/tmp/bea-test-inbox',
     });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);
@@ -199,13 +200,13 @@ describe('A2 — browser_scenario refuses internal actions before anything is se
 
 describe('A4 — browser_eval CDP fallback only when the extension cannot take the command', () => {
   const failing = (err: Error): ToolCtx => ({
-    send: async () => {
-      throw err;
+    send: () => {
+      return Promise.reject(err);
     },
     cdpUrl: 'http://127.0.0.1:9222',
     blockedDomains: () => ['bank.example'],
     attachDirs: () => [],
-    attachInbox: async () => '/tmp/bea-test-inbox',
+    attachInbox: () => '/tmp/bea-test-inbox',
   });
 
   for (const code of [
@@ -217,7 +218,7 @@ describe('A4 — browser_eval CDP fallback only when the extension cannot take t
   ] as const) {
     it(`${code} is final — cdpEval is never called`, async () => {
       let called = 0;
-      const cdp = async () => (called++, { value: 'x' });
+      const cdp = () => Promise.resolve((called++, { value: 'x' }));
       await expect(
         evalTool(failing(new ExtAgentError(code)), { expression: '1', urlPart: 'bank' }, cdp),
       ).rejects.toMatchObject({ code });
@@ -231,10 +232,8 @@ describe('A4 — browser_eval CDP fallback only when the extension cannot take t
 
   it('EXTENSION_NOT_CONNECTED falls back, passing the blockedDomains along', async () => {
     let got: readonly string[] = [];
-    const cdp = async (_u: string, _p: string, _e: string, blocked: readonly string[] = []) => (
-      (got = blocked),
-      { value: '42' }
-    );
+    const cdp = (_u: string, _p: string, _e: string, blocked: readonly string[] = []) =>
+      Promise.resolve(((got = blocked), { value: '42' }));
     expect(
       await evalTool(failing(new ExtAgentError('EXTENSION_NOT_CONNECTED')), { expression: '1', urlPart: 'x' }, cdp),
     ).toBe('42');

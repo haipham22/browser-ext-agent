@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { redactResultUrls, redactSecretUrl } from '../src/background/secret-urls.js';
 
-const hash = async (s: string): Promise<string> => `h:${s}`;
+const hash = (s: string): Promise<string> => Promise.resolve(`h:${s}`);
 
 describe('R33 secret values echoed in URLs', () => {
   it('masks only query values that were typed into a secret field', async () => {

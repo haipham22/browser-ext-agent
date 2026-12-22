@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-// @ts-expect-error — plain .mjs script, no types
 import { applySanctioned, judgeStorecheck, scanManifest, scanSource } from '../../../scripts/check-store-bundle.mjs';
 
-type Finding = { rule: string };
-const rules = (f: Finding[]) => f.map((x) => x.rule);
+const rules = (f: { rule: string }[]) => f.map((x) => x.rule);
 
 describe('R18 store gate', () => {
   it('flags code-generation sinks, incl. the minified zod alias that shipped before D67', () => {

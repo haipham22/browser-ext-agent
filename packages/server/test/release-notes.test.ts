@@ -4,11 +4,13 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-// @ts-expect-error plain ESM release script has no .d.ts
-import * as releaseNotes from '../../../scripts/release-notes.mjs';
-
-const { buildReleaseNotes, checkVersions, extractChangelogNotes, formatCommitLines, generateCommitNotes } =
-  releaseNotes;
+import {
+  buildReleaseNotes,
+  checkVersions,
+  extractChangelogNotes,
+  formatCommitLines,
+  generateCommitNotes,
+} from '../../../scripts/release-notes.mjs';
 
 function makeTempRepo(pkgVer: string, manifestVer: string, changelog?: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'bea-rel-'));

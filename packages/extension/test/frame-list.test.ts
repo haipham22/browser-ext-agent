@@ -14,7 +14,7 @@ beforeAll(async () => {
   const stub = chromeStub() as { scripting: unknown };
   vi.stubGlobal(
     'chrome',
-    new Proxy(stub, { get: (t, k) => (k === 'scripting' ? { executeScript } : Reflect.get(t, k)) }),
+    new Proxy(stub, { get: (t, k) => (k === 'scripting' ? { executeScript } : (Reflect.get(t, k) as unknown)) }),
   );
   const m = await import('../src/background/page-messaging.js');
   frameList = m.frameList;

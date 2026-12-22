@@ -51,11 +51,10 @@ describe('buildSnapshot (DOM)', () => {
     // stub getAttribute for iframe src so happy-dom doesn't try fetching external URLs
     const f1 = document.getElementById('f1')!;
     const f2 = document.getElementById('f2')!;
-    const origGet = Element.prototype.getAttribute;
     vi.spyOn(Element.prototype, 'getAttribute').mockImplementation(function (this: Element, name: string) {
       if (name === 'src' && this === f1) return 'https://widget.example.com/frame?tok=1';
       if (name === 'src' && this === f2) return 'https://bank.example.com/secret';
-      return origGet.call(this, name);
+      return this.getAttributeNode(name)?.value ?? null;
     });
 
     const res = buildSnapshot({
@@ -223,10 +222,9 @@ describe('buildSnapshot (DOM)', () => {
     });
     document.body.innerHTML = '<a id="edge" href="#a">Edge row</a><a id="next" href="#b">Next row</a>';
     const next = document.getElementById('next')!;
-    const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = () => next;
+    const hitTest = vi.spyOn(document, 'elementFromPoint').mockImplementation(() => next);
     const res = buildSnapshot(cfg);
-    document.elementFromPoint = origFromPoint;
+    hitTest.mockRestore();
     expect(res.omittedCovered).toBe(0);
     expect(res.omittedAbove).toBe(1);
     expect(res.outline).not.toContain('Edge row');
@@ -250,10 +248,9 @@ describe('buildSnapshot (DOM)', () => {
     document.body.innerHTML =
       '<h2>Popular <span class="sr">Loading</span></h2><aside id="drawer"><a href="#x">Menu item</a></aside>';
     const drawerLink = document.querySelector('#drawer a')!;
-    const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = () => drawerLink;
+    const hitTest = vi.spyOn(document, 'elementFromPoint').mockImplementation(() => drawerLink);
     const res = buildSnapshot(cfg);
-    document.elementFromPoint = origFromPoint;
+    hitTest.mockRestore();
     expect(res.outline).toContain('link "Menu item"');
     expect(res.outline).not.toContain('Popular');
     expect(res.outline).not.toContain('Loading');
@@ -270,18 +267,19 @@ describe('buildSnapshot (DOM)', () => {
       [document.querySelector('a')!, drawer],
       [icon, own],
     ]);
-    let probing: Element | null = null;
+    const probed: Element[] = [];
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      // eslint-disable-next-line @typescript-eslint/no-this-alias -- the mock records which element is probed
-      probing = this;
+      probed.push(this);
       return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) };
     });
     // every box shares one centre, so the hit is decided by the element being probed
-    const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = () => (probing && hits.get(probing)) ?? probing;
+    const hitTest = vi.spyOn(document, 'elementFromPoint').mockImplementation(() => {
+      const probing = probed.at(-1)!;
+      return hits.get(probing) ?? probing;
+    });
     const res = buildSnapshot(cfg);
     const full = buildSnapshot(cfg, { scope: 'full' });
-    document.elementFromPoint = origFromPoint;
+    hitTest.mockRestore();
     expect(res.outline).not.toContain('Under drawer');
     expect(res.outline).toContain('button "Close menu"');
     expect(res.outline).toContain('button "Own icon');

@@ -80,7 +80,8 @@ export function createScenarioStore(deps: ScenarioStoreDeps): ScenarioStore {
       exclusive(async () => {
         const all = await deps.load();
         if (!(name in all)) throw new ExtAgentError('SCENARIO_NOT_FOUND', name);
-        const { [name]: _gone, ...rest } = all;
+        const rest = { ...all };
+        delete rest[name];
         await deps.save(rest);
         return { deleted: name };
       }),

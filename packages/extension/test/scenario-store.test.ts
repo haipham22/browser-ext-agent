@@ -6,11 +6,12 @@ import { createScenarioStore, sha256Hex } from '../src/background/scenario-store
 function setup(opts: { secrets?: string[]; patterns?: RegExp[] } = {}) {
   let data: Record<string, SavedScenario> = {};
   const store = createScenarioStore({
-    load: async () => data,
-    save: async (all) => {
+    load: () => Promise.resolve(data),
+    save: (all) => {
       data = all;
+      return Promise.resolve();
     },
-    wasTypedIntoSecret: async (t) => (opts.secrets ?? []).includes(t),
+    wasTypedIntoSecret: (t) => Promise.resolve((opts.secrets ?? []).includes(t)),
     sensitivePatterns: () => opts.patterns ?? [],
     now: () => 42,
   });

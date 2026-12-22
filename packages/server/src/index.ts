@@ -48,7 +48,7 @@ const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 // promotes itself to owner and the extension reconnects within backoff.
 type SendFn = (action: string, params?: Record<string, unknown>, opts?: SendOptions) => Promise<{ result?: unknown }>;
 const transport: { send: SendFn; ws: WsServer | null } = {
-  send: async () => ({}),
+  send: () => Promise.resolve({}),
   ws: null,
 };
 

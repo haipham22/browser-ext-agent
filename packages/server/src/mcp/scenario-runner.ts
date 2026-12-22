@@ -74,7 +74,7 @@ async function executeStep(
   if (s.action === 'attach_files') {
     // a step stores paths only; the bytes are read now — allowlist folders (D52) or the session's staging inbox (D53)
     const allowed = ctx.attachDirs();
-    const dirs = allowed.length > 0 ? allowed : [await ctx.attachInbox(ctx.sessionId)];
+    const dirs = allowed.length > 0 ? allowed : [ctx.attachInbox(ctx.sessionId)];
     params = await withAttachments(base, dirs);
   }
   const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});

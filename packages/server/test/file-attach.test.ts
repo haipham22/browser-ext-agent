@@ -73,9 +73,9 @@ describe('staging mode (D53 inbox)', () => {
   let inbox: string;
   let other: string;
 
-  beforeEach(async () => {
-    inbox = await ensureInbox(randomUUID());
-    other = await ensureInbox(randomUUID());
+  beforeEach(() => {
+    inbox = ensureInbox(randomUUID());
+    other = ensureInbox(randomUUID());
     writeFileSync(join(inbox, 'a.png'), Buffer.from([1, 2, 3]));
     writeFileSync(join(other, 'theirs.png'), 'nope');
   });
@@ -113,7 +113,7 @@ describe('staging mode (D53 inbox)', () => {
 });
 
 describe('file-stage inbox lifecycle', () => {
-  it('inboxDirOf is stable per session id and hides it (hashed)', async () => {
+  it('inboxDirOf is stable per session id and hides it (hashed)', () => {
     const id = randomUUID();
     expect(inboxDirOf(id)).toBe(inboxDirOf(id));
     expect(inboxDirOf(id)).not.toContain(id);
@@ -121,20 +121,20 @@ describe('file-stage inbox lifecycle', () => {
     expect(inboxDirOf().startsWith(STAGE_ROOT + '/')).toBe(true);
   });
 
-  it('ensureInbox creates the dir, removeInbox deletes it', async () => {
+  it('ensureInbox creates the dir, removeInbox deletes it', () => {
     const id = randomUUID();
-    const dir = await ensureInbox(id);
+    const dir = ensureInbox(id);
     expect(dir).toBe(inboxDirOf(id));
     expect(existsSync(dir)).toBe(true);
     removeInbox(id);
     expect(existsSync(dir)).toBe(false);
   });
 
-  it('sweepStaleInboxes removes inboxes older than the TTL only', async () => {
+  it('sweepStaleInboxes removes inboxes older than the TTL only', () => {
     const fresh = randomUUID();
     const stale = randomUUID();
-    await ensureInbox(fresh);
-    const staleDir = await ensureInbox(stale);
+    ensureInbox(fresh);
+    const staleDir = ensureInbox(stale);
     const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
     utimesSync(staleDir, old, old);
     sweepStaleInboxes();

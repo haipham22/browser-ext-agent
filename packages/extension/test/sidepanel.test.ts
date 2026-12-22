@@ -9,17 +9,20 @@ type Listener = (changes: Record<string, { newValue?: unknown }>) => void;
 function area(data: Values) {
   const listeners: Listener[] = [];
   return {
-    get: async (keys: string | string[]) =>
-      Object.fromEntries(
-        [keys]
-          .flat()
-          .filter((k) => k in data)
-          .map((k) => [k, data[k]]),
+    get: (keys: string | string[]) =>
+      Promise.resolve(
+        Object.fromEntries(
+          [keys]
+            .flat()
+            .filter((k) => k in data)
+            .map((k) => [k, data[k]]),
+        ),
       ),
-    set: async (values: Values) => {
+    set: (values: Values) => {
       Object.assign(data, values);
       for (const fn of listeners)
         fn(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])));
+      return Promise.resolve();
     },
     onChanged: { addListener: (fn: Listener) => void listeners.push(fn) },
   };
@@ -47,7 +50,7 @@ beforeAll(async () => {
   document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/, '');
   vi.stubGlobal('chrome', {
     storage: { local, session },
-    runtime: { sendMessage: async (m: unknown) => sent.push(m) },
+    runtime: { sendMessage: (m: unknown) => Promise.resolve(sent.push(m)) },
   });
   await import('../sidepanel/sidepanel.js');
 });

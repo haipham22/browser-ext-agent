@@ -26,17 +26,18 @@ describe('focus emulation (R5)', () => {
     let holders = 0;
     const f = createFocusEmulation(
       {
-        acquire: async (tabId) => {
+        acquire: (tabId) => {
           holders++;
           calls.push(`acquire ${tabId}`);
-          return () => {
+          return Promise.resolve(() => {
             holders--;
             calls.push(`release ${tabId}`);
-          };
+          });
         },
-        send: async (tabId, method, params) => {
-          if (failEnable && params?.enabled === true) throw new Error('cannot attach');
+        send: (tabId, method, params) => {
+          if (failEnable && params?.enabled === true) return Promise.reject(new Error('cannot attach'));
           calls.push(`${method} ${tabId} ${String(params?.enabled)}`);
+          return Promise.resolve();
         },
       },
       () => {},
@@ -46,7 +47,7 @@ describe('focus emulation (R5)', () => {
 
   it('enables around the action, disables and releases after — also on failure', async () => {
     const { f, calls, holders } = setup();
-    expect(await f.run(3, async () => (f.active(3) ? 'focused' : 'no'))).toBe('focused');
+    expect(await f.run(3, () => Promise.resolve(f.active(3) ? 'focused' : 'no'))).toBe('focused');
     await expect(f.run(3, async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
     expect(f.active(3)).toBe(false);
     expect(holders()).toBe(0);
@@ -60,14 +61,14 @@ describe('focus emulation (R5)', () => {
 
   it('nested runs on one tab share one enable', async () => {
     const { f, calls } = setup();
-    await f.run(3, () => f.run(3, async () => 1));
+    await f.run(3, () => f.run(3, () => Promise.resolve(1)));
     expect(calls.filter((c) => c.includes('true'))).toHaveLength(1);
     expect(calls.filter((c) => c.startsWith('acquire'))).toHaveLength(1);
   });
 
   it('a failed enable releases the debugger and surfaces the error', async () => {
     const { f, holders } = setup(true);
-    await expect(f.run(3, async () => 1)).rejects.toThrow('cannot attach');
+    await expect(f.run(3, () => Promise.resolve(1))).rejects.toThrow('cannot attach');
     expect(holders()).toBe(0);
     expect(f.active(3)).toBe(false);
   });
