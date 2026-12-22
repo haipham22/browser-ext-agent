@@ -75,7 +75,7 @@ describe('bridge', () => {
     const ext = extSocket();
     const seen: Array<{ action: string; params?: Record<string, unknown> }> = [];
     ext.on('message', (data) => {
-      const cmd = parseFrame(data) as { id: string; action: string; params?: Record<string, unknown> };
+      const cmd = parseFrame<{ id: string; action: string; params?: Record<string, unknown> }>(data);
       seen.push(cmd);
       if (cmd.action === 'click') ext.send(JSON.stringify({ id: cmd.id, ok: true, result: { clicked: 'e1' } }));
     });

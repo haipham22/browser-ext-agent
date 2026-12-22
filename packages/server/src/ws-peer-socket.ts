@@ -75,7 +75,7 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
     if (r.data.action === 'apply_config' || r.data.action === 'session_end' || r.data.action === 'compat_status')
       return;
     inflight.add(r.data.id);
-    const params = r.data.params as Record<string, unknown>;
+    const params = r.data.params;
     const cmd =
       typeof params.session === 'string' ? r.data : { ...r.data, params: { ...params, session: peerSession } };
     tagged ||= cmd !== r.data;
