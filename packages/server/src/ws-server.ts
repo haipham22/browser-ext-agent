@@ -272,6 +272,7 @@ export class WsServer {
         dispatch: (cmd, reply, fail) => this.dispatch(cmd, reply, fail),
         cancel: (id) => this.cancel(id),
         gone: () => this.peers.delete(ws),
+        endSession: (session) => this.endSession(session),
       });
       this.peers.add(ws);
       return;
