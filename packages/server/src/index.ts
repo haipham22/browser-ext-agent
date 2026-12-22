@@ -1,5 +1,3 @@
-import { rmSync } from 'node:fs';
-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
@@ -25,6 +23,17 @@ import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
 import { log } from './log.js';
+import {
+  TOKEN_REJECTED_ERROR,
+  givingUp,
+  handedOver,
+  httpNotServed,
+  oldOwner,
+  proxyMode,
+  tokenRejected as logTokenRejected,
+  unreachable,
+} from './proxy-log.js';
+import { exitWhenStdinCloses, removeOnExit } from './process-lifecycle.js';
 import { CLEARTEXT_WARNING, isLoopback } from './banner.js';
 import { logToken, onExtensionChange, pkgVersion, showBanner } from './startup-log.js';
 import { localExtensionRevision } from './revision.js';
@@ -102,12 +111,7 @@ const noOwner: SendFn = () =>
 let proxyFailures = 0;
 // the owner refused our token: say so once, not on every retry (D59)
 let tokenRejected = false;
-const tokenRejectedSend: SendFn = () =>
-  Promise.reject(
-    new Error(
-      "EXTENSION_NOT_CONNECTED: the browser-ext-agent server that owns the port rejected this server's token — start this one with the same --token, or stop the other one",
-    ),
-  );
+const tokenRejectedSend: SendFn = () => Promise.reject(new Error(TOKEN_REJECTED_ERROR));
 
 function becomeProxy(): Promise<void> {
   transport.ws = null;
@@ -119,19 +123,12 @@ function becomeProxy(): Promise<void> {
         proxyFailures = 0;
         transport.send = client.send;
         // after a token rejection the owner will most likely close us again — stay quiet until it does not
-        if (!tokenRejected)
-          log.info('proxy mode — another browser-ext-agent owns the port', {
-            forward: url.replace(/token=[^&]*/, 'token=***'),
-          });
-        if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
+        if (!tokenRejected) proxyMode(url);
+        if (cfg.http) httpNotServed(cfg.port);
         // D60: an owner that never answers the handshake is too old to yield — say how to take the port back, once
         if (client.ownerVersion === null && !tokenRejected) {
           setTimeout(() => {
-            if (client.ownerVersion === null && transport.send === client.send && !tokenRejected) {
-              log.warn(
-                `the owner did not answer the version handshake — it is probably an older browser-ext-agent that cannot hand over port ${cfg.port}; stop it with: lsof -ti tcp:${cfg.port}  (then: kill <pid>)`,
-              );
-            }
+            if (client.ownerVersion === null && transport.send === client.send && !tokenRejected) oldOwner(cfg.port);
           }, HANDOVER_ACK_WAIT_MS);
         }
         resolveProxyReady();
@@ -141,31 +138,22 @@ function becomeProxy(): Promise<void> {
         resolveProxyReady();
         if (code === CLOSE_HANDOVER) {
           // D60: the owner yielded the port to this (newer) process — bind it now, no backoff wait
-          log.info(`the old owner handed over port ${cfg.port} — becoming the owner`);
+          handedOver(cfg.port);
           becomeOwner();
           void wsServerReady();
           return;
         }
         const rejected = code === CLOSE_BAD_TOKEN;
         transport.send = rejected ? tokenRejectedSend : noOwner; // B4: never write into the dead link
-        if (rejected && !tokenRejected) {
-          log.error(
-            `the server that owns port ${cfg.port} rejected this server's token (${cfg.extToken ? 'token set here' : 'no --token here'}) — start this one with the same --token as the owner (an older version defaults to --token auto: pass bare --token), or stop the owner: find its pid with lsof -ti tcp:${cfg.port}  (then: kill <pid>); tool calls fail until then`,
-          );
-        }
+        if (rejected && !tokenRejected) logTokenRejected(cfg.port, !!cfg.extToken);
         tokenRejected = rejected;
         if (!wasOpen) proxyFailures++;
         const delay = rejected ? TOKEN_REJECTED_RETRY_MS : nextAttemptDelay(proxyFailures, wasOpen);
         if (delay === null) {
-          log.error(
-            `giving up: port ${cfg.port} is taken but no owner answers at ${ownerDialHost(cfg.host)} after ${proxyFailures} attempts — free the port or fix --host, then restart`,
-          );
+          givingUp(ownerDialHost(cfg.host), cfg.port, proxyFailures);
           return;
         }
-        if (!wasOpen)
-          log.warn(
-            `cannot reach the owner server at ${ownerDialHost(cfg.host)}:${cfg.port} — retry in ${delay / 1000}s`,
-          );
+        if (!wasOpen) unreachable(ownerDialHost(cfg.host), cfg.port, delay);
         // the owner vanished (or never answered) — try to take the port (the extension reconnects to it)
         setTimeout(() => {
           becomeOwner();
@@ -202,31 +190,9 @@ process.on('unhandledRejection', (reason) =>
 );
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-// D60: stdio mode only — when the MCP client goes away its pipe closes; without
-// this the WS server keeps the event loop alive and the process holds the port
-// forever. --http daemons run with stdin closed from the start: never watched.
-if (!cfg.http) {
-  let stdinGone = false;
-  const exitOnStdinGone = (): void => {
-    if (stdinGone) return;
-    stdinGone = true;
-    log.info('stdin closed — the MCP client went away; shutting down');
-    shutdown();
-  };
-  if (process.stdin.readableEnded || process.stdin.destroyed) exitOnStdinGone();
-  else {
-    process.stdin.once('end', exitOnStdinGone);
-    process.stdin.once('close', exitOnStdinGone);
-  }
-}
-// best effort: drop this process's staging inbox when it dies (D53) — the 24h sweep catches the rest
-process.on('exit', () => {
-  try {
-    rmSync(inboxDirOf(), { recursive: true, force: true });
-  } catch {
-    // nothing to clean up
-  }
-});
+// --http daemons run with stdin closed from the start: never watched
+if (!cfg.http) exitWhenStdinCloses(shutdown);
+removeOnExit(inboxDirOf());
 function shutdown(): void {
   transport.ws?.close();
   void cdpClose();

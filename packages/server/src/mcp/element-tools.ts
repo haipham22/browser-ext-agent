@@ -104,6 +104,10 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     },
   );
 
+  registerWaitAndPress(server, baseCtx);
+}
+
+function registerWaitAndPress(server: McpServer, baseCtx: ToolCtx): void {
   server.registerTool(
     'browser_wait_for',
     {

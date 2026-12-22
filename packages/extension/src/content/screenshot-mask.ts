@@ -20,14 +20,32 @@ let maskedRoots: Root[] = [];
 
 function openRoots(): Root[] {
   const roots: Root[] = [document];
-  for (let i = 0; i < roots.length; i++) {
-    for (const el of roots[i]!.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
+  // the array iterator sees roots pushed while it runs: nested shadow roots are visited too
+  for (const root of roots) {
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
   }
   return roots;
 }
 
 // not rendered: their text (inline JSON config, __NEXT_DATA__) must not mask the element around them (dogfood r4)
 const UNRENDERED = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT']);
+
+/** The element's own rendered text (children's from `text`, already computed) and whether one of its text nodes matches. */
+function ownText(
+  el: Element,
+  text: Map<Element, string>,
+  matches: (t: string) => boolean,
+): { t: string; own: boolean } {
+  let t = '';
+  let own = false;
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE) {
+      t += n.textContent ?? '';
+      own ||= matches(n.textContent ?? '');
+    } else if (n instanceof Element && t.length <= MAX_TEXT_PROBE) t += text.get(n) ?? '';
+  }
+  return { t, own };
+}
 
 /**
  * Elements whose rendered text matches a pattern while none of their child elements' does; any element
@@ -40,54 +58,51 @@ function smallestMatching(root: Root, patterns: RegExp[]): Element[] {
   const matched = new Set<Element>();
   const out = new Set<Element>();
   // children come after their parent in document order: walk backwards so they are decided first
-  for (let i = els.length - 1; i >= 0; i--) {
-    const el = els[i]!;
-    let t = '';
-    let ownMatch = false;
-    for (const n of el.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE) {
-        t += n.textContent ?? '';
-        ownMatch ||= matches(n.textContent ?? '');
-      } else if (n instanceof Element && t.length <= MAX_TEXT_PROBE) t += text.get(n) ?? '';
-    }
-    text.set(el, t.length > MAX_TEXT_PROBE ? '' : t);
-    if (ownMatch) out.add(el);
-    if (t.length > MAX_TEXT_PROBE || !matches(t)) continue;
+  for (const el of els.toReversed()) {
+    const { t, own } = ownText(el, text, matches);
+    const probed = t.length <= MAX_TEXT_PROBE;
+    text.set(el, probed ? t : '');
+    if (own) out.add(el);
+    if (!probed || !matches(t)) continue;
     matched.add(el);
     if (!Array.from(el.children).some((c) => matched.has(c))) out.add(el);
   }
   return [...out];
 }
 
+function fieldIsSecret(el: Element, blockedSelectors: string[], patterns: RegExp[]): boolean {
+  if (el instanceof HTMLInputElement && isSensitiveInput(el)) return true;
+  if (matchesBlockedSelector(el, blockedSelectors)) return true;
+  const value = (el as HTMLInputElement | HTMLTextAreaElement).value;
+  return value !== '' && patterns.length > 0 && redactText(value, patterns) !== value;
+}
+
+/** R52: generated text (::before / ::after content, attr()) and placeholders render too. */
+function rendersSecretExtra(el: Element, patterns: RegExp[]): boolean {
+  const hits = (t: string | null): boolean => !!t && t !== 'none' && redactText(t, patterns) !== t;
+  return (
+    hits(el.getAttribute('placeholder')) ||
+    hits(getComputedStyle(el, '::before').content) ||
+    hits(getComputedStyle(el, '::after').content)
+  );
+}
+
+const mask = (els: Iterable<Element>, when: (el: Element) => boolean = () => true): void => {
+  for (const el of els) if (when(el)) el.classList.add(MASK_CLASS);
+};
+
 function maskIn(root: Root, blockedSelectors: string[], blockedDomains: string[], patterns: RegExp[]): void {
-  for (const el of root.querySelectorAll('input, textarea')) {
-    const value = (el as HTMLInputElement | HTMLTextAreaElement).value;
-    if (
-      (el instanceof HTMLInputElement && isSensitiveInput(el)) ||
-      matchesBlockedSelector(el, blockedSelectors) ||
-      (patterns.length > 0 && value !== '' && redactText(value, patterns) !== value)
-    )
-      el.classList.add(MASK_CLASS);
-  }
+  mask(root.querySelectorAll('input, textarea'), (el) => fieldIsSecret(el, blockedSelectors, patterns));
   // text the snapshot redacts must not be readable in the picture either
   if (patterns.length) {
-    for (const el of smallestMatching(root, patterns)) el.classList.add(MASK_CLASS);
-    // R52: generated text (::before / ::after content, attr()) and placeholders render too
-    const hits = (t: string | null): boolean => !!t && t !== 'none' && redactText(t, patterns) !== t;
-    for (const el of root.querySelectorAll('*')) {
-      if (
-        hits(el.getAttribute('placeholder')) ||
-        hits(getComputedStyle(el, '::before').content) ||
-        hits(getComputedStyle(el, '::after').content)
-      )
-        el.classList.add(MASK_CLASS);
-    }
+    mask(smallestMatching(root, patterns));
+    mask(root.querySelectorAll('*'), (el) => rendersSecretExtra(el, patterns));
   }
   // a frame on a blocked domain renders into this page's pixels: snapshots hide it, so must the capture (dogfood)
-  for (const f of root.querySelectorAll('iframe, frame')) {
+  mask(root.querySelectorAll('iframe, frame'), (f) => {
     const src = (f as HTMLIFrameElement).src;
-    if (src && isBlockedUrl(src, blockedDomains)) f.classList.add(MASK_CLASS);
-  }
+    return !!src && isBlockedUrl(src, blockedDomains);
+  });
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `.${MASK_CLASS} { ${MASK_STYLE} }`;

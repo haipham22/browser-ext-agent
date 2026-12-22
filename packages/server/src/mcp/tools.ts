@@ -123,6 +123,11 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     },
   );
 
+  registerPageTools(server, baseCtx);
+}
+
+/** scroll, screenshot, the element / form / attach / tab tool groups, frames, eval — in tools/list order */
+function registerPageTools(server: McpServer, baseCtx: ToolCtx): void {
   server.registerTool(
     'browser_scroll',
     {

@@ -1,19 +1,12 @@
 import { type Command, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabListView } from './domain-guard.js';
-import { EXPECT_KINDS, type ExpectDeps, type ExpectKind, withExpect } from './expect-outcome.js';
-import { FOCUS_GUARD_MS, OWNED_ACTIONS } from './tab-owners.js';
+import { expecting } from './expect-route.js';
+import { claimBefore, claimOpened } from './tab-claims.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
-import {
-  blockedDomains,
-  getActiveTabId,
-  getAllowBackground,
-  getPageTabId,
-  isBlockedDomain,
-  resolvePageTab,
-} from './page-tabs.js';
-import { PageError, configLoaded, focus, openedTabs, swState, tabOwners } from './sw-state.js';
+import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
+import { PageError, configLoaded, focus, swState } from './sw-state.js';
 import { evalJs } from './eval-js.js';
 import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
@@ -205,86 +198,17 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   },
 };
 
-export const expectDeps: ExpectDeps = {
-  get: (id) => chrome.tabs.get(id),
-  onUpdated: chrome.tabs.onUpdated,
-  onCreated: chrome.tabs.onCreated,
-  onRemoved: chrome.tabs.onRemoved,
-  isBlocked: (url) => isBlockedDomain(url),
-  openedBy: (tab, tabId) => openedTabs.openedBy(tab, tabId),
-  fail: (code, message) => new PageError(code, message),
-};
-
-/** R13 (D62): arm the expected navigation/popup before the click/press is dispatched. */
-export async function expecting(
-  p: Record<string, unknown>,
-  signal: AbortSignal,
-  dispatch: () => Promise<unknown>,
-): Promise<unknown> {
-  const kind = p.expect as ExpectKind | undefined;
-  if (kind !== undefined && !EXPECT_KINDS.includes(kind))
-    throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
-  const tabId = kind ? await getPageTabId(p) : 0;
-  const spec = { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined };
-  if (kind !== 'popup') return withExpect(expectDeps, spec, signal, dispatch);
-  const watch = openedTabs.watch(tabId);
-  return withExpect(expectDeps, spec, signal, dispatch).finally(() => watch.stop());
-}
-
 const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right']);
 
 const URL_RESULT_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'click', 'press', 'type', 'tab_list', 'tab_new']);
 
-/**
- * Focusing tab Y pushes the active tab X to the background, where its session's calls fail TAB_NOT_ACTIVE:
- * refused while another live session drives X. Going back to a tab the session already owns stays allowed
- * (else the two would lock each other out), and with background tabs on nobody needs the focus.
- */
-async function assertMayFocus(tabId: number, session: string): Promise<void> {
-  if (tabOwners.owns(tabId, session) || (await getAllowBackground())) return;
-  const active = await getActiveTabId();
-  if (active !== tabId) tabOwners.assertFree(active, session);
-}
-
-/**
- * R50: opening a tab focuses it, which pushed the tab ANOTHER live session drives into the background (its calls
- * then failed TAB_NOT_ACTIVE). With background tabs on the new tab opens behind it; with them off it is refused.
- */
-async function openActiveFor(session: string): Promise<boolean> {
-  const front = await getActiveTabId().catch(() => undefined);
-  if (front === undefined || !tabOwners.busyFor(front, session, FOCUS_GUARD_MS)) return true;
-  if (await getAllowBackground()) return false;
-  throw new PageError(
-    'TAB_OWNED',
-    `another agent session is driving the front tab ${front} right now; opening a tab would push it into the background — not performed. Retry in ${FOCUS_GUARD_MS / 1000}s, or ask the user to turn on "Also act in background tabs" in the extension popup so both can work`,
-  );
-}
-
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
-  let p = cmd.params;
-  await guardTab(cmd.action, p);
-  const session = typeof p.session === 'string' ? p.session : null;
-  // R19 (D70): a page/tab change claims the tab; navigate/tab_new without a tabId claim the tab they open
-  const opensTab = cmd.action === 'tab_new' || (cmd.action === 'navigate' && p.tabId == null);
-  if (session && opensTab) p = { ...p, openActive: await openActiveFor(session) };
-  if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
-    if (cmd.action === 'tab_select') await assertMayFocus(p.tabId as number, session);
-    const direct = cmd.action === 'tab_close' || cmd.action === 'tab_select';
-    tabOwners.claim(
-      direct ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p),
-      session,
-    );
-  }
+  await guardTab(cmd.action, cmd.params);
+  const session = typeof cmd.params.session === 'string' ? cmd.params.session : null;
+  const p = session ? await claimBefore(cmd.action, cmd.params, session) : cmd.params;
   const handler = COMMAND_ROUTES[cmd.action];
-  let result = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
-  if (p.openActive === false && result && typeof result === 'object')
-    result = {
-      ...result,
-      note: 'opened in the background (another agent drives the front tab) — pass this tabId to every call',
-    };
-  const opened = (result as { tabId?: unknown; id?: unknown } | undefined) ?? {};
-  const openedId = cmd.action === 'tab_new' ? opened.id : opened.tabId;
-  if (session && opensTab && typeof openedId === 'number') tabOwners.claim(openedId, session);
+  const raw = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
+  const result = session ? claimOpened(cmd.action, p, raw, session) : raw;
   if (!URL_RESULT_ACTIONS.has(cmd.action)) return result;
   const patterns = compilePatterns(swState.secretConfig);
   return redactResultUrls(result, await secretHashes(), sha256Hex, (u) => redactText(u, patterns));

@@ -66,14 +66,18 @@ export function wireMessage(e: ExtAgentError): string {
   return e.detail ? `${e.code}: ${e.detail}` : e.code;
 }
 
+function withCode(code: string, detail: string | undefined): string {
+  if (!detail) return code;
+  return detail.startsWith(`${code}:`) ? detail : `${code}: ${detail}`;
+}
+
 export class ExtAgentError extends Error {
   constructor(
     public readonly code: ErrorCode,
     public readonly detail?: string,
   ) {
     // the code is always in the text (R30): server-side refusals used to show none, page ones "CODE: …"
-    const d = detail ? (detail.startsWith(`${code}:`) ? detail : `${code}: ${detail}`) : code;
-    super(`${ERROR_CODES[code]} (${d})`);
+    super(`${ERROR_CODES[code]} (${withCode(code, detail)})`);
     this.name = 'ExtAgentError';
   }
 }
