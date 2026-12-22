@@ -72,6 +72,31 @@ function pinnedTab(cmd: Command, lane: string | null): number | undefined {
   return Number(lane.slice('tab:'.length));
 }
 
+/**
+ * R60: the snapshot a tool answer carries is taken in the SAME lane turn as its action — asked for afterwards it
+ * queued behind every call fired meanwhile, so five parallel clicks all answered when the last one finished.
+ * It reads the tab the action opened, else the one it acted on (R37/R51).
+ */
+async function withFollowUpSnapshot(
+  cmd: Command,
+  acted: unknown,
+  snap: Record<string, unknown>,
+  pin: number | undefined,
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (!acted || typeof acted !== 'object' || Array.isArray(acted)) return acted;
+  const r = acted as { tabId?: unknown; openedTab?: unknown; tabClosed?: unknown };
+  const reported = typeof r.openedTab === 'number' ? r.openedTab : typeof r.tabId === 'number' ? r.tabId : pin;
+  let followUp: unknown;
+  try {
+    const params = { ...snap, tabId: snap.tabId ?? reported, session: cmd.params?.session };
+    followUp = await routeWithFocus({ id: `${cmd.id}-snapshot`, action: 'snapshot', params }, signal);
+  } catch (e) {
+    followUp = { error: toCommandError(e).message };
+  }
+  return { ...acted, followUpSnapshot: followUp };
+}
+
 /** The result names the tab it acted on, so the server snapshots that tab and the agent knows which one it was. */
 function withTabId(result: unknown, tabId: number | undefined): unknown {
   if (tabId === undefined || !result || typeof result !== 'object' || Array.isArray(result) || 'tabId' in result)
@@ -200,16 +225,26 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
   try {
     const lane = await laneFor(cmd);
     const pin = pinnedTab(cmd, lane);
-    const routed = pin === undefined ? cmd : { ...cmd, params: { ...cmd.params, tabId: pin } };
+    const { followUpSnapshot, ...actionParams } = cmd.params ?? {};
+    const routed = { ...cmd, params: pin === undefined ? actionParams : { ...actionParams, tabId: pin } };
     const result = withTabId(
-      await queue.run(cmd.id, lane, async (signal) => {
-        if (cmd.run) {
-          // R9: intent is on disk before the step touches the page
-          await runs.intent(cmd.run);
-          journaled = true;
-        }
-        return cmd.action === 'script_run' ? scriptHost.run(cmd, signal) : routeWithFocus(routed, signal);
-      }),
+      await queue.run(
+        cmd.id,
+        lane,
+        async (signal) => {
+          if (cmd.run) {
+            // R9: intent is on disk before the step touches the page
+            await runs.intent(cmd.run);
+            journaled = true;
+          }
+          if (cmd.action === 'script_run') return scriptHost.run(cmd, signal);
+          const acted = await routeWithFocus(routed, signal);
+          return followUpSnapshot && typeof followUpSnapshot === 'object'
+            ? withFollowUpSnapshot(cmd, acted, followUpSnapshot as Record<string, unknown>, pin, signal)
+            : acted;
+        },
+        { first: cmd.action === 'snapshot' && cmd.params?.followUp === true },
+      ),
       pin,
     );
     // script_run answers ok:true with {ok:false} inside when the SCRIPT failed: the row and the journal step must read as an error (dogfood r2/r4)

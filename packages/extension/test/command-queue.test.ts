@@ -118,4 +118,27 @@ describe('command queue (R4)', () => {
     expect(ranB).toBe(false);
     expect(q.cancelAll()).toBe(0);
   });
+
+  it('R60: a follow-up waits at the front of its lane, behind the running command only', async () => {
+    const q = createCommandQueue();
+    const order: string[] = [];
+    const step = (name: string) => () =>
+      new Promise<void>((r) =>
+        setTimeout(() => {
+          order.push(name);
+          r();
+        }, 5),
+      );
+    const all = [
+      q.run('c1', 'tab:1', step('click1')),
+      q.run('c2', 'tab:1', step('click2')),
+      q.run('c3', 'tab:1', step('click3')),
+    ];
+    await new Promise((r) => setTimeout(r, 0)); // click1 is running
+    all.push(q.run('s1', 'tab:1', step('snap1'), { first: true }));
+    all.push(q.run('s2', 'tab:1', step('snap2'), { first: true }));
+    await Promise.all(all);
+    expect(order).toEqual(['click1', 'snap1', 'snap2', 'click2', 'click3']);
+    expect(q.size()).toBe(0);
+  });
 });

@@ -75,6 +75,7 @@ last_reviewed: "2026-12-22"
 | R56 | expect ends at once with tabClosed when the acting tab closes; later redirects documented on browser_click `[next-ext]` | D103 |
 | R57 | Markers are truthful: box-edge slivers count with their box, unreachable entries get a '⋯ clipped or hidden' line instead of 'scroll down' `[next-ext]` | D104 |
 | R59 | Untagged peer sockets are sessions of their own (claims enforced, released on close); a DELETE-less HTTP session still expires by the 60 s TTL `[next-ext]` | D105 |
+| R60 | Parallel calls answer as each finishes: the action's snapshot is taken in its own lane turn (followUpSnapshot) `[next-ext]` | D106 |
 
 ## 2. Backlog
 
@@ -86,7 +87,6 @@ check this list before every extension release and clear the tag once shipped.
 | R52 | Remaining secret leaks: screenshot CSS ::before / attr() content, placeholders, iframes redirecting onto a blocked domain or nested in srcdoc; snapshot child lines of a split secret; side-panel params showing URLs with typed secrets; scenario_save keeping typed secrets in URLs / extract / eval and param descriptions; browser_eval reads page secrets (document it) | Dogfood round 4 (user-breaker) | `[next-ext]` |
 | R53 | Touch-only widgets (touchstart / pointerType touch) cannot be operated; synthetic clicks report clientX/Y 0,0 | Dogfood round 4 (user-mobile) | `[next-ext]` |
 | R54 | Screenshot size follows the real window, not the page viewport / emulated DPR | Dogfood round 4 (user-mobile) | `[next-ext]` |
-| R60 | type into a page replaced between queueing and dispatch has no page-replaced check (D95 covers trusted clicks only); calls fired together all answer when the last finishes | Dogfood round 4 (user-rushed) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 

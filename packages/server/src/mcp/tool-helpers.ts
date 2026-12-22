@@ -84,13 +84,23 @@ export async function withSnapshot(
 ): Promise<{ content: TextContent[] }> {
   let snap: { result?: unknown } | null = null;
   let missing = '(empty page — nothing visible to outline)';
+  // R60: taken by the extension right after the action, in the same lane turn
+  const carried = (result as { followUpSnapshot?: { error?: string } } | undefined)?.followUpSnapshot;
+  if (carried) {
+    result = Object.fromEntries(
+      Object.entries(result as Record<string, unknown>).filter(([k]) => k !== 'followUpSnapshot'),
+    );
+    if (carried.error) missing = `(not available: ${carried.error})`;
+    else snap = { result: carried };
+  }
   // R37: snapshot the tab the action reported, or the tab it opened to go on with (R51: a popup window's tab is
   // not "the active tab" any more, so it is named explicitly)
   const r = (result ?? {}) as { tabId?: unknown; openedTab?: unknown };
   const reported = typeof r.openedTab === 'number' ? r.openedTab : r.tabId;
   const tabId = params.tabId ?? (typeof reported === 'number' ? reported : undefined);
   try {
-    snap = await ctx.send('snapshot', { ...params, tabId });
+    // an extension without followUpSnapshot: ask, ahead of calls queued behind this action (R60)
+    if (!carried) snap = await ctx.send('snapshot', { ...params, tabId, followUp: true });
   } catch (e) {
     // the action itself succeeded: still return its result
     missing = `(not available: ${e instanceof Error ? e.message : String(e)})`;
@@ -137,13 +147,27 @@ export function elementParams(ref: string | undefined, target: unknown): Record<
  * Send a page ACTION and tag its error with action evidence (R16, D65): the agent learns
  * whether anything could have reached the page, so it knows whether a retry is safe.
  */
+/** actions whose tool answer carries a fresh snapshot (D11): the extension takes it in the same lane turn (R60) */
+const FOLLOWED_BY_SNAPSHOT: ReadonlySet<string> = new Set([
+  'navigate',
+  'click',
+  'type',
+  'press',
+  'select_option',
+  'set_checked',
+  'attach_files',
+]);
+
 export async function sendAction(
   ctx: ToolCtx,
   action: Parameters<SendCommand>[0],
   params: Record<string, unknown>,
 ): Promise<{ result?: unknown }> {
+  const followUpSnapshot = FOLLOWED_BY_SNAPSHOT.has(action)
+    ? { tabId: params.tabId, frameId: params.frameId }
+    : undefined;
   try {
-    return await ctx.send(action, params);
+    return await ctx.send(action, followUpSnapshot ? { ...params, followUpSnapshot } : params);
   } catch (e) {
     const code = codeOf(e);
     let raw: string;
