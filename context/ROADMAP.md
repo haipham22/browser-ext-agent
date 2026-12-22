@@ -73,6 +73,7 @@ last_reviewed: "2026-12-22"
 | R50 | A second session never pushes another live session's front tab into the background: opens behind it (background tabs on) or is refused TAB_OWNED `[next-ext]` | D103 |
 | R51 | Untargeted commands go to the last focused normal window; a popup window's front tab is reachable by tabId `[next-ext]` | D103 |
 | R56 | expect ends at once with tabClosed when the acting tab closes; later redirects documented on browser_click `[next-ext]` | D103 |
+| R57 | Markers are truthful: box-edge slivers count with their box, unreachable entries get a '⋯ clipped or hidden' line instead of 'scroll down' `[next-ext]` | D104 |
 
 ## 2. Backlog
 
@@ -84,7 +85,6 @@ check this list before every extension release and clear the tag once shipped.
 | R52 | Remaining secret leaks: screenshot CSS ::before / attr() content, placeholders, iframes redirecting onto a blocked domain or nested in srcdoc; snapshot child lines of a split secret; side-panel params showing URLs with typed secrets; scenario_save keeping typed secrets in URLs / extract / eval and param descriptions; browser_eval reads page secrets (document it) | Dogfood round 4 (user-breaker) | `[next-ext]` |
 | R53 | Touch-only widgets (touchstart / pointerType touch) cannot be operated; synthetic clicks report clientX/Y 0,0 | Dogfood round 4 (user-mobile) | `[next-ext]` |
 | R54 | Screenshot size follows the real window, not the page viewport / emulated DPR | Dogfood round 4 (user-mobile) | `[next-ext]` |
-| R57 | Marker truthfulness: a partly visible inner-box item counted as page "omitted above" at scrollY 0; overflow:hidden clipped text and a closed bottom sheet as "scroll down"; find inViewport:true for rows clipped by their scroll box | Dogfood round 4 (user-edge, user-mobile) | `[next-ext]` |
 | R59 | Untagged raw WS peers bypass TAB_OWNED (D70 residual); a session that closes without DELETE keeps its 60 s claim | Dogfood round 4 (user-breaker, user-rushed) | `[next-ext]` |
 | R60 | type into a page replaced between queueing and dispatch has no page-replaced check (D95 covers trusted clicks only); calls fired together all answer when the last finishes | Dogfood round 4 (user-rushed) | `[next-ext]` |
 

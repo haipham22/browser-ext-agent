@@ -13,6 +13,9 @@ function stubVisibleLayout(): void {
       return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) };
     return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) };
   });
+  // a long page that can scroll both ways, as real pages with off-screen entries do (R57 checks it)
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(100_000);
+  vi.spyOn(window, 'scrollY', 'get').mockReturnValue(1);
 }
 
 const cfg = { blockedSelectors: [], sensitivePatterns: [] };
@@ -104,6 +107,8 @@ describe('buildSnapshot (DOM)', () => {
       const h = this.tagName === 'MAIN' || this.tagName === 'BODY' ? 5000 : 20;
       return { x: 0, y: top, width: 100, height: h, top, left: 0, bottom: top + h, right: 100, toJSON: () => ({}) };
     });
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(100_000);
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(2000);
     document.body.innerHTML = `
       <main data-top="-2000">
         <p data-top="-500">Gone up</p>
