@@ -84,8 +84,11 @@ export async function withSnapshot(
 ): Promise<{ content: TextContent[] }> {
   let snap: { result?: unknown } | null = null;
   let missing = '(empty page — nothing visible to outline)';
+  // R37: snapshot the tab the action reported, not whatever is active now — unless it opened one to go on with
+  const r = (result ?? {}) as { tabId?: unknown; openedTab?: unknown };
+  const tabId = params.tabId ?? (r.openedTab === undefined && typeof r.tabId === 'number' ? r.tabId : undefined);
   try {
-    snap = await ctx.send('snapshot', params);
+    snap = await ctx.send('snapshot', { ...params, tabId });
   } catch (e) {
     // the action itself succeeded: still return its result
     missing = `(not available: ${e instanceof Error ? e.message : String(e)})`;

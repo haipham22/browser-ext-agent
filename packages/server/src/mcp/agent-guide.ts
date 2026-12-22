@@ -15,7 +15,8 @@ Loop: observe -> act -> verify.
    browser_wait_for it. A returned "ok" is not proof the app saved anything.
 
 Navigation and new tabs: pass expect:"navigation" or expect:"popup" to browser_click / browser_press / browser_type (submit); the popup's tabId
-comes back — pass it on (or browser_tab_select it). Page actions run on the active tab unless the user allowed background tabs.
+comes back — pass it on (or browser_tab_select it). Page actions run on the active tab unless the user allowed background tabs;
+the result's tabId names the tab acted on — pass it to stay on that tab.
 
 Errors: an action error carries [evidence: NOT_DISPATCHED] (nothing reached the page — fix the cause and retry) or
 [evidence: DISPATCHED_UNCONFIRMED] (it may have happened — look before repeating). Never replay blindly: the server
