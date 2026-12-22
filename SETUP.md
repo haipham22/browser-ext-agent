@@ -50,9 +50,10 @@ node packages/server/dist/index.js --port 9000              # different port
 node packages/server/dist/index.js --host 0.0.0.0 --token           # browser on another machine (auto token)
 node packages/server/dist/index.js --host 0.0.0.0 --token <secret>  # ...or choose your own token
 node packages/server/dist/index.js --http --host 0.0.0.0 --token    # agent on another machine: MCP at http://<host>:8765/mcp
+node packages/server/dist/index.js --sandbox                         # also offer browser_script (agent JS in a locked-down child process, Node >= 22.13)
 ```
 
-Env equivalents: `PORT`, `HOST`, `EXT_TOKEN`, `MCP_HTTP` (see `deployment/.env.example`). `--token`, `--host` and `--http` are independent: any combination runs; without a token the server only logs a warning.
+Env equivalents: `PORT`, `HOST`, `EXT_TOKEN`, `MCP_HTTP` (see `deployment/.env.example`); `--sandbox` is flag-only (D75) and a proxy server (D23) offers `browser_script` only if it was itself started with `--sandbox`. `--token`, `--host` and `--http` are independent: any combination runs; without a token the server only logs a warning.
 
 ## 4. Connect the extension to the server
 

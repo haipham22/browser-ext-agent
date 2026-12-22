@@ -22,7 +22,7 @@ docker build -t haipham22/browser-ext-agent:dev -f deployment/local/Dockerfile .
 A builder stage bundles `packages/server/bin/mcp.js` from source (the bundle is
 not committed, D39); the runtime image ships that bundle plus `playwright-core` (its only esbuild external
 — the lazy `browser_eval` CDP fallback, D21/D22). The container defaults
-`HOST=0.0.0.0`, `EXT_TOKEN=auto` and runs with `--http`. The image generates a
+`HOST=0.0.0.0`, `EXT_TOKEN=auto` and runs with `--http --sandbox` (`browser_script` on — the container bounds it, D75). The image generates a
 token into `/root/.config/browser-ext-agent/token` (D31) — it changes whenever
 the container is recreated, so pass `-e EXT_TOKEN=...` or mount that directory
 (`-e EXT_TOKEN=off` runs without a token; the server default outside the image
@@ -45,8 +45,9 @@ claude mcp add --transport http browser-ext-agent http://localhost:8765/mcp \
 ```
 
 The old stdio path still works (`claude mcp add browser-ext-agent -- docker exec -i
-browser-ext-agent node /app/mcp.js`): that process joins the container's server as
-a peer proxy (D23) and reads the same token file.
+browser-ext-agent node /app/mcp.js --sandbox`): that process joins the container's
+server as a peer proxy (D23) and reads the same token file. A proxy registers tools from
+its own flags, so keep `--sandbox` there if the agent should get `browser_script` (D75).
 
 Port rule: only one listener can own host port 8765. If a local `npx`/dev
 server is already running, stop it first, or publish another host port
