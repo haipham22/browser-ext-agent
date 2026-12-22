@@ -127,16 +127,19 @@ export async function waitUrl(tabId: number, part: string, timeoutMs: number, si
   }
 }
 
+export const NAV_GRACE_MS = 500;
+
 /**
  * Click/type may start a navigation -> wait for it to finish loading before
  * returning, so the auto-attached snapshot never reads the OLD page (D17).
- * No navigation within the 2s grace (plain SPA click) -> return immediately.
+ * No navigation within the grace (plain SPA click) -> return. A slower JS redirect is what
+ * `expect: "navigation"` is for (D62, R42).
  */
 async function waitNavSettle(tabId: number, signal: AbortSignal): Promise<void> {
   const before = (await chrome.tabs.get(tabId)).url;
-  // D17: only the 2s grace looks for a navigation start; the 12s cap bounds the load.
-  // (Polling the start until the 12s cap made every plain SPA click take 12s.)
-  const grace = Date.now() + 2_000;
+  // D17/D92: only the grace looks for a navigation start (a link or submit starts within ~100 ms;
+  // 2 s made every plain click slow); the 12s cap bounds the load.
+  const grace = Date.now() + NAV_GRACE_MS;
   const deadline = Date.now() + 12_000;
   let navStarted = false;
   while (Date.now() < grace) {
@@ -145,7 +148,7 @@ async function waitNavSettle(tabId: number, signal: AbortSignal): Promise<void> 
       navStarted = true;
       break;
     }
-    await abortableSleep(100, signal);
+    await abortableSleep(50, signal);
   }
   if (!navStarted) return;
   while (Date.now() < deadline) {
