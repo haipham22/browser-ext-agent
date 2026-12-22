@@ -172,7 +172,7 @@ describe('buildSnapshot (DOM)', () => {
     expect(out).not.toContain('value=');
   });
 
-  it('R26: a sliver at the viewport edge is not counted as covered', () => {
+  it('R26: a sliver cut by the viewport edge counts as off-screen, not covered', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const top = this.id === 'edge' ? -16 : 100;
       return { x: 0, y: top, width: 100, height: 18, top, left: 0, bottom: top + 18, right: 100, toJSON: () => ({}) } as DOMRect;
@@ -184,7 +184,24 @@ describe('buildSnapshot (DOM)', () => {
     const res = buildSnapshot(cfg);
     document.elementFromPoint = origFromPoint;
     expect(res.omittedCovered).toBe(0);
-    expect(res.outline).toContain('Edge row');
+    expect(res.omittedAbove).toBe(1);
+    expect(res.outline).not.toContain('Edge row');
+  });
+
+  it('R26: a 1x1 sr-only label under an overlay is covered too (it does not keep its parent listed)', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const tiny = this.classList.contains('sr');
+      return { x: 50, y: 50, width: tiny ? 1 : 60, height: tiny ? 1 : 20, top: 50, left: 50, bottom: tiny ? 51 : 70, right: tiny ? 51 : 110, toJSON: () => ({}) } as DOMRect;
+    });
+    document.body.innerHTML = '<h2>Popular <span class="sr">Loading</span></h2><aside id="drawer"><a href="#x">Menu item</a></aside>';
+    const drawerLink = document.querySelector('#drawer a')!;
+    const origFromPoint = document.elementFromPoint;
+    document.elementFromPoint = (() => drawerLink) as typeof document.elementFromPoint;
+    const res = buildSnapshot(cfg);
+    document.elementFromPoint = origFromPoint;
+    expect(res.outline).toContain('link "Menu item"');
+    expect(res.outline).not.toContain('Popular');
+    expect(res.outline).not.toContain('Loading');
   });
 
   it('R26: viewport scope leaves out lines covered by an overlay and counts them', () => {
@@ -210,7 +227,7 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('button "Close menu"');
     expect(res.outline).toContain('button "Own icon');
     expect(res.omittedCovered).toBe(1);
-    expect(res.outline.split('\n').at(-1)).toBe('⊘ 1 covered by an overlay (close it to act there, or scope:"full")');
+    expect(res.outline.split('\n').at(-1)).toBe('⊘ 1 covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"');
     expect(full.outline).toContain('Under drawer');
   });
 });

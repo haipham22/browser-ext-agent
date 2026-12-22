@@ -24,6 +24,8 @@ export const OWNED_ACTIONS: ReadonlySet<string> = new Set([
   'eval_js',
   'handle_dialog',
   'tab_close',
+  // focusing another session's tab moves the user's view and turns its commands into TAB_NOT_ACTIVE (dogfood)
+  'tab_select',
 ]);
 
 export interface TabOwners {

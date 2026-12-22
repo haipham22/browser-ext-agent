@@ -30,4 +30,17 @@ describe('isBlockedUrl', () => {
     expect(isBlockedUrl('https://sub.bank.example/login', d)).toBe(true);
     expect(isBlockedUrl('http://bank.example/public', d)).toBe(false);
   });
+
+  it('a trailing dot and loopback aliases do not get around a rule (dogfood)', () => {
+    expect(isBlockedUrl('https://example.org./', ['example.org'])).toBe(true);
+    expect(isBlockedUrl('HTTP://EXAMPLE.ORG./x', ['example.org'])).toBe(true);
+    expect(isBlockedUrl('https://www.example.org./', ['example.org.'])).toBe(true);
+    const lb = ['127.0.0.1:4401'];
+    expect(isBlockedUrl('http://localhost:4401/form.html', lb)).toBe(true);
+    expect(isBlockedUrl('http://[::ffff:127.0.0.1]:4401/', lb)).toBe(true);
+    expect(isBlockedUrl('http://[::1]:4401/', lb)).toBe(true);
+    expect(isBlockedUrl('http://127.0.0.2:4401/', lb)).toBe(true);
+    expect(isBlockedUrl('http://localhost:4400/', lb)).toBe(false);
+    expect(isBlockedUrl('http://127.0.0.1:9/', ['localhost'])).toBe(true);
+  });
 });

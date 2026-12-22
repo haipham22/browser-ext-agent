@@ -32,6 +32,7 @@ export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise
 export async function guardTab(action: string, p: Record<string, unknown>): Promise<void> {
   await configLoaded;
   if (!DOMAIN_GUARDED_ACTIONS.has(action) || !swState.secretConfig?.blockedDomains.length) return;
+  if (action === 'navigate' && p.tabId == null) return; // opens a new tab: the target URL is checked by navigate
   let tabId: number;
   if (action === 'handle_dialog' || action === 'tab_select' || action === 'tab_close') {
     tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
@@ -147,7 +148,8 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   // R19 (D70): a page/tab change claims the tab; navigate/tab_new without a tabId claim the tab they open
   const opensTab = cmd.action === 'tab_new' || (cmd.action === 'navigate' && p.tabId == null);
   if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
-    tabOwners.claim(cmd.action === 'tab_close' ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p), session);
+    const direct = cmd.action === 'tab_close' || cmd.action === 'tab_select';
+    tabOwners.claim(direct ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p), session);
   }
   const handler = COMMAND_ROUTES[cmd.action];
   const result = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
