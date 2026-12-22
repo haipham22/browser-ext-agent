@@ -321,7 +321,7 @@ export class WsServer {
         this.socket = null;
         this.lastExtensionClose = code;
         // a switch-off mid-command is the user's choice, not a lost server (dogfood r2)
-        this.rejectPending(code === CLOSE_DISABLED ? 'EXTENSION_NOT_ENABLED' : 'EXTENSION_NOT_CONNECTED');
+        this.rejectPending(code === CLOSE_DISABLED ? 'EXTENSION_NOT_ENABLED: switched off while the command was running' : 'EXTENSION_NOT_CONNECTED');
         this.onExtensionChange('disconnected', code === CLOSE_DISABLED ? 'switched off by the user' : `close code ${code}`);
       }
     });

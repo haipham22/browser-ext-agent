@@ -5,6 +5,7 @@ import { createDialogArms } from './dialog-arm.js';
 import { createOpenDialogs } from './open-dialogs.js';
 import { createFocusEmulation } from './background-tabs.js';
 import { createTabOwners } from './tab-owners.js';
+import { createOpenedTabs } from './opened-tabs.js';
 
 /**
  * Service-worker singletons shared by the router and the page/tab/debugger helpers:
@@ -58,6 +59,10 @@ export const openDialogs = createOpenDialogs();
 export const tabOwners = createTabOwners();
 
 chrome.tabs.onRemoved.addListener((tabId) => tabOwners.forget(tabId));
+
+export const openedTabs = createOpenedTabs();
+
+chrome.tabs.onCreated.addListener((tab) => openedTabs.onCreated(tab));
 
 // background-tab input (R5, D46): focus emulation over the shared debugger attach
 export const focus = createFocusEmulation(

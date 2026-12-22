@@ -41,6 +41,15 @@ export interface SnapshotResult {
 // zod's default for a missing field is a bare "Invalid input" (dogfood: "Invalid input at option")
 z.config({ customError: (iss) => (iss.input === undefined ? 'required field is missing' : undefined) });
 
+const TARGET_KEYS: ReadonlySet<string> = new Set(['role', 'name', 'text', 'selector']);
+
+/** `selector: "button"` next to `target` instead of inside it: say where it goes. */
+function misplacedTargetKey(iss: { code?: string; keys?: unknown }): string | undefined {
+  if (iss.code !== 'unrecognized_keys' || !Array.isArray(iss.keys)) return undefined;
+  const key = iss.keys.find((k) => TARGET_KEYS.has(String(k)));
+  return key === undefined ? undefined : `Unrecognized key: "${String(key)}" — elements are passed as target: {role, name}, {text} or {selector}`;
+}
+
 /**
  * Every tool refuses keys it does not know (R30): `timeout` instead of `timeoutMs` used to be dropped
  * silently and the call waited the default 10 s — scenario steps were already strict (R22).
@@ -49,7 +58,7 @@ export function strictTools(server: McpServer): void {
   const register = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
   (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (name, config, cb) => {
     const c = config as { inputSchema?: z.ZodRawShape };
-    return register(name, c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema) } : config, cb);
+    return register(name, c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema, { error: misplacedTargetKey }) } : config, cb);
   };
 }
 
@@ -67,17 +76,17 @@ export async function withSnapshot(
   result: unknown,
 ): Promise<{ content: TextContent[] }> {
   let snap: { result?: unknown } | null = null;
+  let missing = '(empty page — nothing visible to outline)';
   try {
     snap = await ctx.send('snapshot', params);
-  } catch {
-    // snapshot failed (e.g. stale ref, page navigating) -> still return primary result
+  } catch (e) {
+    // the action itself succeeded: still return its result
+    missing = `(not available: ${e instanceof Error ? e.message : String(e)})`;
   }
   const lines: string[] = [];
   lines.push(typeof result === 'string' ? result : JSON.stringify(result));
   const text = snap?.result as SnapshotResult | undefined;
-  if (text?.outline) {
-    lines.push('\n--- snapshot ---\n' + text.outline + snapshotFooter(text));
-  }
+  lines.push('\n--- snapshot ---\n' + (text?.outline ? text.outline + snapshotFooter(text) : missing));
   return { content: [{ type: 'text', text: lines.join('\n') }] };
 }
 

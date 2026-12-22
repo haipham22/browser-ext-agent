@@ -14,7 +14,8 @@ const ready = new Promise<void>((resolve) => (markReady = resolve));
 const down = (m: unknown): void => frame.contentWindow?.postMessage(m, '*');
 
 window.addEventListener('message', (ev: MessageEvent) => {
-  if (ev.source !== frame.contentWindow) return;
+  // 'null' = the sandbox page's opaque origin
+  if (ev.source !== frame.contentWindow || ev.origin !== 'null') return;
   const m = ev.data as { kind?: string; scriptId?: unknown; msg?: unknown } | null;
   if (m?.kind === 'ready') markReady();
   else if (m?.kind === 'worker' && typeof m.scriptId === 'string') {

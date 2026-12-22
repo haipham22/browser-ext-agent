@@ -17,12 +17,20 @@ export async function screenshot(choice: PageTabChoice): Promise<unknown> {
   await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} });
   try {
     if (choice.background) return { dataUrl: await captureBackground(tabId) };
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-      format: 'png',
-    });
-    return { dataUrl };
+    return { dataUrl: await captureVisible(tab.windowId) };
   } finally {
     await sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} });
+  }
+}
+
+/** Chrome allows two captures per second: wait for the next slot instead of failing. */
+async function captureVisible(windowId: number, retries = 3): Promise<string> {
+  try {
+    return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+  } catch (e) {
+    if (retries === 0 || !/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/.test(e instanceof Error ? e.message : String(e))) throw e;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return captureVisible(windowId, retries - 1);
   }
 }
 

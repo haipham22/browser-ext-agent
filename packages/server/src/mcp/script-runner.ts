@@ -69,7 +69,7 @@ function hintFor(r: ScriptRunResult, code: string): string | undefined {
 
 export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): Promise<string> {
   // the whole script is ONE journaled step: every call is tagged with it, so a call cut off mid-flight leaves it in `intent`
-  const runId = await beginRun(ctx, ['script'], { name: 'browser_script', signal: o.signal });
+  const { runId } = await beginRun(ctx, ['script'], { name: 'browser_script', signal: o.signal });
   const r = await execute(ctx, code, o, runId);
   const state = endState(r);
   const calls = `${r.calls} browser calls`;
@@ -82,7 +82,7 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
     ...(r.ok ? { result: parsed(r.result) } : { error: r.error }),
     hint: hintFor(r, code),
     note:
-      state === 'interrupted' && r.calls > 0
+      state === 'interrupted'
         ? 'a browser call may have acted on the page — inspect it before running again; nothing is replayed'
         : undefined,
     trace: r.trace,

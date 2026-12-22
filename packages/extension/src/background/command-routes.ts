@@ -6,7 +6,7 @@ import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
 import { blockedDomains, getActiveTabId, getAllowBackground, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
-import { PageError, configLoaded, focus, swState, tabOwners } from './sw-state.js';
+import { PageError, configLoaded, focus, openedTabs, swState, tabOwners } from './sw-state.js';
 import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
 import { redactResultUrls } from './secret-urls.js';
@@ -30,9 +30,21 @@ export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise
   return routeCommand({ ...cmd, params: p }, signal);
 }
 
+/** Leaving, focusing or closing a tab touches nothing inside its page. */
+const TAB_LEVEL_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'tab_select', 'tab_close']);
+
+/** chrome.debugger may attach to the extension's own pages: eval there could rewrite the block list or read the token. */
+async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
+  const tab = await chrome.tabs.get(await getPageTabId(p));
+  if ([tab.url, tab.pendingUrl].some((u) => u?.startsWith('chrome-extension:'))) {
+    throw new PageError('PAGE_NOT_ACCESSIBLE', 'the popup and side panel belong to the user, not to the agent (not performed)');
+  }
+}
+
 /** A3: the tab a page-touching command will act on must not be on a blocked domain right now. */
 export async function guardTab(action: string, p: Record<string, unknown>): Promise<void> {
   await configLoaded;
+  if (DOMAIN_GUARDED_ACTIONS.has(action) && !TAB_LEVEL_ACTIONS.has(action)) await assertNotOwnPage(p);
   if (!DOMAIN_GUARDED_ACTIONS.has(action) || !swState.secretConfig?.blockedDomains.length) return;
   if (action === 'navigate' && p.tabId == null) return; // opens a new tab: the target URL is checked by navigate
   let tabId: number;
@@ -53,7 +65,9 @@ export async function handleRunBegin(p: Record<string, unknown>): Promise<unknow
   if (typeof p.runId !== 'string' || !p.runId || actions.length === 0) {
     throw new PageError('INVALID_PARAMS', 'run_begin needs runId and actions[]');
   }
-  return runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
+  const run = await runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
+  // the run stays on this tab even if the user switches (RunTabs)
+  return { ...run, activeTabId: await getActiveTabId().catch(() => undefined) };
 }
 
 export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown> {
@@ -66,12 +80,16 @@ export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown>
 
 const tabList: RouteHandler = async () => tabListView(await chrome.tabs.query({}), blockedDomains());
 
-const tabNew: RouteHandler = async (_cmd, p) => {
+const tabNew: RouteHandler = async (_cmd, p, signal) => {
   const url = p.url as string | undefined;
   if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
-  const tab = await chrome.tabs.create({ url, active: true });
-  // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
-  return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
+  if (url) {
+    // same checks as browser_navigate: dead host, HTTP error, redirect onto a blocked domain
+    const { tabId, ...page } = await navigate(url, undefined, signal);
+    return { id: tabId, active: true, ...page };
+  }
+  const tab = await chrome.tabs.create({ active: true });
+  return { id: tab.id, windowId: tab.windowId, active: tab.active, url: tab.pendingUrl ?? tab.url };
 };
 
 const tabSelect: RouteHandler = async (_cmd, p) => {
@@ -159,6 +177,7 @@ export const expectDeps: ExpectDeps = {
   onUpdated: chrome.tabs.onUpdated,
   onCreated: chrome.tabs.onCreated,
   isBlocked: (url) => isBlockedDomain(url),
+  openedBy: (tab, tabId) => openedTabs.openedBy(tab, tabId),
   fail: (code, message) => new PageError(code, message),
 };
 
@@ -167,7 +186,10 @@ export async function expecting(p: Record<string, unknown>, signal: AbortSignal,
   const kind = p.expect as ExpectKind | undefined;
   if (kind !== undefined && !EXPECT_KINDS.includes(kind)) throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
   const tabId = kind ? await getPageTabId(p) : 0;
-  return withExpect(expectDeps, { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined }, signal, dispatch);
+  const spec = { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined };
+  if (kind !== 'popup') return withExpect(expectDeps, spec, signal, dispatch);
+  const watch = openedTabs.watch(tabId);
+  return withExpect(expectDeps, spec, signal, dispatch).finally(() => watch.stop());
 }
 
 const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right']);

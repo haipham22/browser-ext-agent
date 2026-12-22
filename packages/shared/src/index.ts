@@ -80,3 +80,4 @@ export {
   type AttachFile,
   type AttachMode,
 } from './attach.js';
+export { RunTabs } from './run-tab.js';

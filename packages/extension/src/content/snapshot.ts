@@ -28,6 +28,8 @@ const STRUCTURAL_TAGS = new Set([
 /** containers worth expanding or scrolling to by ref */
 const REF_CONTAINER_TAGS = new Set(['form', 'table', 'details']);
 const MAX_TEXT = 80;
+/** Page text cut at MAX_TEXT says so; names stay bare because agents copy them into targets. */
+const clip = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s);
 const ARIA_LABEL = 'aria-label';
 const TEXT_LEAF_TAGS = new Set(['p', 'li', 'span']);
 // No depth cap: modern sites nest 40+ levels (tinhte 16, Facebook 40) and a
@@ -91,6 +93,8 @@ function shouldSkipEmptyLeaf(el: Element, tag: string, text: string, suppressTex
   return !STRUCTURAL_TAGS.has(tag) && !TEXT_TAGS.has(tag) && !TEXT_LEAF_TAGS.has(tag);
 }
 
+const inputHoldsText = (el: HTMLInputElement): boolean => !BUTTON_INPUT_TYPES.has(el.type) && el.type !== 'checkbox' && el.type !== 'radio';
+
 function selectedState(el: HTMLSelectElement): string {
   // the chosen option is page text, not something the user typed — show it so a form can be verified (R33)
   const chosen = Array.from(el.selectedOptions).map((o) => oneLine(o.label || o.text)).filter(Boolean);
@@ -114,13 +118,20 @@ function controlState(el: Element, blockedSelectors: string[]): string {
   return el.getAttribute('aria-checked') === 'true' ? ' (checked)' : '';
 }
 
+/** What a click or typing would refuse with ELEMENT_DISABLED. */
+function availability(el: Element): string {
+  if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') return ' (disabled)';
+  const isText = el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && inputHoldsText(el));
+  return isText && el.readOnly ? ' (read-only)' : '';
+}
+
 function formatInteractiveLine(el: Element, depth: number, config: SnapshotConfig): { line: string; suppressChildren: boolean } {
   const ref = registerRef(el);
   const name = accessibleName(el);
   const label = name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : '';
   const masked = el instanceof HTMLInputElement && (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors));
   // role + label are page text, not the secret — a masked field keeps them so the agent can target it
-  const state = masked ? ' [masked sensitive field]' : controlState(el, config.blockedSelectors);
+  const state = (masked ? ' [masked sensitive field]' : controlState(el, config.blockedSelectors)) + availability(el);
   return { line: `${'  '.repeat(depth)}- [ref=${ref}] ${ariaRole(el)}${label}${state}`, suppressChildren: !masked && !!name };
 }
 
@@ -152,13 +163,13 @@ function formatNonInteractiveLine(
   if (TEXT_TAGS.has(tag)) {
     // a heading's words include its inline links/code (MDN "Relationship of <code>flexbox</code> to …", dogfood r2)
     const h = redactText(oneLine(el.textContent ?? ''), patterns);
-    return h ? `${pad}- ${tag} "${h.slice(0, MAX_TEXT)}"` : null;
+    return h ? `${pad}- ${tag} "${clip(h)}"` : null;
   }
   if (TEXT_LEAF_TAGS.has(tag)) {
     const t = redactText(oneLine(textLeafWords(el, tag, text)), patterns);
-    return hasWords(t) ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
+    return hasWords(t) ? `${pad}- "${clip(t)}"` : null;
   }
-  return hasWords(text) ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+  return hasWords(text) ? `${pad}- "${clip(oneLine(text))}"` : null;
 }
 
 /** "( )", "|", "·" separators are layout, not content (R34) */
@@ -173,7 +184,7 @@ function formatCodeLine(el: Element, depth: number, patterns: RegExp[]): string 
   const t = redactText(oneLine(raw), patterns);
   if (!t) return null;
   const count = lines > 1 ? ` (${lines} lines)` : '';
-  return `${'  '.repeat(depth)}- code "${t.slice(0, MAX_TEXT)}"${count}`;
+  return `${'  '.repeat(depth)}- code "${clip(t)}"${count}`;
 }
 
 /** A frame or a code block is one line and is never walked into; null = leave it out, undefined = an ordinary element. */
@@ -255,7 +266,9 @@ function pagedSnapshot(entries: SnapshotEntry[], offset: number, limit: number):
 }
 
 export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}): Snapshot {
-  const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
+  const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, root } = opts;
+  // only the full scope has pages
+  const scope = opts.scope ?? (offset > 0 ? 'full' : 'viewport');
   const entries: SnapshotEntry[] = [];
   const viewPos = makeViewPos({ occlusion: true });
   const push = (el: Element, depth: number, line: string): void => {

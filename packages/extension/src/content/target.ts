@@ -35,6 +35,18 @@ function assertNotObscured(el: Element, x: number, y: number): void {
   );
 }
 
+/** On screen (or filling it, for a box larger than the viewport) along one axis. */
+const shows = (start: number, end: number, size: number): boolean => (start >= 0 && end <= size) || (start <= 0 && end >= size);
+
+/** Nothing covers its middle: a click works here. Scrolling a sticky header's button "into view" moves the page under it. */
+function isReachable(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  const { innerWidth: w, innerHeight: h } = window;
+  if (r.width === 0 || r.height === 0 || !shows(r.left, r.right, w) || !shows(r.top, r.bottom, h)) return false;
+  const hit = deepElementFromPoint((Math.max(r.left, 0) + Math.min(r.right, w)) / 2, (Math.max(r.top, 0) + Math.min(r.bottom, h)) / 2);
+  return !!hit && composedContains(el, hit);
+}
+
 export interface PreparedTarget {
   el: Element;
   /** viewport coords of the action point (centre of the visible part) */
@@ -49,7 +61,7 @@ export function prepareTarget(
 ): PreparedTarget {
   const el = resolveElement(p);
   // 'instant': a page-level scroll-behavior:smooth would otherwise leave us measuring mid-animation
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  if (!isReachable(el)) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = el.getBoundingClientRect();
   const cssHidden = typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true });
   if (r.width === 0 || r.height === 0 || cssHidden) {

@@ -32,7 +32,7 @@ function start(scriptId: string, startMsg: Record<string, unknown>): void {
 }
 
 window.addEventListener('message', (ev: MessageEvent) => {
-  if (ev.source !== window.parent) return;
+  if (ev.source !== window.parent || ev.origin !== PARENT_ORIGIN) return;
   const m = ev.data as FromParent | null;
   if (!m || typeof m !== 'object' || typeof m.scriptId !== 'string') return;
   if (m.kind === 'start') start(m.scriptId, m.start);
