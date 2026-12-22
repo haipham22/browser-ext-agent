@@ -45,15 +45,27 @@ function renderEntry(e: ActivityEntry): HTMLElement {
   );
   li.append(row);
   li.title = e.target;
+  li.dataset.id = e.id;
+  li.tabIndex = 0;
+  li.setAttribute('role', 'button');
+  li.setAttribute('aria-expanded', String(expanded.has(e.id)));
   if (expanded.has(e.id)) {
     if (e.params && Object.keys(e.params).length) li.append(el('pre', '', JSON.stringify(e.params, null, 2)));
     if (e.summary) li.append(el('pre', '', e.summary));
     if (e.error) li.append(el('pre', 'err', e.error));
   }
-  li.addEventListener('click', () => {
+  const toggle = (): void => {
     if (expanded.has(e.id)) expanded.delete(e.id);
     else expanded.add(e.id);
     render();
+    // render() rebuilds the list: put keyboard focus back on the same row
+    list.querySelector<HTMLElement>(`li[data-id="${CSS.escape(e.id)}"]`)?.focus();
+  };
+  li.addEventListener('click', toggle);
+  li.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    ev.preventDefault();
+    toggle();
   });
   return li;
 }
@@ -67,7 +79,8 @@ function render(): void {
   ($<HTMLButtonElement>('clear')).disabled = entries.length === 0;
   const emptyEl = $('empty');
   emptyEl.textContent = q && entries.length > 0 ? 'No matching entries.' : 'No agent commands yet.';
-  emptyEl.style.display = shown.length ? 'none' : '';
+  // connection rows alone are not agent activity: keep the empty hint visible
+  emptyEl.style.display = shown.some((e) => e.kind === 'command') ? 'none' : '';
 }
 
 /** Saved scenarios (R8, D42): read from storage.local; delete goes through the SW store. */

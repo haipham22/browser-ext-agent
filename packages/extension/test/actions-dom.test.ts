@@ -60,6 +60,9 @@ describe('typeInto, scrollPage & selectOption (DOM)', () => {
     const box = document.getElementById('box')!;
     vi.spyOn(document, 'elementFromPoint').mockReturnValue(box);
     await expect(typeInto({ target: { selector: '#box' } }, 'x', false, GUARDS)).rejects.toThrow(/not an editable field/);
+    document.body.insertAdjacentHTML('beforeend', '<input type="checkbox" id="cb">');
+    await expect(typeInto({ target: { selector: '#cb' } }, 'x', false, GUARDS)).rejects.toThrow(/type=checkbox input takes no text/);
+    expect((document.getElementById('cb') as HTMLInputElement).value).toBe('on');
     await expect(selectOption({ target: { selector: '#box' }, option: 'a' }, [])).rejects.toThrow(TypeError);
 
     const ro = document.getElementById('ro') as HTMLInputElement;

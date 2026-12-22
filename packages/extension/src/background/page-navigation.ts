@@ -7,6 +7,8 @@ import { PageError } from './sw-state.js';
 
 /** Navigate: wait for load (tabs.onUpdated, 15s timeout), return title+url. */
 export async function navigate(url: string, tabId: number | undefined, signal: AbortSignal): Promise<unknown> {
+  // Chrome silently drops top-level data:/javascript: navigations from an extension: the call waited 15 s and reported the OLD page (dogfood)
+  if (/^(data|javascript):/i.test(url)) throw new PageError('INVALID_URL', 'Chrome does not open data: or javascript: URLs as a page — serve the content over http(s) (not performed)');
   // a background tab (when allowed, D46) is navigated in place — never activated
   if (tabId != null) tabId = await getPageTabId({ tabId });
   let tab: chrome.tabs.Tab;
@@ -16,7 +18,7 @@ export async function navigate(url: string, tabId: number | undefined, signal: A
     tab = await chrome.tabs.create({ url, active: true });
   }
   if (!tab.id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
-  await waitTabComplete(tab.id, 15_000, signal);
+  await waitTabComplete(tab.id, 15_000, signal, url);
   const done = await chrome.tabs.get(tab.id);
   // A3: the URL checked above may redirect onto a blocked domain — report no title/url then
   if (tabBlocked(done, blockedDomains())) {
@@ -25,8 +27,17 @@ export async function navigate(url: string, tabId: number | undefined, signal: A
   return { tabId: done.id, title: done.title, url: done.url };
 }
 
-export function waitTabComplete(id: number, timeoutMs: number, signal: AbortSignal): Promise<void> {
+export function waitTabComplete(id: number, timeoutMs: number, signal: AbortSignal, url?: string): Promise<void> {
   return new Promise((resolve, reject) => {
+    // about:blank is complete before the listener exists — no onUpdated ever comes for it (15 s wait, dogfood)
+    if (url) {
+      void chrome.tabs.get(id).then(
+        (t) => {
+          if (t.status === 'complete' && !t.pendingUrl && t.url === url) listener(id, { status: 'complete' });
+        },
+        () => {},
+      );
+    }
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
       signal.removeEventListener('abort', onAbort);

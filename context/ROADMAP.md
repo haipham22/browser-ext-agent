@@ -53,6 +53,12 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
+| R28 | Popup shows "outdated — rebuild/reload" when the server answers EXTENSION_OUTDATED (it says "connected" while every call fails; the connect-time check and the per-call revision check also disagree after a source edit) | Dogfood D79 (user-edge) | `[next-ext]` |
+| R29 | Full snapshots of code-heavy pages: one line per code token on MDN (4904 entries), prose loses its inline links ("(e.g., , , , etc.)"), offset pages start mid-tree without parent lines, no end marker on the last page | Dogfood D79 (user-edge) | `[next-ext]` |
+| R30 | One error shape for every tool: schema rejections are raw zod text ("Invalid input at option" = missing), unknown top-level keys are ignored (`timeout` vs `timeoutMs` waited 10 s) while scenario steps are strict, `browser_script` failures are not `isError`, a script without `return` gives `result:null` silently, wait_for timeout text ('page not "text"'), a disabled extension reads "check server URL" | Dogfood D79 (user-picky, user-edge, user-newbie) | — |
+| R31 | Activity log: MCP tool names instead of wire actions (`eval_js`, `scenario_get`, `run_begin`), typed values masked like the snapshot (email shows in clear), schema-rejected calls logged | Dogfood D79 (user-picky) | `[next-ext]` |
+| R32 | Popup states distinguishable beyond the 8 px dot (status text colour / icon for replaced, unauthorized, waiting) | Dogfood D79 (user-picky) | `[next-ext]` |
+| R33 | A value typed into a sensitive field is echoed back unredacted when the page puts it in a URL or text (GET form → `navigation.url`, scenario `extracted`); the selected option of a `<select>` is not shown in snapshots | Dogfood D79 (user-newbie) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
