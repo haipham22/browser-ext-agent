@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
 
 import { COMMAND_ACTIONS, commandSchema, type AgentResponse, type Command } from '@haipham22/browser-ext-agent-shared';
@@ -13,6 +14,8 @@ export interface PeerOwner {
   cancel(id: string): void;
   /** the peer socket closed */
   gone(): void;
+  /** release the tabs a session claimed (R19, D70) */
+  endSession(session: string): void;
 }
 
 /** ws frames arrive as string, Buffer, Buffer[] or ArrayBuffer — always decoded as UTF-8. */
@@ -34,6 +37,10 @@ export function shouldYieldToPeer(url: URL, ownVersion: string | undefined, owne
 export function servePeer(ws: WebSocket, owner: PeerOwner): void {
   // commands this peer is still waiting on — cancelled if the peer goes away
   const inflight = new Set<string>();
+  // R59: an untagged peer frame (a stdio agent behind a proxy, a raw script) acted on any claimed tab; the socket
+  // is now a session of its own, released when it closes
+  const peerSession = randomBytes(6).toString('hex');
+  let tagged = false;
   ws.on('message', (data) => {
     let parsed: unknown;
     try {
@@ -68,8 +75,12 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
     if (r.data.action === 'apply_config' || r.data.action === 'session_end' || r.data.action === 'compat_status')
       return;
     inflight.add(r.data.id);
+    const params = r.data.params as Record<string, unknown>;
+    const cmd =
+      typeof params.session === 'string' ? r.data : { ...r.data, params: { ...params, session: peerSession } };
+    tagged ||= cmd !== r.data;
     owner.dispatch(
-      r.data,
+      cmd,
       (response) => {
         inflight.delete(r.data.id);
         // dispatch resolves the extension's full {id, ok, result} — forward it as-is under the peer's id, not wrapped again
@@ -89,6 +100,7 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
   ws.on('close', () => {
     owner.gone();
     for (const id of inflight) owner.cancel(id);
+    if (tagged) owner.endSession(peerSession);
   });
   // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)
   ws.on('error', () => {
