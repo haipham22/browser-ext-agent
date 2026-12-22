@@ -63,6 +63,14 @@ function formatFrameLine(f: HTMLIFrameElement, tag: string, depth: number, block
   return `${'  '.repeat(depth)}- ${tag}${labelPart}${srcPart} (content: browser_frames -> frameId)`;
 }
 
+function rendersShadowOutsideBox(el: Element): boolean {
+  if (!el.shadowRoot) return false;
+  const s = getComputedStyle(el);
+  return s.display !== 'none' && s.visibility === 'visible';
+}
+
+const BUTTON_INPUT_TYPES = new Set(['submit', 'button', 'reset', 'image']);
+
 function directTextOf(el: Element, patterns: RegExp[]): string {
   const raw = el.hasAttribute(ARIA_LABEL)
     ? el.getAttribute(ARIA_LABEL)!
@@ -96,7 +104,10 @@ function formatInteractiveLine(
   if (el instanceof HTMLInputElement) {
     if (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors)) {
       masked = true;
-      line = `- [ref=${ref}] [masked sensitive field] (${tag})`;
+      // role + label are page text, not the secret — keep them so the agent can target the field
+      line = `- [ref=${ref}] ${role}${name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : ''} [masked sensitive field]`;
+    } else if (BUTTON_INPUT_TYPES.has(el.type)) {
+      // a button input's value is its label (already the name), not user data
     } else if (el.type === 'checkbox' || el.type === 'radio') {
       // the value of a box is a constant ("on"), its state is what the agent verifies against
       if (el.checked) line += ' (checked)';
@@ -189,7 +200,12 @@ export function buildSnapshot(
     // live regions (role=status) are transient spinners/announcements — noise
     if (el.getAttribute('role') === 'status') return;
     const tag = el.tagName.toLowerCase();
-    if (SKIP_TAGS.has(tag) || !isVisible(el)) return;
+    if (SKIP_TAGS.has(tag)) return;
+    if (!isVisible(el)) {
+      // a 0x0 custom-element host still renders its shadow tree (MDN's search <dialog> in the top layer, dogfood)
+      if (rendersShadowOutsideBox(el)) walkChildren(el, depth, suppressText);
+      return;
+    }
 
     if (tag === 'iframe' || tag === 'frame') {
       // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)

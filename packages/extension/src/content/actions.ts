@@ -26,6 +26,8 @@ function collectSensitiveElements(blockedSelectors: string[]): Element[] {
 }
 
 /** D8: mask sensitive fields before captureVisibleTab, then unmask. */
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color', 'hidden']);
+
 export function prepareScreenshot(blockedSelectors: string[]): number {
   for (const el of collectSensitiveElements(blockedSelectors)) {
     el.classList.add(MASK_CLASS);
@@ -136,6 +138,10 @@ export async function typeInto(
   const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
   const editor = isField ? null : editableRoot(el);
   if (!isField && !editor) throw new Error('INVALID_PARAMS: the element is not an editable field (input, textarea or contenteditable) — not performed');
+  // writing .value of a checkbox/button input "succeeds" and silently changes what the form submits (dogfood)
+  if (el instanceof HTMLInputElement && NON_TEXT_INPUTS.has(el.type)) {
+    throw new Error(`INVALID_PARAMS: a type=${el.type} input takes no text — use browser_set_checked, browser_click or browser_attach_files — not performed`);
+  }
 
   const got = isField ? await writeFieldValue(el, text) : await writeEditorValue(editor!, text);
   const verdict = verifyTyped(text, got, isField ? 'field' : 'editor');

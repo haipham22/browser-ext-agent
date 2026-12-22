@@ -74,6 +74,7 @@ async function init(): Promise<void> {
 
   const save = async (reconnectIfEnabled = false): Promise<boolean> => {
     const check = validateWsUrl(urlInput.value);
+    urlInput.setAttribute('aria-invalid', String(!check.ok));
     if (!check.ok) {
       urlErr.textContent = check.error;
       return false;

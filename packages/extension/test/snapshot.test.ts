@@ -67,7 +67,8 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('- nav "Primary"');
     expect(res.outline).toContain('form "Login"');
     expect(res.outline).toContain('textbox "Email" value=••• (required)');
-    expect(res.outline).toContain('[masked sensitive field] (input)');
+    expect(res.outline).toContain('textbox "Password" [masked sensitive field]');
+    expect(res.outline).toContain('textbox "OTP" [masked sensitive field]');
     expect(res.outline).toContain('textbox "Notes" value=•••');
     expect(res.outline).toContain('button "Sign in"');
     expect(res.outline).toContain('- "Paragraph body"');
@@ -141,6 +142,22 @@ describe('buildSnapshot (DOM)', () => {
     expect(sub.outline).toContain('"A3"');
     expect(sub.outline).not.toContain('Title');
     expect(ref).toMatch(/^e\d+$/);
+  });
+
+  it('a 0x0 custom-element host still prints its shadow tree (open dialog in the top layer)', () => {
+    document.body.innerHTML = '<search-modal data-zero="1"></search-modal><div data-zero="1"><button>Hidden child</button></div>';
+    const host = document.querySelector('search-modal')!;
+    host.attachShadow({ mode: 'open' }).innerHTML = '<dialog open><input aria-label="Search" role="combobox"></dialog>';
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('combobox "Search"');
+    expect(out).not.toContain('Hidden child');
+  });
+
+  it('a button input prints its label once, without a masked value', () => {
+    document.body.innerHTML = '<input type="submit" value="add comment">';
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('button "add comment"');
+    expect(out).not.toContain('value=');
   });
 
   it('checkbox, radio and ARIA switches print their checked state, not their constant value', () => {
