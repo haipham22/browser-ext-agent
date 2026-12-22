@@ -3,6 +3,8 @@ import {
   type RunEndState,
   type RunRecord,
   type RunTag,
+  type ErrorCode,
+  UNKNOWN_OUTCOME_CODES,
 } from '@haipham22/browser-ext-agent-shared';
 
 /**
@@ -80,7 +82,9 @@ export function createRunJournal(deps: RunJournalDeps): RunJournal {
       mutate((runs) => {
         const s = runs.find((x) => x.runId === tag.runId)?.steps[tag.step];
         if (!s) return; // run rotated out of the journal — nothing to record
-        s.state = ok ? 'ok' : 'failed';
+        // a step cut off mid-flight (cancel / timeout / lost socket) may have acted: it stays "intent" = outcome unknown (R36)
+        const unknown = !ok && UNKNOWN_OUTCOME_CODES.has((error ?? '').split(':')[0] as ErrorCode);
+        if (!unknown) s.state = ok ? 'ok' : 'failed';
         if (error) s.error = error;
       }),
     end: (runId, state, reason) =>

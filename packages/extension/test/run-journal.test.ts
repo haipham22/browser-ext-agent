@@ -37,6 +37,15 @@ describe('run journal (R9)', () => {
     expect(lastConfirmedStep(r.steps)).toBe(1);
   });
 
+  it('R36: a step cut off mid-flight stays "intent" (outcome unknown), not "failed"', async () => {
+    const { j } = setup();
+    await j.begin('r2', 'x', ['navigate', 'type']);
+    await j.intent({ runId: 'r2', step: 1 });
+    await j.result({ runId: 'r2', step: 1 }, false, 'COMMAND_CANCELLED: the agent aborted');
+    const r = await j.end('r2', 'interrupted', 'step 2 outcome unknown');
+    expect(r.steps[1]).toMatchObject({ state: 'intent', error: 'COMMAND_CANCELLED: the agent aborted' });
+  });
+
   it('a dead worker / socket mid-step leaves the step at intent and the run interrupted', async () => {
     const { j } = setup();
     await j.begin('r1', null, ['navigate', 'click']);

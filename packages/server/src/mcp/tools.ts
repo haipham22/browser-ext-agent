@@ -8,7 +8,7 @@ import { registerElementTools } from './element-tools.js';
 import { registerFormTools } from './form-tools.js';
 import { registerTabTools } from './tab-tools.js';
 import { codeOf, registerScenarioTools } from './scenario-tools.js';
-import { scoped, sendAction, snapshotFooter, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
+import { scoped, sendAction, snapshotFooter, strictTools, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
 
 export type { SendCommand, ToolCtx } from './tool-helpers.js';
 
@@ -43,6 +43,7 @@ export async function evalTool(
 }
 
 export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
+  strictTools(server);
   server.registerTool(
     'browser_navigate',
     { description: 'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.', inputSchema: { url: z.url(), tabId: z.number().int().optional() } },

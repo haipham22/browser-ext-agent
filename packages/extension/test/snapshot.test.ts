@@ -153,6 +153,38 @@ describe('buildSnapshot (DOM)', () => {
     expect(out).not.toContain('Hidden child');
   });
 
+  it('R33/R34/R29: selection shown, icon controls named, landmarks not named by their text, separators dropped, code in one line', () => {
+    document.body.innerHTML = `
+      <select aria-label="Country"><option>Vietnam</option><option selected>USA</option></select>
+      <a href="vote?id=1&how=up"><div title="upvote"></div></a>
+      <button><svg><title>Close dialog</title></svg></button>
+      <a href="/users/alice/settings"></a>
+      <header role="banner"><a href="/">Home</a> <a href="/in">Sign in</a></header>
+      <span>( )</span><span>by |</span>
+      <p>Several methods (e.g., <a href="#a"><code>map()</code></a>, <code>filter()</code>) exist.</p>
+      <pre><code>const a = 1;\nconst b = 2;\nprint(a + b);</code></pre>`;
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('combobox "Country" (selected: "USA")');
+    expect(out).toContain('link "upvote"');
+    expect(out).toContain('button "Close dialog"');
+    expect(out).toContain('link "→ settings"');
+    expect(out).toMatch(/banner\n/);
+    expect(out).not.toContain('Home Sign in');
+    expect(out).not.toContain('"( )"');
+    expect(out).toContain('"Several methods (e.g., map(), filter()) exist."');
+    expect(out).toContain('- code "const a = 1; const b = 2; print(a + b);" (3 lines)');
+    expect(out).not.toContain('"print(a + b);"');
+  });
+
+  it('R29: a later full-scope page starts with the parents of its first entry', () => {
+    document.body.innerHTML = '<main><ul>' + Array.from({ length: 6 }, (_, i) => `<li>Row ${i}</li>`).join('') + '</ul></main>';
+    const page = buildSnapshot(cfg, { scope: 'full', offset: 4, limit: 2 }).outline.split('\n');
+    expect(page[0]).toBe('(context — parents of entry 5:)');
+    expect(page).toContain('- main');
+    expect(page).toContain('  - ul');
+    expect(page.indexOf('(page:)')).toBeGreaterThan(0);
+  });
+
   it('a button input prints its label once, without a masked value', () => {
     document.body.innerHTML = '<input type="submit" value="add comment">';
     const out = buildSnapshot(cfg).outline;

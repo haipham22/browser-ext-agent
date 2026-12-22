@@ -69,7 +69,9 @@ export class ExtAgentError extends Error {
     public readonly code: ErrorCode,
     public readonly detail?: string,
   ) {
-    super(detail ? `${ERROR_CODES[code]} (${detail})` : ERROR_CODES[code]);
+    // the code is always in the text (R30): server-side refusals used to show none, page ones "CODE: …"
+    const d = detail ? (detail.startsWith(`${code}:`) ? detail : `${code}: ${detail}`) : code;
+    super(`${ERROR_CODES[code]} (${d})`);
     this.name = 'ExtAgentError';
   }
 }

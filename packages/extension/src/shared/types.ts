@@ -4,8 +4,10 @@ import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-ag
 export const STORAGE_KEYS = {
   ENABLED: 'enabled',
   CONNECTED: 'connected',
-  /** session: last ConnStatus ('connected' | 'disconnected' | 'replaced' | 'unauthorized') */
+  /** session: last ConnStatus ('connected' | 'disconnected' | 'replaced' | 'unauthorized' | 'outdated') */
   CONN_STATUS: 'connStatus',
+  /** session: why tool calls fail EXTENSION_OUTDATED while connected (R28) */
+  COMPAT_ISSUE: 'compatIssue',
   SERVER_URL: 'serverUrl',
   EXT_TOKEN: 'extToken',
   /** session (TRUSTED_CONTEXTS only): last secret config the server pushed — reloaded on SW start */

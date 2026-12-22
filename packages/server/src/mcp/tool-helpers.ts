@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+
 import { ACTION_EVIDENCE, ExtAgentError, actionEvidence } from '@haipham22/browser-ext-agent-shared';
 
 import { codeOf } from './scenario-runner.js';
@@ -35,8 +38,24 @@ export interface SnapshotResult {
   nextOffset?: number | null;
 }
 
+// zod's default for a missing field is a bare "Invalid input" (dogfood: "Invalid input at option")
+z.config({ customError: (iss) => (iss.input === undefined ? 'required field is missing' : undefined) });
+
+/**
+ * Every tool refuses keys it does not know (R30): `timeout` instead of `timeoutMs` used to be dropped
+ * silently and the call waited the default 10 s — scenario steps were already strict (R22).
+ */
+export function strictTools(server: McpServer): void {
+  const register = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
+  (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (name, config, cb) => {
+    const c = config as { inputSchema?: z.ZodRawShape };
+    return register(name, c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema) } : config, cb);
+  };
+}
+
 /** Pagination footer — tells the agent which offset to request next. */
 export function snapshotFooter(s: SnapshotResult, offset = 0): string {
+  if (s.total && !s.nextOffset && offset > 0) return `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)`;
   if (!s.total || !s.nextOffset) return '';
   return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {scope: "full", offset: ${s.nextOffset}})`;
 }
