@@ -60,7 +60,7 @@ The server also sends a short, version-matched usage guide as MCP `instructions`
 | `browser_wait_for` | Wait for text or a selector to appear |
 | `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome) |
 | `browser_scenario` | Multi-step flow server-side; returns per-step summaries + a JS `extract` — the context saver |
-| `browser_script` | JavaScript run server-side against a `browser` object (loops, branches, paging); returns `{ok, result, trace}`, journaled like a scenario. Runs in a separate `node --permission` process: no files, no shell, no env, killed on timeout. Off unless the server runs with `--sandbox` (Node ≥ 22.13; the Docker image turns it on) |
+| `browser_script` | JavaScript against a `browser` object (loops, branches, paging); returns `{ok, result, trace}`, journaled like a scenario. Runs inside the extension, in a Worker of a sandboxed page: no DOM, no extension APIs, no network, killed on timeout — every `browser.*` call goes through the same checks as a tool call |
 | `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first; click/press take `expect: "navigation" \| "popup"` to wait for (and return) the page or new tab they open |
 | `browser_select_option` / `browser_set_checked` | Native `<select>` options; checkbox / radio / switch to a state — both read back |
 | `browser_handle_dialog` | Arm the answer to the next alert / confirm / prompt / beforeunload before the action that opens it |
@@ -95,7 +95,7 @@ pnpm install && pnpm build
 claude mcp add browser-ext-agent -- node /absolute/path/packages/server/dist/index.js
 ```
 
-Server options: `--port`, `--host`, `--token`, `--http`, `--sandbox` (enables `browser_script`), `--attach-dir <folder>` (repeatable; folders `browser_attach_files` may read — with none given, each agent session gets a private staging inbox under the system tmpdir instead), or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL` / `ATTACH_DIRS`.
+Server options: `--port`, `--host`, `--token`, `--http`, `--attach-dir <folder>` (repeatable; folders `browser_attach_files` may read — with none given, each agent session gets a private staging inbox under the system tmpdir instead), or env `PORT` / `HOST` / `EXT_TOKEN` / `MCP_HTTP` / `SECRET_CONFIG_PATH` / `CDP_URL` / `ATTACH_DIRS`.
 
 **Token** — off by default; you decide, independently of `--host` and `--http`. Pass bare `--token` to require one: the server generates it on first start and saves it to `~/.config/browser-ext-agent/token` (mode 600); later starts reuse it. Print it with `cat ~/.config/browser-ext-agent/token`. Pass `--token <value>` (or `EXT_TOKEN`) to choose your own. Web pages can never connect, token or not: the WebSocket refuses any `Origin` other than the extension's, and `/mcp` refuses any request that has an `Origin` header. Without a token, every local program — and, off localhost, anyone who can reach the port — can drive the browser; the server logs a warning in that case.
 

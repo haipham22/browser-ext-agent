@@ -29,6 +29,8 @@ export interface SendOptions {
   signal?: AbortSignal;
   /** journal this command as a scenario run step (R9, D44) */
   run?: RunTag;
+  /** wait this long for the reply instead of the default (script_run, D76) */
+  timeoutMs?: number;
 }
 
 /**
@@ -49,7 +51,7 @@ export function makeSendCommand(ws: WsServer) {
     if (!ws.isExtensionConnected) {
       return Promise.reject(new ExtAgentError('EXTENSION_NOT_CONNECTED', 'not sent (not performed)'));
     }
-    const { signal, run } = opts;
+    const { signal, run, timeoutMs } = opts;
     if (signal?.aborted) return Promise.reject(new ExtAgentError('COMMAND_CANCELLED', 'aborted before it was sent (not performed)'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -57,7 +59,7 @@ export function makeSendCommand(ws: WsServer) {
       signal?.addEventListener('abort', onAbort, { once: true });
       const settle = (): void => signal?.removeEventListener('abort', onAbort);
       ws.dispatch(
-        { id, action, params, ...(run ? { run } : {}) },
+        { id, action, params, ...(run ? { run } : {}), ...(timeoutMs ? { timeoutMs } : {}) },
         (r) => {
           settle();
           if (r.ok) {

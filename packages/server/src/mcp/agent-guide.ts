@@ -3,7 +3,7 @@
  * generated from this server's own version so it never describes tools that
  * build does not have. A test keeps every tool name here registered.
  */
-export function agentGuide(version: string, sandbox: boolean): string {
+export function agentGuide(version: string): string {
   return `browser-ext-agent ${version} — drives the user's REAL Chrome (their logins and tabs) through an extension.
 
 Loop: observe -> act -> verify.
@@ -23,7 +23,8 @@ never retries an action, and neither should you without checking the page.
 
 Multi-step work, cheaper in context:
 - browser_scenario: fixed list of steps run server-side, returns per-step summaries + an extract value.
-${sandbox ? '- browser_script: JavaScript with loops/branches against a browser object (same params as the tools), returns {ok, result, trace}.\n' : ''}- browser_scenario_list / browser_scenario_run: flows the user saved. Offer browser_scenario_save after a 3+ step flow
+- browser_script: JavaScript with loops/branches against a browser object (same params as the tools), returns {ok, result, trace}.
+- browser_scenario_list / browser_scenario_run: flows the user saved. Offer browser_scenario_save after a 3+ step flow
   succeeded — only save after the user says yes, and never with literal secrets ({{param}} them).
 - browser_scenario_runs: after a crash or "interrupted", shows the last confirmed step.
 

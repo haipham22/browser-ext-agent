@@ -51,6 +51,8 @@ extension and the connection is cut immediately.
   and (only with "Also act in background tabs" on) emulate focus / capture
   screenshots of background tabs (a visible "being debugged" banner appears while attached)
 - `storage` — remember your Enable toggle, server URL and token locally
+- `offscreen` — host the sandboxed page where `browser_script` code from your own
+  agent runs (no extension APIs, no network access; closed when the script ends)
 - host access to all sites — the tool drives whatever page you open; commands
   execute only on the active tab unless you turn on "Also act in background tabs"
   in the popup (off by default)
