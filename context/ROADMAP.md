@@ -2,7 +2,7 @@
 type: roadmap
 tier: T0
 status: ACTIVE
-last_reviewed: "2026-12-21"
+last_reviewed: "2026-12-22"
 ---
 
 # ROADMAP — browser-ext-agent
@@ -43,6 +43,8 @@ last_reviewed: "2026-12-21"
 | R23 | Viewport scope clips by scroll containers; unrendered content (closed `<details>`) leaves snapshots `[next-ext]` | D72 |
 | R24 | Web-component roles (`sl-button` → button), host + inner control count once `[next-ext]` | D72 |
 | R25 | Tool list trimmed: target/expect rules once (browser_click + instructions) | D72 |
+| R26 | Viewport outline leaves out lines covered by an overlay (`⊘ N covered` footer) `[next-ext]` | D77 |
+| R27 | `browser_frames` injects immediately + 10 s cap (no 30 s hang), child-frame URLs without query `[next-ext]` | D77 |
 
 ## 2. Backlog
 
@@ -51,8 +53,6 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R26 | Viewport outline skips content covered by an overlay (open drawer / modal) — sample the centre point of on-screen interactive lines | Dogfood (user-mobile): GitHub drawer left ~60 covered lines, the next click hit ELEMENT_OBSCURED | `[next-ext]` |
-| R27 | `browser_frames` hung once (30 s) on tinhte.vn after a find; trim ad-tracking URLs in its output | Dogfood (user-mobile), 1 of 3 runs | `[next-ext]` |
 
 ## 3. Not taking from upstream
 
