@@ -1,3 +1,4 @@
+import { composedContains, deepElementFromPoint } from './hit-test.js';
 import { registerRef } from './refs.js';
 
 /**
@@ -7,8 +8,8 @@ import { registerRef } from './refs.js';
  * agent keeps the page's shape and can expand one cut branch by ref.
  */
 
-/** where the element's box sits relative to the viewport; 'none' = no box (display:contents) */
-export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off';
+/** where the element's box sits relative to the viewport; 'none' = no box (display:contents), 'covered' = on screen under an overlay */
+export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off' | 'covered';
 
 export interface SnapshotEntry {
   depth: number;
@@ -21,8 +22,10 @@ export interface SnapshotEntry {
  * Position test for one snapshot: the box is intersected with every clipping ancestor
  * (overflow auto/scroll/hidden/clip), so items scrolled out of a sidebar are not "on screen" (R23).
  * Clip boxes are cached per call of makeViewPos — one snapshot.
+ * `occlusion`: an on-screen box whose visible centre is hit by an unrelated element (open drawer / modal)
+ * is 'covered' — a click there would fail ELEMENT_OBSCURED (R26).
  */
-export function makeViewPos(): (el: Element) => ViewPos {
+export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) => ViewPos {
   const clips = new Map<Element, DOMRect | null>();
   const clipOf = (a: Element): DOMRect | null => {
     if (!clips.has(a)) {
@@ -48,11 +51,19 @@ export function makeViewPos(): (el: Element) => ViewPos {
       left = Math.max(left, c.left);
       right = Math.min(right, c.right);
     }
-    if (bottom > top && right > left) return 'in';
+    if (bottom > top && right > left) return opts.occlusion && isCovered(el, (left + right) / 2, (top + bottom) / 2) ? 'covered' : 'in';
     // nothing scrolls up to a box above the page top (off-screen ad slots at y=-10000): not "omitted above" (dogfood)
     if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
     return r.bottom <= clipTop ? 'above' : 'below';
   };
+}
+
+function isCovered(el: Element, x: number, y: number): boolean {
+  const hit = deepElementFromPoint(x, y);
+  if (!hit) return false;
+  // a hit on an ancestor = el lets the pointer through (pointer-events:none), not an overlay
+  if (composedContains(el, hit) || composedContains(hit, el)) return false;
+  return hit.closest('label')?.control !== el;
 }
 
 export function viewPos(el: Element): ViewPos {
@@ -65,7 +76,7 @@ function popTo(stack: number[], entries: SnapshotEntry[], depth: number): void {
 }
 
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
-export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number } {
+export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number; covered: number } {
   const keep = Array.from({ length: entries.length }, () => false);
   const stack: number[] = [];
   for (const [i, e] of entries.entries()) {
@@ -78,13 +89,15 @@ export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[
   }
   let above = 0;
   let below = 0;
+  let covered = 0;
   const kept: SnapshotEntry[] = [];
   for (const [i, e] of entries.entries()) {
     if (keep[i]) kept.push(e);
     else if (e.pos === 'above') above++;
+    else if (e.pos === 'covered') covered++;
     else if (e.pos !== 'off') below++;
   }
-  return { kept, above, below };
+  return { kept, above, below, covered };
 }
 
 function withRef(e: SnapshotEntry): string {

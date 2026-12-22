@@ -159,11 +159,12 @@ export function buildSnapshot(
   scope?: SnapshotScope | 'subtree';
   omittedAbove?: number;
   omittedBelow?: number;
+  omittedCovered?: number;
   truncated?: number;
 } {
   const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
   const entries: SnapshotEntry[] = [];
-  const viewPos = makeViewPos();
+  const viewPos = makeViewPos({ occlusion: true });
   const push = (el: Element, depth: number, line: string): void => {
     entries.push({ depth, line, el, pos: scope === 'viewport' && !root ? viewPos(el) : 'in' });
   };
@@ -213,10 +214,11 @@ export function buildSnapshot(
     return { outline: lines.join('\n'), total: entries.length, nextOffset: null, scope: 'subtree', truncated };
   }
   if (scope === 'viewport') {
-    const { kept, above, below } = viewportFilter(entries);
+    const { kept, above, below, covered } = viewportFilter(entries);
     const { lines, truncated } = applyBudget(kept, limit);
     if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
     if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
+    if (covered) lines.push(`⊘ ${covered} covered by an overlay (close it to act there, or scope:"full")`);
     return {
       outline: lines.join('\n'),
       total: entries.length,
@@ -224,6 +226,7 @@ export function buildSnapshot(
       scope,
       omittedAbove: above,
       omittedBelow: below,
+      omittedCovered: covered,
       truncated,
     };
   }

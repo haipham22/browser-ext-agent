@@ -80,15 +80,36 @@ export async function armDialog(p: Record<string, unknown>): Promise<unknown> {
   return dialogs.arm(tabId, { accept: p.accept, promptText: p.promptText }, t);
 }
 
+export const FRAME_LIST_TIMEOUT_MS = 10_000;
+const MAX_FRAME_URL = 150;
+
+/** Child-frame URLs of ad/tracking slots carry kilobytes of query; the page and the path identify a frame. */
+function frameUrl(url: string | undefined, frameId: number): string | undefined {
+  if (!url || frameId === 0) return url;
+  const bare = url.split(/[?#]/)[0]!;
+  return bare.length > MAX_FRAME_URL ? `${bare.slice(0, MAX_FRAME_URL)}…` : bare;
+}
+
 /** Frames of the tab (R6): frameId 0 = top. Pass frameId to page actions to act inside one. */
 export async function frameList(tabId: number): Promise<unknown> {
-  const res = await chrome.scripting.executeScript({
+  // injectImmediately: without it every frame is awaited until document_idle — one stalled ad frame hung the call 30 s (R27)
+  const run = chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
+    injectImmediately: true,
     func: () => ({ url: location.href, title: document.title, name: window.name }),
   });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new PageError('COMMAND_TIMEOUT', `a frame did not answer within ${FRAME_LIST_TIMEOUT_MS / 1000} s (busy page) — retry, or snapshot the top page`)),
+      FRAME_LIST_TIMEOUT_MS,
+    );
+  });
+  const res = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));
   return res.map((r) => {
     const f = (r.result ?? {}) as { url?: string; title?: string; name?: string };
     const blocked = f.url ? isBlockedDomain(f.url) : false;
-    return { frameId: r.frameId, url: f.url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined }) };
+    const url = blocked ? f.url : frameUrl(f.url, r.frameId);
+    return { frameId: r.frameId, url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined }) };
   });
 }
