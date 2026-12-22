@@ -10,7 +10,7 @@ const cfg = { blockedSelectors: [], sensitivePatterns: [] };
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ display: 'block', visibility: 'visible' } as CSSStyleDeclaration);
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) } as DOMRect);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) });
 });
 
 describe('dogfood round 3', () => {

@@ -191,7 +191,8 @@ async function init(): Promise<void> {
     }
     if (changes[STORAGE_KEYS.CONN_STATUS] || changes[STORAGE_KEYS.COMPAT_ISSUE]) void renderStatus();
   });
-  renderScenarios((await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS]);
+  const saved = await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS);
+  renderScenarios(saved[STORAGE_KEYS.SCENARIOS] as Record<string, SavedScenario> | undefined);
   chrome.storage.local.onChanged.addListener((changes) => {
     const sc = changes[STORAGE_KEYS.SCENARIOS];
     if (sc) renderScenarios(sc.newValue as Record<string, SavedScenario> | undefined);

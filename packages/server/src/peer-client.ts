@@ -85,7 +85,7 @@ export function createPeerClient(
   peer.on('message', (data: unknown) => {
     let r: { id?: string; result?: unknown; ok?: boolean; error?: { code: string; message: string }; type?: string; version?: string };
     try {
-      r = JSON.parse(String(data));
+      r = JSON.parse(String(data)) as typeof r;
     } catch {
       return;
     }

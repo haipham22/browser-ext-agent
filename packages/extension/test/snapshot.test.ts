@@ -9,8 +9,8 @@ function stubVisibleLayout(): void {
     return { display: hidden ? 'none' : 'block', visibility: 'visible' } as CSSStyleDeclaration;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.hasAttribute('data-zero')) return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) } as DOMRect;
-    return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) } as DOMRect;
+    if (this.hasAttribute('data-zero')) return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) };
+    return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) };
   });
 }
 
@@ -98,7 +98,7 @@ describe('buildSnapshot (DOM)', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const top = Number(this.getAttribute('data-top') ?? 0);
       const h = this.tagName === 'MAIN' || this.tagName === 'BODY' ? 5000 : 20;
-      return { x: 0, y: top, width: 100, height: h, top, left: 0, bottom: top + h, right: 100, toJSON: () => ({}) } as DOMRect;
+      return { x: 0, y: top, width: 100, height: h, top, left: 0, bottom: top + h, right: 100, toJSON: () => ({}) };
     });
     document.body.innerHTML = `
       <main data-top="-2000">
@@ -213,12 +213,12 @@ describe('buildSnapshot (DOM)', () => {
   it('R26: a sliver cut by the viewport edge counts as off-screen, not covered', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const top = this.id === 'edge' ? -16 : 100;
-      return { x: 0, y: top, width: 100, height: 18, top, left: 0, bottom: top + 18, right: 100, toJSON: () => ({}) } as DOMRect;
+      return { x: 0, y: top, width: 100, height: 18, top, left: 0, bottom: top + 18, right: 100, toJSON: () => ({}) };
     });
     document.body.innerHTML = '<a id="edge" href="#a">Edge row</a><a id="next" href="#b">Next row</a>';
     const next = document.getElementById('next')!;
     const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = (() => next) as typeof document.elementFromPoint;
+    document.elementFromPoint = (() => next);
     const res = buildSnapshot(cfg);
     document.elementFromPoint = origFromPoint;
     expect(res.omittedCovered).toBe(0);
@@ -229,12 +229,12 @@ describe('buildSnapshot (DOM)', () => {
   it('R26: a 1x1 sr-only label under an overlay is covered too (it does not keep its parent listed)', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const tiny = this.classList.contains('sr');
-      return { x: 50, y: 50, width: tiny ? 1 : 60, height: tiny ? 1 : 20, top: 50, left: 50, bottom: tiny ? 51 : 70, right: tiny ? 51 : 110, toJSON: () => ({}) } as DOMRect;
+      return { x: 50, y: 50, width: tiny ? 1 : 60, height: tiny ? 1 : 20, top: 50, left: 50, bottom: tiny ? 51 : 70, right: tiny ? 51 : 110, toJSON: () => ({}) };
     });
     document.body.innerHTML = '<h2>Popular <span class="sr">Loading</span></h2><aside id="drawer"><a href="#x">Menu item</a></aside>';
     const drawerLink = document.querySelector('#drawer a')!;
     const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = (() => drawerLink) as typeof document.elementFromPoint;
+    document.elementFromPoint = (() => drawerLink);
     const res = buildSnapshot(cfg);
     document.elementFromPoint = origFromPoint;
     expect(res.outline).toContain('link "Menu item"');
@@ -252,12 +252,13 @@ describe('buildSnapshot (DOM)', () => {
     const hits = new Map<Element, Element>([[document.querySelector('a')!, drawer], [icon, own]]);
     let probing: Element | null = null;
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias -- the mock records which element is probed
       probing = this;
-      return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) } as DOMRect;
+      return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) };
     });
     // every box shares one centre, so the hit is decided by the element being probed
     const origFromPoint = document.elementFromPoint;
-    document.elementFromPoint = (() => (probing && hits.get(probing)) ?? probing) as typeof document.elementFromPoint;
+    document.elementFromPoint = (() => (probing && hits.get(probing)) ?? probing);
     const res = buildSnapshot(cfg);
     const full = buildSnapshot(cfg, { scope: 'full' });
     document.elementFromPoint = origFromPoint;

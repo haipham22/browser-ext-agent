@@ -10,9 +10,9 @@ function stubVisibleLayout(): void {
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if ((this as HTMLElement).style.display === 'none' || this.hasAttribute('data-hidden')) {
-      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) } as DOMRect;
+      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) };
     }
-    return { x: 10, y: 10, width: 100, height: 20, top: 10, left: 10, bottom: 30, right: 110, toJSON: () => ({}) } as DOMRect;
+    return { x: 10, y: 10, width: 100, height: 20, top: 10, left: 10, bottom: 30, right: 110, toJSON: () => ({}) };
   });
 }
 

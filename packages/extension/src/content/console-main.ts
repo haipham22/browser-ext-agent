@@ -45,6 +45,7 @@ const wrappers = new Map<LogLevel, ConsoleFn>();
 function setWrapped(on: boolean): void {
   for (const level of LOG_LEVELS) {
     if (on && !wrappers.has(level)) {
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- called with the caller's own `this` below
       const original = console[level] as ConsoleFn;
       const wrapper: ConsoleFn = function (this: unknown, ...args: unknown[]) {
         emit(level, fmt(args));

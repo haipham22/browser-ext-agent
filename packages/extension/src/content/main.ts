@@ -122,7 +122,7 @@ chrome.runtime.onMessage.addListener(
       let reply: CommandResult;
       try {
         const result = handleAction(msg.action, msg.params ?? {}, controller.signal, commandConfig(msg));
-        const r = result instanceof Promise ? await result : result;
+        const r: unknown = result instanceof Promise ? await result : result;
         reply = { ok: true, result: r };
       } catch (e) {
         let raw: string;

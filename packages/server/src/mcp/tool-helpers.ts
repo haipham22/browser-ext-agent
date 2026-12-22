@@ -46,8 +46,8 @@ const TARGET_KEYS: ReadonlySet<string> = new Set(['role', 'name', 'text', 'selec
 /** `selector: "button"` next to `target` instead of inside it: say where it goes. */
 function misplacedTargetKey(iss: { code?: string; keys?: unknown }): string | undefined {
   if (iss.code !== 'unrecognized_keys' || !Array.isArray(iss.keys)) return undefined;
-  const key = iss.keys.find((k) => TARGET_KEYS.has(String(k)));
-  return key === undefined ? undefined : `Unrecognized key: "${String(key)}" — elements are passed as target: {role, name}, {text} or {selector}`;
+  const key = (iss.keys as string[]).find((k) => TARGET_KEYS.has(k));
+  return key === undefined ? undefined : `Unrecognized key: "${key}" — elements are passed as target: {role, name}, {text} or {selector}`;
 }
 
 /**
@@ -139,6 +139,6 @@ export async function sendAction(
     const ev = code ? actionEvidence(code, raw) : 'DISPATCHED_UNCONFIRMED';
     const tagged = `${raw ? raw + ' ' : ''}[evidence: ${ev} — ${ACTION_EVIDENCE[ev]}]`;
     if (code) throw new ExtAgentError(code, tagged);
-    throw new Error(tagged);
+    throw new Error(tagged, { cause: e });
   }
 }

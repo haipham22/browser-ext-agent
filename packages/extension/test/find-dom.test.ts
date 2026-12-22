@@ -11,7 +11,7 @@ describe('R15 findAll', () => {
     );
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const top = Number(this.getAttribute('data-top') ?? 10);
-      return { x: 5, y: top, width: 50, height: 20, top, left: 5, bottom: top + 20, right: 55, toJSON: () => ({}) } as DOMRect;
+      return { x: 5, y: top, width: 50, height: 20, top, left: 5, bottom: top + 20, right: 55, toJSON: () => ({}) };
     });
     vi.spyOn(Element.prototype, 'checkVisibility').mockImplementation(function (this: Element) {
       return !(this as HTMLElement).hidden;

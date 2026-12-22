@@ -54,6 +54,7 @@ last_reviewed: "2026-12-22"
 | R34 | Icon-only controls named (title / svg title / alt / path), landmarks not named by their text, punctuation lines dropped `[next-ext]` | D81 |
 | R35 | Unknown `browser.<name>` and eval with frameId refused with a clear INVALID_PARAMS `[next-ext]` | D81 |
 | R36 | Cut-off journal step stays "intent" (outcome unknown) `[next-ext]` | D81 |
+| R45 | ESLint (type-aware `typescript-eslint`) + Prettier, `pnpm lint` / `format` / `format:check`, both in `make check` | D88 |
 
 ## 2. Backlog
 
@@ -70,7 +71,6 @@ check this list before every extension release and clear the tag once shipped.
 | R42 | Plain clicks and typing wait 2 s for a navigation that may start (D17) | Dogfood round 3: four personas called it slow | `[next-ext]` |
 | R43 | Refuse non-local `Host` headers when bound to loopback (defence in depth, Origin already blocks rebinding) | Dogfood round 3 (user-breaker) | |
 | R44 | `browser_find` says when a match is covered; a script cut off by a switch-off returns the calls it finished | Dogfood round 3 | `[next-ext]` |
-| R45 | ESLint (`typescript-eslint` type-aware, `no-floating-promises` + `no-misused-promises`) and Prettier matching the current style, with `lint` / `format` scripts. Start only once the D85/D86 work is committed; the repo-wide format is its own commit, then rebuild + reload the extension (the source revision changes, D41) | No linter or formatter today; `tsc` does not catch a missing `await` | |
 | R46 | A call without `tabId` goes to the session's own tab, or the result names the tab (with background tabs on, one agent clicked in the other agent's tab after its 60 s claim ran out) | Dogfood round 3 (P-SECOND-SESSION) | `[next-ext]` |
 | R47 | Scenario steps and script calls refuse unknown params like the tools do (`amuont` was ignored) | Dogfood round 3 | |
 | R48 | Vertical inner scrollers get a marker with their ref, like sideways ones; the activity log names the agent session | Dogfood round 3 | `[next-ext]` |

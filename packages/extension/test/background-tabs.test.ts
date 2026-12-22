@@ -36,7 +36,7 @@ describe('focus emulation (R5)', () => {
         },
         send: async (tabId, method, params) => {
           if (failEnable && params?.enabled === true) throw new Error('cannot attach');
-          calls.push(`${method} ${tabId} ${params?.enabled}`);
+          calls.push(`${method} ${tabId} ${String(params?.enabled)}`);
         },
       },
       () => {},

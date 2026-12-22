@@ -10,7 +10,7 @@ const cfg = { blockedSelectors: [], sensitivePatterns: [] };
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ display: 'block', visibility: 'visible' } as CSSStyleDeclaration);
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) } as DOMRect);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) });
 });
 
 describe('dogfood round 2', () => {
@@ -29,7 +29,7 @@ describe('dogfood round 2', () => {
   it('columns cut off to the right are counted with the call that reveals them, not as "below"', () => {
     document.body.innerHTML = '<div id="box"><table><tbody><tr><td><a href="#a">Name</a></td><td><a id="far" href="#b">Description</a></td></tr></tbody></table></div>';
     const box = document.getElementById('box')!;
-    const rect = (left: number, right: number): DOMRect => ({ x: left, y: 10, width: right - left, height: 24, top: 10, left, bottom: 34, right, toJSON: () => ({}) }) as DOMRect;
+    const rect = (left: number, right: number): DOMRect => ({ x: left, y: 10, width: right - left, height: 24, top: 10, left, bottom: 34, right, toJSON: () => ({}) });
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       if (this.id === 'far') return rect(356, 608);
       return this === box ? rect(0, 343) : rect(10, 130);

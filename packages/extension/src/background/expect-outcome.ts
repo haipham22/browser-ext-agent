@@ -15,7 +15,7 @@ export interface ExpectDeps {
   get(tabId: number): Promise<TabInfo>;
   onUpdated: Listener<[number, { status?: string; url?: string }, TabInfo]>;
   onCreated: Listener<[TabInfo]>;
-  isBlocked(url: string): boolean;
+  isBlocked: (url: string) => boolean;
   /** true when the page in tabId opened this tab */
   openedBy(tab: TabInfo, tabId: number): boolean;
   /** PageError factory — keeps the module free of the SW's error class */
