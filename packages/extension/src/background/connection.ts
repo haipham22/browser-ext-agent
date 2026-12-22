@@ -50,6 +50,8 @@ export interface Connection {
 
 const MIN_DELAY = 1000;
 const MAX_DELAY = 30_000;
+/** R41: the server answers a bad token by closing just after the open, so "connected" waits this long (or a first frame) */
+export const CONNECTED_CONFIRM_MS = 500;
 
 export function createConnection(deps: ConnectionDeps): Connection {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
@@ -91,15 +93,24 @@ export function createConnection(deps: ConnectionDeps): Connection {
     }
     ws = sock;
 
+    let confirmed = false;
+    let confirmTimer: unknown = null;
+    const markConnected = (): void => {
+      if (confirmed || ws !== sock) return;
+      confirmed = true;
+      if (confirmTimer !== null) clearTimer(confirmTimer);
+      deps.onStatus('connected');
+      deps.log.info('[bea] connected', url);
+    };
     sock.onopen = () => {
       if (ws !== sock) return;
       delay = MIN_DELAY;
       if (deps.hello) sock.send(deps.hello());
-      deps.onStatus('connected');
-      deps.log.info('[bea] connected', url);
+      confirmTimer = setTimer(markConnected, CONNECTED_CONFIRM_MS);
     };
     sock.onclose = (ev) => {
       if (ws !== sock) return; // stale socket: leave the live one alone
+      if (confirmTimer !== null && !confirmed) clearTimer(confirmTimer);
       ws = null;
       deps.log.info('[bea] closed', ev.code, ev.reason, 'wasClean=', ev.wasClean);
       if (ev.code === CLOSE_REPLACED) {
@@ -119,6 +130,7 @@ export function createConnection(deps: ConnectionDeps): Connection {
     };
     sock.onmessage = (ev) => {
       if (ws !== sock) return;
+      markConnected();
       deps.onMessage(String(ev.data));
     };
     sock.onerror = () => {
