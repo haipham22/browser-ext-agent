@@ -114,7 +114,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_frames',
-    { description: 'List the frames of the active tab: [{frameId, url, title, name}] — frameId 0 is the top page (full URL); child-frame URLs drop their query/hash. Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.', inputSchema: { tabId: z.number().int().optional() } },
+    { description: 'List the frames of the active tab: [{frameId, url, title, name, frameTitle}] — frameId 0 is the top page (full URL); child-frame URLs drop their query/hash; frameTitle = the iframe element\'s title (same-origin frames). Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.', inputSchema: { tabId: z.number().int().optional() } },
     async ({ tabId }, extra) => {
       const r = await scoped(baseCtx, extra).send('frame_list', { tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };

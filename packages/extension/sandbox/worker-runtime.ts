@@ -71,7 +71,11 @@ export const WORKER_SOURCE = String.raw`'use strict';
     const browser = {};
     for (const name of methods) browser[name] = (p) => call(name, p);
     browser.snapshot = async (p) => ((await call('snapshot', p)) || {}).outline || '';
-    browser.eval = async (expression, p) => ((await call('eval', Object.assign({}, p, { expression: String(expression) }))) || {}).value;
+    // eval("expr", {tabId}) or eval({expression, tabId}) — the tool's own params shape works too (dogfood r2)
+    browser.eval = async (expression, p) => {
+      const params = expression && typeof expression === 'object' ? Object.assign({}, expression) : Object.assign({}, p, { expression: String(expression) });
+      return ((await call('eval', params)) || {}).value;
+    };
     browser.tabs = () => call('tabs', {});
     browser.sleep = (ms) => new Promise((r) => setTimeout(r, Math.min(Math.max(0, Number(ms) || 0), sleepCap)));
     const log = (...a) => {
