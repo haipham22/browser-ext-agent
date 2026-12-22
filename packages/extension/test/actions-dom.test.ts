@@ -146,4 +146,17 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     expect(shadow.getElementById('bea-mask-style')).toBeNull();
     expect(document.getElementById('card')!.className).toBe('');
   });
+
+  it('dogfood r4: script text never masks its container; long paragraphs and input values are still masked', () => {
+    document.body.innerHTML = `<h1 id="h">Order summary</h1><script type="application/json">{"k":"sk-abcdefghij12345"}</script>
+      <p id="long">${'filler '.repeat(900)}<span>ok</span> key sk-abcdefghij12345 tail</p>
+      <input id="v" value="sk-abcdefghij12345"><textarea id="ta">plain</textarea>`;
+    prepareScreenshot([], [], [/sk-[a-z0-9]{10,}/g]);
+    expect(document.body.className).not.toContain('bea-blur-secret');
+    expect(document.getElementById('h')!.className).toBe('');
+    expect(document.getElementById('long')!.className).toContain('bea-blur-secret');
+    expect(document.getElementById('v')!.className).toContain('bea-blur-secret');
+    expect(document.getElementById('ta')!.className).toBe('');
+    finishScreenshot();
+  });
 });

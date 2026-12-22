@@ -130,6 +130,13 @@ describe('R47 unknown step / script params', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('dogfood r4: a step missing a required param is refused before anything runs', async () => {
+    const { ctx, sent } = fakeCtx();
+    const bad = [...steps, { action: 'type' as const, params: { target: { role: 'textbox', name: 'Name' } } }];
+    await expect(runSteps(ctx, bad, { signal: live() })).rejects.toThrow('step 3: type needs "text"');
+    expect(sent).toHaveLength(0);
+  });
+
   it('ACTION_PARAM_KEYS match the browser_* tool schemas', () => {
     const shapes: Record<string, string[]> = {};
     const fake = {

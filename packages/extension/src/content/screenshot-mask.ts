@@ -26,25 +26,47 @@ function openRoots(): Root[] {
   return roots;
 }
 
-/** Elements whose text matches a pattern while none of their child elements' text does. */
+// not rendered: their text (inline JSON config, __NEXT_DATA__) must not mask the element around them (dogfood r4)
+const UNRENDERED = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT']);
+
+/**
+ * Elements whose rendered text matches a pattern while none of their child elements' does; any element
+ * with a matching text node of its own is hidden too (a long paragraph is not probed as a whole).
+ */
 function smallestMatching(root: Root, patterns: RegExp[]): Element[] {
-  const els = Array.from(root.querySelectorAll('*')).filter((el) => el.tagName !== 'STYLE' && el.tagName !== 'SCRIPT');
+  const matches = (t: string): boolean => t.trim() !== '' && redactText(t, patterns) !== t;
+  const els = Array.from(root.querySelectorAll('*')).filter((el) => !UNRENDERED.has(el.tagName));
+  const text = new Map<Element, string>();
   const matched = new Set<Element>();
-  const out: Element[] = [];
+  const out = new Set<Element>();
   // children come after their parent in document order: walk backwards so they are decided first
   for (let i = els.length - 1; i >= 0; i--) {
     const el = els[i]!;
-    const t = el.textContent ?? '';
-    if (!t.trim() || t.length > MAX_TEXT_PROBE || redactText(t, patterns) === t) continue;
+    let t = '';
+    let ownMatch = false;
+    for (const n of el.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) {
+        t += n.textContent ?? '';
+        ownMatch ||= matches(n.textContent ?? '');
+      } else if (n instanceof Element && t.length <= MAX_TEXT_PROBE) t += text.get(n) ?? '';
+    }
+    text.set(el, t.length > MAX_TEXT_PROBE ? '' : t);
+    if (ownMatch) out.add(el);
+    if (t.length > MAX_TEXT_PROBE || !matches(t)) continue;
     matched.add(el);
-    if (!Array.from(el.children).some((c) => matched.has(c))) out.push(el);
+    if (!Array.from(el.children).some((c) => matched.has(c))) out.add(el);
   }
-  return out;
+  return [...out];
 }
 
 function maskIn(root: Root, blockedSelectors: string[], blockedDomains: string[], patterns: RegExp[]): void {
   for (const el of root.querySelectorAll('input, textarea')) {
-    if ((el instanceof HTMLInputElement && isSensitiveInput(el)) || matchesBlockedSelector(el, blockedSelectors))
+    const value = (el as HTMLInputElement | HTMLTextAreaElement).value;
+    if (
+      (el instanceof HTMLInputElement && isSensitiveInput(el)) ||
+      matchesBlockedSelector(el, blockedSelectors) ||
+      (patterns.length > 0 && value !== '' && redactText(value, patterns) !== value)
+    )
       el.classList.add(MASK_CLASS);
   }
   // text the snapshot redacts must not be readable in the picture either
