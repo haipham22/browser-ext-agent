@@ -290,6 +290,10 @@ describe('R40 — browser_eval value cap', () => {
       attachInbox: () => '/tmp/x',
     };
     expect(await evalTool(big, { expression: '1' })).toContain('cut at 20000 of 50000');
+    // the extension carries only a head plus the total; an emoji is never cut in half (dogfood r4)
+    expect(capEvalValue('a'.repeat(30_000), 300_000_000)).toContain('cut at 20000 of 300000000 chars');
+    expect(capEvalValue('a'.repeat(19_999) + '😀'.repeat(5))).toContain('cut at 19999 of');
+    expect(capEvalValue('y'.repeat(30_000))).toContain('JSON.stringify(expr).slice(20000, 40000)');
   });
 });
 

@@ -297,8 +297,13 @@ export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}
 
   const walk = (el: Element, depth: number, suppressText = false): void => {
     if (++visited > MAX_NODES) return;
-    // live regions (role=status) are transient spinners/announcements — noise
-    if (el.getAttribute('role') === 'status') return;
+    // a role=status live region is ONE line with its text: it carries the toast that confirms an action
+    // ("Order placed"); an empty one (idle spinner slot) prints nothing (dogfood r4, was dropped whole)
+    if (el.getAttribute('role') === 'status') {
+      const t = isVisible(el) ? redactText(oneLine(el.textContent ?? ''), config.sensitivePatterns) : '';
+      if (hasWords(t)) push(el, depth, `${'  '.repeat(depth)}- status "${clip(t)}"`);
+      return;
+    }
     const tag = el.tagName.toLowerCase();
     if (SKIP_TAGS.has(tag)) return;
     if (!isVisible(el)) {

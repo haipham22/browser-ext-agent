@@ -2,8 +2,8 @@ import { ExtAgentError, parseKeyCombo, wireMessage } from '@haipham22/browser-ex
 import { type CommandResult } from '../shared/types.js';
 import { pageCommand, sendToPage, withHandledDialog } from './page-messaging.js';
 import { withInputOutcome } from './page-navigation.js';
-import { getPageTabId, isBlockedDomain } from './page-tabs.js';
-import { CDP_EVALUATE, CDP_KEY, CDP_MOUSE, EVAL_TIMEOUT_MS, PageError, debuggers, openDialogs } from './sw-state.js';
+import { getPageTabId } from './page-tabs.js';
+import { CDP_EVALUATE, CDP_KEY, CDP_MOUSE, PageError, debuggers, openDialogs } from './sw-state.js';
 
 /** Trusted (isTrusted) input and eval over chrome.debugger: key press, eval_js, trusted click, trusted scroll. */
 
@@ -49,74 +49,6 @@ async function sendKey(tabId: number, k: ReturnType<typeof parseKeyCombo>, signa
     await send({ type: 'keyUp' });
   } finally {
     release();
-  }
-}
-
-/**
- * Eval JS in tab via chrome.debugger (D22): no remote-debugging-port needed.
- * Attaches/detaches each time — Chrome shows its debug banner.
- */
-export async function evalJs(tabId: number, expression: string, signal: AbortSignal): Promise<unknown> {
-  const tab = await chrome.tabs.get(tabId);
-  if (tab.url && isBlockedDomain(tab.url)) {
-    throw new PageError('DOMAIN_BLOCKED', tab.url);
-  }
-  const target = { tabId };
-  const started = Date.now();
-  const release = await debuggers.acquire(tabId);
-  // releasing the last hold detaches, which aborts a pending Runtime.evaluate
-  // (e.g. a never-settling promise); the rejection answers the caller at once
-  let onAbort = (): void => {};
-  let terminating = false;
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = (): void => {
-      // a busy loop keeps the page frozen after a detach: stop the script itself first, detach after (dogfood)
-      terminating = true;
-      void chrome.debugger
-        .sendCommand(target, 'Runtime.terminateExecution')
-        .catch(() => undefined)
-        .finally(release);
-      reject(new PageError('COMMAND_CANCELLED', 'eval_js cancelled — the page script was terminated'));
-    };
-  });
-  signal.addEventListener('abort', onAbort, { once: true });
-  try {
-    const evaluation = chrome.debugger.sendCommand(target, CDP_EVALUATE, {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-      // V8 itself stops a busy loop: a terminate sent over chrome.debugger queues behind the busy evaluate,
-      // so without this a `while(true)` froze the tab for good (dogfood). Under the server's 30 s dispatch timeout.
-      timeout: EVAL_TIMEOUT_MS,
-    });
-    const guarded = openDialogs.guard(tabId, evaluation).catch((e: unknown) => {
-      if (Date.now() - started >= EVAL_TIMEOUT_MS - 50) {
-        throw new PageError(
-          'EVAL_FAILED',
-          `the expression ran ${EVAL_TIMEOUT_MS / 1000}s and was terminated (busy loop?) — the page is responsive again`,
-        );
-      }
-      const reason = e instanceof Error ? e.message : JSON.stringify(e);
-      if (/reference chain|returned by value|serializ/i.test(reason)) {
-        throw new PageError(
-          'EVAL_FAILED',
-          'the expression ran, but its value cannot be sent as JSON (circular, or too deep) — return plain data',
-        );
-      }
-      throw e;
-    });
-    const r = (await Promise.race([guarded, aborted])) as {
-      result?: { value?: unknown };
-      exceptionDetails?: { exception?: { description?: string } };
-    };
-    if (r.exceptionDetails) {
-      throw new PageError('EVAL_FAILED', r.exceptionDetails.exception?.description ?? 'unknown JS error');
-    }
-    const v = r.result?.value;
-    return withHandledDialog(tabId, started, { value: typeof v === 'string' ? v : (JSON.stringify(v) ?? 'undefined') });
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-    if (!terminating) release();
   }
 }
 

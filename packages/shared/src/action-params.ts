@@ -31,8 +31,28 @@ export const ACTION_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
   attach_files: ['paths', 'ref', 'target', 'mode', 'tabId', 'frameId'],
 };
 
-/** Throws INVALID_PARAMS naming the unknown keys; actions without an entry are not checked. */
+/** Params a step cannot do without: a type step without text typed the string "undefined" over the user's value (dogfood r4). */
+const REQUIRED_KEYS: Readonly<Record<string, readonly string[]>> = {
+  navigate: ['url'],
+  type: ['text'],
+  press: ['key'],
+  select_option: ['option'],
+  set_checked: ['checked'],
+  scroll: ['direction'],
+  eval_js: ['expression'],
+  tab_select: ['tabId'],
+  attach_files: ['paths'],
+  find: ['target'],
+};
+
+/** Throws INVALID_PARAMS naming unknown or missing keys; actions without an entry are not checked. */
 export function assertKnownParams(action: string, params: Record<string, unknown>, where: string): void {
+  const missing = (REQUIRED_KEYS[action] ?? []).filter((k) => params[k] === undefined || params[k] === null);
+  if (missing.length > 0)
+    throw new ExtAgentError(
+      'INVALID_PARAMS',
+      `${where}: ${action} needs ${missing.map((k) => `"${k}"`).join(', ')} (not performed)`,
+    );
   const known = ACTION_PARAM_KEYS[action];
   if (!known) return;
   const unknown = Object.keys(params).filter((k) => !known.includes(k));

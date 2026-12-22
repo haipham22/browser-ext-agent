@@ -106,3 +106,16 @@ describe('fillScenario (R8)', () => {
     expect(code(() => fillScenario(s, { query: 'x', item: 'y', extra: 'z' }))).toBe('INVALID_PARAMS');
   });
 });
+
+describe('dogfood r4: step params are checked at save time', () => {
+  it('refuses an unknown or a missing required param before saving', () => {
+    const one = (params: Record<string, unknown>, action = 'select_option') => ({
+      name: 'x',
+      steps: [{ action, params }],
+    });
+    expect(() =>
+      prepareScenarioForSave(one({ target: { role: 'combobox' }, option: 'Japan', value: 'Japan' })),
+    ).toThrow(/step 1: unknown param "value"/);
+    expect(() => prepareScenarioForSave(one({ target: { role: 'textbox', name: 'Name' } }, 'type'))).toThrow(/text/);
+  });
+});

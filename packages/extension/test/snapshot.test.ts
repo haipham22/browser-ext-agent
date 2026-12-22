@@ -77,7 +77,8 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('- iframe "Widget" src=https://widget.example.com/frame');
     expect(res.outline).toContain('- iframe "Blocked" src=[blocked domain]');
     expect(res.outline).toContain('- iframe "Inline" src=srcdoc');
-    expect(res.outline).not.toContain('Loading...');
+    // a role=status region is one line with its text: it carries confirmation toasts (dogfood r4)
+    expect(res.outline).toContain('  - status "Loading..."');
     expect(res.outline).not.toContain('Invisible');
     expect(res.outline).not.toContain('secret123');
     expect(res.nextOffset).toBeNull();

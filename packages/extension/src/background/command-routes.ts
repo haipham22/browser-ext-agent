@@ -14,7 +14,8 @@ import {
   resolvePageTab,
 } from './page-tabs.js';
 import { PageError, configLoaded, focus, openedTabs, swState, tabOwners } from './sw-state.js';
-import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
+import { evalJs } from './eval-js.js';
+import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
 import { redactResultUrls } from './secret-urls.js';
 import { sha256Hex } from './scenario-store.js';
