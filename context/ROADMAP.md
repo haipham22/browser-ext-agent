@@ -57,6 +57,7 @@ last_reviewed: "2026-12-22"
 | R45 | ESLint (type-aware `typescript-eslint`) + Prettier, `pnpm lint` / `format` / `format:check`, both in `make check` | D88 |
 | R43 | Loopback-bound server refuses a non-local `Host` on the WS upgrade and every HTTP request (421) | D89 |
 | R40 | `browser_eval` value cut at 20000 chars with the total size and a slice hint (both extension and CDP paths) | D90 |
+| R47 | Scenario steps and `browser.<method>` script calls refuse unknown params up front, naming the key and the known ones `[next-ext]` | D91 |
 
 ## 2. Backlog
 
@@ -72,7 +73,6 @@ check this list before every extension release and clear the tag once shipped.
 | R42 | Plain clicks and typing wait 2 s for a navigation that may start (D17) | Dogfood round 3: four personas called it slow | `[next-ext]` |
 | R44 | `browser_find` says when a match is covered; a script cut off by a switch-off returns the calls it finished | Dogfood round 3 | `[next-ext]` |
 | R46 | A call without `tabId` goes to the session's own tab, or the result names the tab (with background tabs on, one agent clicked in the other agent's tab after its 60 s claim ran out) | Dogfood round 3 (P-SECOND-SESSION) | `[next-ext]` |
-| R47 | Scenario steps and script calls refuse unknown params like the tools do (`amuont` was ignored) | Dogfood round 3 | |
 | R48 | Vertical inner scrollers get a marker with their ref, like sideways ones; the activity log names the agent session | Dogfood round 3 | `[next-ext]` |
 | R49 | A trusted click whose page is replaced in the few ms while it is dispatched still reports `clicked` | Dogfood round 3 (user-rushed) | `[next-ext]` |
 

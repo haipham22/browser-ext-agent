@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import {
+  ACTION_PARAM_KEYS,
+  ExtAgentError,
+  SCENARIO_STEP_ACTIONS,
+  SCRIPT_METHODS,
+} from '@haipham22/browser-ext-agent-shared';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { registerTools } from '../src/mcp/tools.js';
 import { runSteps } from '../src/mcp/scenario-tools.js';
 import type { ToolCtx } from '../src/mcp/tools.js';
 
@@ -112,5 +119,33 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
     const out = await run(ctx, steps, { signal: ac.signal });
     expect(sent.map((s) => s.action)).toEqual(['run_begin', 'run_end']);
     expect(out).toMatchObject({ state: 'interrupted', lastConfirmedStep: 0 });
+  });
+});
+
+describe('R47 unknown step / script params', () => {
+  it('refuses a typo in any step before anything runs', async () => {
+    const { ctx, sent } = fakeCtx();
+    const bad = [...steps, { action: 'scroll' as const, params: { direction: 'down', amuont: 3 } }];
+    await expect(runSteps(ctx, bad, { signal: live() })).rejects.toThrow('step 3: unknown param "amuont" for scroll');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('ACTION_PARAM_KEYS match the browser_* tool schemas', () => {
+    const shapes: Record<string, string[]> = {};
+    const fake = {
+      registerTool: (n: string, c: { inputSchema?: { shape?: object } }) =>
+        (shapes[n] = Object.keys(c.inputSchema?.shape ?? {})),
+    } as unknown as McpServer;
+    registerTools(fake, { send: () => Promise.resolve({}), attachDirs: () => [], attachInbox: () => '/x' });
+    const tool: Record<string, string> = { eval_js: 'browser_eval', frame_list: 'browser_frames' };
+    const actions = new Set<string>([...SCENARIO_STEP_ACTIONS, ...Object.values(SCRIPT_METHODS)]);
+    for (const a of actions) {
+      const keys = shapes[tool[a] ?? `browser_${a}`];
+      expect(keys, a).toBeDefined();
+      // urlPart = CDP fallback only; frameId on eval_js is accepted so R35 can refuse it with its own message
+      const want = keys!.filter((k) => k !== 'urlPart');
+      if (a === 'eval_js') want.push('frameId');
+      expect([...ACTION_PARAM_KEYS[a]!].sort(), a).toEqual(want.sort());
+    }
   });
 });
