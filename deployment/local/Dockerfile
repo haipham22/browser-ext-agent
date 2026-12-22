@@ -42,6 +42,6 @@ ENV HOST=0.0.0.0 \
     EXT_TOKEN=auto
 
 ENTRYPOINT ["node", "/app/mcp.js"]
-# MCP over HTTP at /mcp on the same port (D31). CMD rather than ENV so that
+# MCP over HTTP at /mcp on the same port (D31), browser_script on (--sandbox, D75). CMD rather than ENV so that
 # `docker exec -i <ct> node /app/mcp.js` still gets a stdio peer proxy.
-CMD ["--http"]
+CMD ["--http", "--sandbox"]

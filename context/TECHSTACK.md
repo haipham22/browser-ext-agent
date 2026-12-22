@@ -27,7 +27,7 @@ last_reviewed: "2026-12-21"
 |---|---|---|---|
 | Skill in use | custom | — | Browser-agent stack riêng, không thuộc Next/Nest/Go |
 | Language | TypeScript (strict) | 5.7 | 1 ngôn ngữ cho cả 3 tầng — xem DECISIONS D2 |
-| Runtime | Node.js | ≥ 22.13 (dev trên 24; `--permission` for browser_script, D74) | MCP SDK + ws chạy Node; `npx` bin |
+| Runtime | Node.js | ≥ 20 (dev trên 24); `--sandbox` (browser_script, `--permission`) cần ≥ 22.13 (D74/D75) | MCP SDK + ws chạy Node; `npx` bin |
 | WS server | `ws` | 8.18 | Nhẹ, chuẩn de-facto for Node WS |
 | MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport + StreamableHTTPServerTransport (`--http`, D31), `server.registerTool()` API |
 | Validation | zod | 4.6 | Protocol schema dùng chung server + extension |

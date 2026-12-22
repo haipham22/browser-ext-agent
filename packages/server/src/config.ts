@@ -20,6 +20,8 @@ export interface ServerConfig {
    * under the tmpdir (D53).
    */
   attachDirs: string[];
+  /** register browser_script, which runs agent JS in a `node --permission` child (D74/D75) */
+  sandbox: boolean;
   help?: boolean;
 }
 
@@ -36,6 +38,7 @@ Options:
       --http              Serve MCP over streamable HTTP at /mcp instead of stdio (env: MCP_HTTP=1)
       --cdp <url>         Chrome DevTools fallback URL for browser_eval (env: CDP_URL)
       --attach-dir <dir>  Allowlisted folder for browser_attach_files (repeatable, env: ATTACH_DIRS)
+      --sandbox           Enable browser_script (agent JS in a locked-down child process, Node >= 22.13)
   -h, --help              Show this help and exit
 
 Environment:
@@ -48,6 +51,7 @@ const OPTIONS = {
   token: { type: 'string', short: 't' },
   cdp: { type: 'string' },
   http: { type: 'boolean' },
+  sandbox: { type: 'boolean' },
   'attach-dir': { type: 'string', multiple: true },
   help: { type: 'boolean', short: 'h' },
 } as const;
@@ -101,7 +105,7 @@ export function loadConfig(
   }
 
   if (values.help) {
-    return { port: 8765, host: 'localhost', http: false, attachDirs: [], help: true };
+    return { port: 8765, host: 'localhost', http: false, attachDirs: [], sandbox: false, help: true };
   }
 
   const port = Number(values.port ?? process.env.PORT ?? 8765);
@@ -113,17 +117,23 @@ export function loadConfig(
     .filter(Boolean);
   const http = values.http === true || ['1', 'true'].includes((process.env.MCP_HTTP ?? '').toLowerCase());
 
+  const sandbox = values.sandbox === true;
+  // D75: the child's isolation is the permission model; refuse rather than run unsandboxed
+  if (sandbox && !process.allowedNodeEnvironmentFlags.has('--permission')) {
+    throw new ExtAgentError('INVALID_PARAMS', `--sandbox needs Node >= 22.13 (this is ${process.version})`);
+  }
+
   if (!Number.isInteger(port) || port <= 0) {
     throw new ExtAgentError('INVALID_PARAMS', `bad port: ${port}`);
   }
 
   const token = rawToken.trim();
   if (!token || token === 'off') {
-    return { port, host, extToken: undefined, cdpUrl, http, attachDirs };
+    return { port, host, extToken: undefined, cdpUrl, http, attachDirs, sandbox };
   }
   if (token === 'auto') {
     const autoToken = resolveAutoToken(opts.tokenFile);
-    return { port, host, extToken: autoToken.token, cdpUrl, http, autoToken, attachDirs };
+    return { port, host, extToken: autoToken.token, cdpUrl, http, autoToken, attachDirs, sandbox };
   }
-  return { port, host, extToken: token, cdpUrl, http, attachDirs };
+  return { port, host, extToken: token, cdpUrl, http, attachDirs, sandbox };
 }

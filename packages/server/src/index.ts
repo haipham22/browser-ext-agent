@@ -60,11 +60,12 @@ const transport: { send: SendFn; ws: WsServer | null } = {
 function makeMcpServer(): McpServer {
   const server = new McpServer(
     { name: 'browser-ext-agent', version: pkgVersion() },
-    { capabilities: { tools: {} }, instructions: agentGuide(pkgVersion()) },
+    { capabilities: { tools: {} }, instructions: agentGuide(pkgVersion(), cfg.sandbox) },
   );
   registerTools(server, {
     send: (a, p, o) => transport.send(a, p, o),
     cdpUrl: cfg.cdpUrl,
+    sandbox: cfg.sandbox,
     blockedDomains: () => secretConfig.blockedDomains,
     attachDirs: () => cfg.attachDirs,
     attachInbox: (sessionId) => ensureInbox(sessionId),

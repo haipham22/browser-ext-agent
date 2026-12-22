@@ -36,6 +36,11 @@ describe('normalizeArgs', () => {
 });
 
 describe('loadConfig token', () => {
+  it('browser_script only with --sandbox (D75)', () => {
+    expect(load().sandbox).toBe(false);
+    expect(load('--sandbox').sandbox).toBe(true);
+  });
+
   it('no flag = token off, no token file written (D59)', () => {
     const c = load();
     expect(c.extToken).toBeUndefined();
