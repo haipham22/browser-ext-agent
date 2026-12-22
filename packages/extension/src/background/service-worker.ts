@@ -249,7 +249,22 @@ async function handleServerMessage(raw: string): Promise<void> {
     return;
   }
   if (await handleInternalFrame(cmd)) return;
-  conn.send(JSON.stringify(await execute(cmd)));
+  const answer = execute(cmd);
+  if (cmd.action === 'script_run') {
+    scriptAnswers.add(answer);
+    void answer.finally(() => scriptAnswers.delete(answer));
+  }
+  conn.send(JSON.stringify(await answer));
+}
+
+/** script_run commands whose answer is not sent yet: a switch-off lets them answer before the socket closes (R44) */
+const scriptAnswers = new Set<Promise<unknown>>();
+
+async function answerScriptsBeforeClose(): Promise<void> {
+  if (scriptAnswers.size === 0) return;
+  scriptHost.stopAll('EXTENSION_NOT_ENABLED: the user switched the extension off while the script ran');
+  // the answers are sent by handleServerMessage, which awaited them first
+  await Promise.race([Promise.allSettled([...scriptAnswers]), new Promise((r) => setTimeout(r, 2000))]);
 }
 
 // ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
@@ -330,6 +345,7 @@ async function syncConnection(userGesture: boolean): Promise<void> {
   const enabled = await getEnabled();
   syncEarlyCapture(enabled).catch((e: unknown) => console.error('[bea] early console capture:', e));
   if (!enabled) {
+    await answerScriptsBeforeClose();
     conn.disconnect(CLOSE_DISABLED, 'disabled by user');
     return;
   }

@@ -141,6 +141,22 @@ describe('R14 browser_script host (D76)', () => {
     expect(await p).toMatchObject({ ok: false, error: expect.stringMatching(/^COMMAND_CANCELLED/) as unknown });
   });
 
+  it('R44: a switch-off ends every running script with the calls it finished', async () => {
+    const t = setup();
+    const p = t.host.run(cmd({ code: 'x' }), live());
+    await tick();
+    t.host.onEvent('S1', { type: 'call', id: 1, name: 'click', params: '{"target":{"text":"Go"}}' });
+    await tick();
+    await tick();
+    t.host.stopAll('EXTENSION_NOT_ENABLED: switched off');
+    expect(await p).toMatchObject({
+      ok: false,
+      error: 'EXTENSION_NOT_ENABLED: switched off',
+      calls: 1,
+      trace: [expect.stringMatching(/^click ok/) as unknown],
+    });
+  });
+
   it('rejects missing or oversized code before opening anything', async () => {
     const t = setup();
     await expect(t.host.run(cmd({}), live())).rejects.toThrow(/needs code/);
