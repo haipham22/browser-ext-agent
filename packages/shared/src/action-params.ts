@@ -45,20 +45,19 @@ const REQUIRED_KEYS: Readonly<Record<string, readonly string[]>> = {
   find: ['target'],
 };
 
+const quoted = (keys: string[]): string => keys.map((k) => JSON.stringify(k)).join(', ');
+
 /** Throws INVALID_PARAMS naming unknown or missing keys; actions without an entry are not checked. */
 export function assertKnownParams(action: string, params: Record<string, unknown>, where: string): void {
   const missing = (REQUIRED_KEYS[action] ?? []).filter((k) => params[k] === undefined || params[k] === null);
   if (missing.length > 0)
-    throw new ExtAgentError(
-      'INVALID_PARAMS',
-      `${where}: ${action} needs ${missing.map((k) => `"${k}"`).join(', ')} (not performed)`,
-    );
+    throw new ExtAgentError('INVALID_PARAMS', `${where}: ${action} needs ${quoted(missing)} (not performed)`);
   const known = ACTION_PARAM_KEYS[action];
   if (!known) return;
   const unknown = Object.keys(params).filter((k) => !known.includes(k));
   if (unknown.length === 0) return;
   throw new ExtAgentError(
     'INVALID_PARAMS',
-    `${where}: unknown param ${unknown.map((k) => `"${k}"`).join(', ')} for ${action} — known: ${known.join(', ') || '(none)'} (not performed)`,
+    `${where}: unknown param ${quoted(unknown)} for ${action} — known: ${known.join(', ') || '(none)'} (not performed)`,
   );
 }

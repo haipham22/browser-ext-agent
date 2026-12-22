@@ -145,6 +145,15 @@ function checkAttachStep(at: string, params: Record<string, unknown>): void {
   }
 }
 
+function checkEvalStep(at: string, params: Record<string, unknown>): void {
+  if (typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
+}
+
+function checkWaitStep(_at: string, params: Record<string, unknown>): void {
+  // a placeholder can stand in for a string, so validate with sample values
+  normalizeWaitParams(fillValue(params, () => 'x') as Record<string, unknown>);
+}
+
 const STEP_VALIDATORS: Partial<Record<string, (at: string, params: Record<string, unknown>) => void>> = {
   type: checkTypeStep,
   attach_files: checkAttachStep,
@@ -155,13 +164,8 @@ const STEP_VALIDATORS: Partial<Record<string, (at: string, params: Record<string
   navigate: (at, params) => {
     if (typeof params.url !== 'string') throw invalid(`${at}: needs url`);
   },
-  eval_js: (at, params) => {
-    if (typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
-  },
-  wait_for: (_at, params) => {
-    // a placeholder can stand in for a string, so validate with sample values
-    normalizeWaitParams(fillValue(params, () => 'x') as Record<string, unknown>);
-  },
+  eval_js: checkEvalStep,
+  wait_for: checkWaitStep,
 };
 
 function checkStep(s: ScenarioStep, n: number): ScenarioStep {

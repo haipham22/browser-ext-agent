@@ -1,0 +1,159 @@
+import { type Command, ExtAgentError, secretConfigSchema, wireMessage } from '@haipham22/browser-ext-agent-shared';
+import { STORAGE_KEYS } from '../shared/types.js';
+import { CancelledError } from './command-queue.js';
+import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
+import { getActiveTabId } from './page-tabs.js';
+import { PageError, swState } from './sw-state.js';
+import { OFFSCREEN_PATH } from '../../sandbox/messages.js';
+import { sha256Hex } from './scenario-store.js';
+import { redactSecretUrl } from './secret-urls.js';
+import { rememberSecretTyped, secretHashes } from './sw-stores.js';
+
+/** Per-command plumbing of the service worker: which lane / tab a command runs on, its follow-up snapshot, its error shape. */
+
+// tab management never runs inside a page — no lane, runs immediately
+// handle_dialog must not wait behind the command its dialog will block (R6)
+const LANELESS_ACTIONS = new Set([
+  'tab_list',
+  'tab_new',
+  'tab_select',
+  'handle_dialog',
+  'scenario_save',
+  'scenario_list',
+  'scenario_get',
+  'scenario_delete',
+  'run_begin',
+  'run_end',
+  'run_list',
+  // browser_script: its browser.* calls take their own lanes (D76)
+  'script_run',
+]);
+
+/** Lane = the tab the command will act on, resolved when it arrives. */
+export async function laneFor(cmd: Command): Promise<string | null> {
+  const p = cmd.params ?? {};
+  if (LANELESS_ACTIONS.has(cmd.action)) return null;
+  if (cmd.action === 'navigate' && p.tabId == null) return null; // opens a new tab
+  if (typeof p.tabId === 'number') return `tab:${p.tabId}`;
+  try {
+    return `tab:${await getActiveTabId()}`;
+  } catch {
+    return null; // no active tab — the command itself reports NOT_ACTIVATED
+  }
+}
+
+/**
+ * R37/R46: an input action without a tabId runs on the tab that was active when it ARRIVED (its lane), not
+ * whichever is active once its turn comes — a switch in between is refused (TAB_NOT_ACTIVE), never acted on.
+ */
+export function pinnedTab(cmd: Command, lane: string | null): number | undefined {
+  if (!lane || cmd.params?.tabId != null || !FOCUS_ACTIONS.has(cmd.action)) return undefined;
+  return Number(lane.slice('tab:'.length));
+}
+
+/**
+ * R60: the snapshot a tool answer carries is taken in the SAME lane turn as its action — asked for afterwards it
+ * queued behind every call fired meanwhile, so five parallel clicks all answered when the last one finished.
+ * It reads the tab the action opened, else the one it acted on (R37/R51).
+ */
+export async function withFollowUpSnapshot(
+  cmd: Command,
+  acted: unknown,
+  snap: Record<string, unknown>,
+  pin: number | undefined,
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (!isRecord(acted)) return acted;
+  const r = acted as { tabId?: unknown; openedTab?: unknown; tabClosed?: unknown };
+  const reported = [r.openedTab, r.tabId].find((x): x is number => typeof x === 'number') ?? pin;
+  let followUp: unknown;
+  try {
+    const params = { ...snap, tabId: snap.tabId ?? reported, session: cmd.params?.session };
+    followUp = await routeWithFocus({ id: `${cmd.id}-snapshot`, action: 'snapshot', params }, signal);
+  } catch (e) {
+    followUp = { error: toCommandError(e).message };
+  }
+  return { ...acted, followUpSnapshot: followUp };
+}
+
+/** The result names the tab it acted on, so the server snapshots that tab and the agent knows which one it was. */
+export function withTabId(result: unknown, tabId: number | undefined): unknown {
+  if (tabId === undefined || !isRecord(result) || 'tabId' in result) return result;
+  return { ...result, tabId };
+}
+
+export async function handleApplyConfig(cmd: Command): Promise<void> {
+  // only WsServer itself sends these (ids cfg-/ka-); the server already drops them from
+  // tool calls and peers (A2) — this is a second fence, not the only one
+  if (!/^(cfg|ka)-/.test(String(cmd.id))) {
+    console.warn('[bea] apply_config with a foreign id ignored', cmd.id);
+    return;
+  }
+  const parsed = secretConfigSchema.safeParse(cmd.params?.config);
+  if (!parsed.success) return;
+  swState.secretConfig = parsed.data;
+  await chrome.storage.session.set({ [STORAGE_KEYS.SECRET_CONFIG]: parsed.data });
+}
+
+export function toCommandError(e: unknown): { code: string; message: string } {
+  let code =
+    e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
+  // chrome.tabs.* on a closed/unknown tab: not a timeout (dogfood)
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /^No tab with id/i.test(e.message)) code = 'TAB_NOT_FOUND';
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /parameter 'tabId'/.test(e.message))
+    return {
+      code: 'TAB_NOT_FOUND',
+      message: 'TAB_NOT_FOUND: tabId is not a valid tab id — browser_tab_list shows them',
+    };
+  let message: string;
+  if (e instanceof ExtAgentError) message = wireMessage(e);
+  else if (e instanceof Error) message = e.message;
+  else message = typeof e === 'string' ? e : JSON.stringify(e);
+  return { code, message };
+}
+
+// ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
+let creatingDoc: Promise<void> | null = null;
+export async function openScriptDoc(): Promise<void> {
+  // hasDocument() is already true while the document loads and cannot receive messages yet
+  if (!creatingDoc && (await chrome.offscreen.hasDocument())) return;
+  creatingDoc ??= chrome.offscreen
+    .createDocument({
+      url: OFFSCREEN_PATH,
+      reasons: [chrome.offscreen.Reason.IFRAME_SCRIPTING, chrome.offscreen.Reason.WORKERS],
+      justification: "Runs the AI agent's browser_script code in a sandboxed Worker (no extension APIs, no network)",
+    })
+    .finally(() => (creatingDoc = null));
+  await creatingDoc;
+}
+
+/** R52: a URL carrying a value typed into a secret field is masked before the side panel stores it. */
+export async function forActivityLog(cmd: Command): Promise<Command> {
+  const url = cmd.params?.url;
+  if (typeof url !== 'string') return cmd;
+  return { ...cmd, params: { ...cmd.params, url: await redactSecretUrl(url, await secretHashes(), sha256Hex) } };
+}
+
+/** script_run answers ok:true with {ok:false} inside when the SCRIPT failed: row and journal step read as an error (dogfood r2/r4) */
+export function outcomeOf(cmd: Command, result: unknown): { ok: true; result: unknown } | { ok: false; error: string } {
+  const r = result as { ok?: boolean; error?: string } | undefined;
+  if (cmd.action === 'script_run' && r?.ok === false) return { ok: false, error: String(r.error ?? 'script failed') };
+  return { ok: true, result };
+}
+
+export async function rememberIfSecretTyped(cmd: Command, result: unknown): Promise<void> {
+  const sensitive = (result as { sensitive?: boolean } | undefined)?.sensitive === true;
+  if (cmd.action === 'type' && sensitive && typeof cmd.params?.text === 'string')
+    await rememberSecretTyped(cmd.params.text);
+}
+
+export async function getEnabled(): Promise<boolean> {
+  // storage.local: enabled choice survives extension reloads (session storage
+  // is wiped by a reload and the SW would never reconnect on its own)
+  const o = await chrome.storage.local.get(STORAGE_KEYS.ENABLED);
+  return o[STORAGE_KEYS.ENABLED] === true;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}

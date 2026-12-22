@@ -1,6 +1,7 @@
 import type { SavedScenario } from '@haipham22/browser-ext-agent-shared';
 
 import { STORAGE_KEYS, type ActivityEntry } from '../src/shared/types.js';
+import { STATUS_ICON, hhmmss, matches, toolName } from './sidepanel-format.js';
 
 /**
  * Side panel: live view of every command the agent sent (D32). Reads the
@@ -14,36 +15,11 @@ const filter = byId<HTMLInputElement>('filter');
 const expanded = new Set<string>();
 let entries: ActivityEntry[] = [];
 
-/** The log shows what the agent called (R31): wire actions are named after their MCP tool. */
-const TOOL_NAME: Record<string, string> = {
-  eval_js: 'browser_eval',
-  frame_list: 'browser_frames',
-  scenario_get: 'browser_scenario_run',
-  script_run: 'browser_script',
-  run_begin: 'run start',
-  run_end: 'run end',
-  run_list: 'browser_scenario_runs',
-};
-const toolName = (action: string): string => TOOL_NAME[action] ?? `browser_${action}`;
-
-const STATUS_ICON: Record<ActivityEntry['status'], string> = { running: '⏳', ok: '✓', error: '✗', info: '' };
-
-function hhmmss(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], { hour12: false });
-}
-
 function el(tag: string, cls?: string, text?: string): HTMLElement {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
   if (text != null) n.textContent = text;
   return n;
-}
-
-function matches(e: ActivityEntry, q: string): boolean {
-  if (!q) return true;
-  return `${e.action} ${toolName(e.action)} ${e.session ? `agent ${e.session}` : ''} ${e.target} ${e.error ?? ''}`
-    .toLowerCase()
-    .includes(q);
 }
 
 function renderEntry(e: ActivityEntry): HTMLElement {

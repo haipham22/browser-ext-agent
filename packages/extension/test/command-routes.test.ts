@@ -1,5 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Command } from '@haipham22/browser-ext-agent-shared';
+
 type Params = Record<string, unknown>;
 type Tab = { status?: string; id: number; windowId: number; active: boolean; url: string };
 
@@ -316,5 +318,84 @@ describe('trusted scroll', () => {
       ['rawKeyDown', 'PageDown', 34],
       ['keyUp', 'PageDown', 34],
     ]);
+  });
+});
+
+describe('sw-routing: per-command plumbing of the service worker', () => {
+  it('lanes, pins, tab tags, outcomes and error shapes', async () => {
+    const r = await import('../src/background/sw-routing.js');
+    const { PageError } = await import('../src/background/sw-state.js');
+    const cmd = (action: string, params: Record<string, unknown> = {}) => ({ id: 'c', action, params }) as Command;
+    // lanes: laneless actions, a new-tab navigate, an explicit tab, the active tab
+    expect(await r.laneFor(cmd('tab_list'))).toBeNull();
+    expect(await r.laneFor(cmd('navigate', { url: 'https://x.example/' }))).toBeNull();
+    expect(await r.laneFor(cmd('click', { tabId: 2 }))).toBe('tab:2');
+    expect(await r.laneFor(cmd('click'))).toBe('tab:1');
+    // R37: only untargeted input actions are pinned to their lane's tab
+    expect(r.pinnedTab(cmd('click'), 'tab:1')).toBe(1);
+    expect(r.pinnedTab(cmd('click', { tabId: 2 }), 'tab:2')).toBeUndefined();
+    expect(r.pinnedTab(cmd('snapshot'), 'tab:1')).toBeUndefined();
+    expect(r.withTabId({ clicked: 'e1' }, 1)).toEqual({ clicked: 'e1', tabId: 1 });
+    expect(r.withTabId({ tabId: 5 }, 1)).toEqual({ tabId: 5 });
+    expect(r.withTabId([1], 1)).toEqual([1]);
+    // a failed SCRIPT inside an ok script_run is an error row
+    expect(r.outcomeOf(cmd('script_run'), { ok: false, error: 'boom' })).toEqual({ ok: false, error: 'boom' });
+    expect(r.outcomeOf(cmd('click'), { clicked: 'e1' })).toEqual({ ok: true, result: { clicked: 'e1' } });
+    expect(r.toCommandError(new PageError('ELEMENT_NOT_FOUND', 'nope'))).toMatchObject({ code: 'ELEMENT_NOT_FOUND' });
+    expect(r.toCommandError(new Error('No tab with id: 9.'))).toMatchObject({ code: 'TAB_NOT_FOUND' });
+    expect(r.toCommandError(new Error("Invalid parameter 'tabId'"))).toMatchObject({ code: 'TAB_NOT_FOUND' });
+    expect(r.toCommandError('weird')).toEqual({ code: 'COMMAND_TIMEOUT', message: 'weird' });
+    expect(await r.getEnabled()).toBe(false);
+  });
+
+  it('follow-up snapshot (R60), activity-log URL masking (R52), apply_config fence', async () => {
+    const r = await import('../src/background/sw-routing.js');
+    const { swState } = await import('../src/background/sw-state.js');
+    answer = (msg) =>
+      msg.action === 'snapshot' ? { ok: true, result: { outline: '- x', total: 1 } } : { ok: true, result: {} };
+    const withSnap = (await r.withFollowUpSnapshot(
+      { id: 'c', action: 'click', params: {} },
+      { clicked: 'e1', tabId: 1 },
+      {},
+      1,
+      new AbortController().signal,
+    )) as { followUpSnapshot?: { outline?: string } };
+    expect(withSnap.followUpSnapshot?.outline).toBe('- x');
+    // a snapshot that fails rides along as an error, the action result stays
+    const broken = (await r.withFollowUpSnapshot(
+      { id: 'c', action: 'click', params: {} },
+      { clicked: 'e1', tabId: 99 },
+      {},
+      undefined,
+      new AbortController().signal,
+    )) as { clicked: string; followUpSnapshot?: { error?: string } };
+    expect(broken.clicked).toBe('e1');
+    expect(broken.followUpSnapshot?.error).toBeTruthy();
+    expect(
+      await r.withFollowUpSnapshot(
+        { id: 'c', action: 'click', params: {} },
+        'plain',
+        {},
+        1,
+        new AbortController().signal,
+      ),
+    ).toBe('plain');
+    const logged = await r.forActivityLog({ id: 'c', action: 'navigate', params: { url: 'http://u:pw@a.example/' } });
+    expect(String(logged.params?.url)).not.toContain(':pw@');
+    expect(await r.forActivityLog({ id: 'c', action: 'click', params: {} })).toEqual({
+      id: 'c',
+      action: 'click',
+      params: {},
+    });
+    await r.rememberIfSecretTyped({ id: 'c', action: 'type', params: { text: 'hunter2' } }, { sensitive: true });
+    const before = swState.secretConfig;
+    await r.handleApplyConfig({ id: 'foreign', action: 'apply_config', params: { config: {} } });
+    expect(swState.secretConfig).toBe(before);
+    await r.handleApplyConfig({
+      id: 'cfg-1',
+      action: 'apply_config',
+      params: { config: { blockedDomains: ['bank.example'], blockedSelectors: [], sensitivePatterns: [] } },
+    });
+    expect(swState.secretConfig?.blockedDomains).toEqual(['bank.example']);
   });
 });

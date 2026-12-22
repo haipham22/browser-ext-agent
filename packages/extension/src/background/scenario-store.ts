@@ -44,7 +44,7 @@ function stringsOf(s: SavedScenario): Array<[string, string]> {
     else if (Array.isArray(v)) for (const x of v) walk(x, where);
     else if (v && typeof v === 'object') for (const x of Object.values(v)) walk(x, where);
   };
-  s.steps.forEach((st, i) => walk(st.params, `step ${i + 1} (${st.action})`));
+  for (const [i, st] of s.steps.entries()) walk(st.params, `step ${i + 1} (${st.action})`);
   if (s.extract) walk(s.extract, 'extract');
   if (s.description) walk(s.description, 'description');
   for (const [k, d] of Object.entries(s.params)) walk(d, `param ${k}`);

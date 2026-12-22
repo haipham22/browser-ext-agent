@@ -34,6 +34,21 @@ export function shouldYieldToPeer(url: URL, ownVersion: string | undefined, owne
   return isNewerVersion(peer, ownVersion);
 }
 
+/** A newer proxy may send an action this owner does not know: answer instead of letting it time out. */
+function answerMalformed(ws: WebSocket, parsed: unknown): void {
+  const p = parsed as { id?: unknown; action?: unknown } | null;
+  if (typeof p?.id !== 'string' || !p.id || ws.readyState !== 1) return;
+  const action = String(p.action).slice(0, 60);
+  const known = (COMMAND_ACTIONS as readonly unknown[]).includes(p.action);
+  const error = known
+    ? { code: 'INVALID_PARAMS', message: `INVALID_PARAMS: malformed params for "${action}"` }
+    : {
+        code: 'EXTENSION_OUTDATED',
+        message: `EXTENSION_OUTDATED: the server that owns the port does not accept "${action}" — restart it on the same version as this one`,
+      };
+  ws.send(JSON.stringify({ id: p.id, ok: false, error }));
+}
+
 export function servePeer(ws: WebSocket, owner: PeerOwner): void {
   // commands this peer is still waiting on — cancelled if the peer goes away
   const inflight = new Set<string>();
@@ -50,17 +65,7 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
     }
     const r = commandSchema.safeParse(parsed);
     if (!r.success) {
-      // a newer proxy may send an action this owner does not know: answer instead of letting it time out
-      const p = parsed as { id?: unknown; action?: unknown } | null;
-      if (typeof p?.id === 'string' && p.id && ws.readyState === 1) {
-        const action = String(p.action).slice(0, 60);
-        const known = (COMMAND_ACTIONS as readonly unknown[]).includes(p.action);
-        const code = known ? 'INVALID_PARAMS' : 'EXTENSION_OUTDATED';
-        const message = known
-          ? `INVALID_PARAMS: malformed params for "${action}"`
-          : `EXTENSION_OUTDATED: the server that owns the port does not accept "${action}" — restart it on the same version as this one`;
-        ws.send(JSON.stringify({ id: p.id, ok: false, error: { code, message } }));
-      }
+      answerMalformed(ws, parsed);
       return;
     }
     if (r.data.action === 'cancel') {
