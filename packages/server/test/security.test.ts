@@ -8,7 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { WsServer, hostAllowed, wsOriginAllowed, wsTokenOk } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { runSteps } from '../src/mcp/scenario-tools.js';
-import { evalTool, registerTools, type ToolCtx } from '../src/mcp/tools.js';
+import { capEvalValue, evalTool, registerTools, type ToolCtx } from '../src/mcp/tools.js';
 import {
   CLOSE_BAD_TOKEN,
   createPeerClient,
@@ -275,6 +275,21 @@ describe('A4 — browser_eval CDP fallback only when the extension cannot take t
       await evalTool(failing(new ExtAgentError('EXTENSION_NOT_CONNECTED')), { expression: '1', urlPart: 'x' }, cdp),
     ).toBe('42');
     expect(got).toEqual(['bank.example']);
+  });
+});
+
+describe('R40 — browser_eval value cap', () => {
+  it('passes small values, cuts big ones with the total and a paging hint', async () => {
+    expect(capEvalValue('x'.repeat(20_000))).toHaveLength(20_000);
+    const out = capEvalValue('y'.repeat(3_000_000));
+    expect(out.length).toBeLessThan(20_200);
+    expect(out).toContain('cut at 20000 of 3000000 chars');
+    const big: ToolCtx = {
+      send: () => Promise.resolve({ result: { value: 'z'.repeat(50_000) } }),
+      attachDirs: () => [],
+      attachInbox: () => '/tmp/x',
+    };
+    expect(await evalTool(big, { expression: '1' })).toContain('cut at 20000 of 50000');
   });
 });
 
