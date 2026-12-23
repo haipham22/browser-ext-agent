@@ -7,7 +7,7 @@ redirect_from:
 
 # Privacy Policy — Browser Ext Agent
 
-Last updated: 2026-12-10
+Last updated: 2026-12-23
 
 Browser Ext Agent is a developer tool: it connects an AI agent running on your
 own machine to your own browser, so the agent can debug and test web apps while
@@ -17,13 +17,18 @@ you watch.
 
 While you have enabled the extension, it reads **website content** from the
 browser tabs you are viewing — page text (snapshots), console output,
-screenshots, and results of scripts the agent runs in the page. This data is
-transmitted **only to the server process running on your own machine** over a
-local WebSocket (`localhost`). It exists so your agent can see and operate the
-page you are working on.
+screenshots, and results of scripts the agent runs in the page. Console output is
+recorded in every open web page from the moment it loads, held in that page's memory,
+and sent only when the agent asks for it. This data is
+transmitted **only to the server address set in the popup**, over a WebSocket. By
+default that is the server process on your own machine (`localhost`); if you enter
+the address of another machine, the data goes there instead. It exists so your
+agent can see and operate the page you are working on.
 
-Secrets (password-type inputs) are masked before snapshots and screenshots are
-returned.
+Values of input fields, and text that looks like a token or key, are masked in
+snapshots; password, one-time-code and card fields are also hidden in screenshots.
+Masking cannot recognise every secret a page displays, and it does not apply to
+the results of JavaScript your agent runs in the page (`browser_eval`).
 
 ## What we collect
 
@@ -33,24 +38,45 @@ registration.
 
 ## Sharing
 
-No data is shared with, sold to, or transferred to any third party by us. Your
-page data goes only to the local server process you chose to run.
+No data is shared with, sold to, or transferred to any third party by us. The
+server passes page data to the AI agent you connected to it. If that agent uses a
+cloud AI provider, the data it reads may be sent to that provider under the
+provider's own terms; choose an agent you trust.
 
 ## Retention
 
-We retain nothing (there is nothing to retain). Data handled by the extension
-lives only in your machine's memory and your local server process. Disable the
-extension and the connection is cut immediately.
+We, the developers, retain nothing, because we receive nothing. The extension keeps
+the following in Chrome's extension storage on your own device:
+
+- **Settings** — the Enable and "Also act in background tabs" toggles, server URL
+  and token. Kept until you change them or remove the extension.
+- **Saved flows** — only the flows saved for replay: their steps, including page
+  addresses and typed text. Values typed into secret fields are refused. Kept until
+  you delete them in the side panel or remove the extension.
+- **Recent flow runs** — the last 20 runs: flow name, step types, status, times and
+  error codes. No page content.
+- **Activity log** — the last 300 agent commands: target, parameters, status and a
+  short result summary, which can include short pieces of page text. Cleared when
+  the browser closes, or when you press Clear in the side panel.
+- **Session safeguards** — the masking rules sent by your server, and one-way hashes
+  of values typed into secret fields. Cleared when the browser closes.
+
+Turning the extension off cuts the connection immediately. Removing it deletes
+everything listed above.
 
 ## Permissions
 
 - `tabs` — list and switch browser tabs
 - `scripting` — inject page helpers (snapshot, click, type) into the active tab
-  (or a background tab, only if you turn that on)
-- `debugger` — dispatch real `isTrusted` clicks during trusted-click commands,
-  and (only with "Also act in background tabs" on) emulate focus / capture
-  screenshots of background tabs (a visible "being debugged" banner appears while attached)
-- `storage` — remember your Enable toggle, server URL and token locally
+  (or a background tab, only if you turn that on), and record console output from
+  page load while the extension is enabled
+- `debugger` — dispatch real `isTrusted` clicks, key presses and scrolls, run
+  JavaScript your agent asks for in the page, answer page dialogs, and (only
+  with "Also act in background tabs" on) emulate focus / capture screenshots of
+  background tabs (a visible "being debugged" banner appears while attached)
+- `storage` — keep the items listed under Retention on your device
+- `sidePanel` — show the activity log and your saved flows, so you can see what the
+  agent does and delete flows
 - `offscreen` — host the sandboxed page where `browser_script` code from your own
   agent runs (no extension APIs, no network access; closed when the script ends)
 - host access to all sites — the tool drives whatever page you open; commands
