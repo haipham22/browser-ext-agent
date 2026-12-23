@@ -2,6 +2,7 @@
 node_modules/
 dist/
 release/
+coverage/
 # built by `prepare` / `pnpm -r build`, never committed (D39)
 packages/server/bin/
 *.tsbuildinfo
