@@ -36,6 +36,10 @@ describe('normalizeArgs', () => {
 });
 
 describe('loadConfig token', () => {
+  it('--sandbox is gone: browser_script runs in the extension (D76)', () => {
+    expect(() => load('--sandbox')).toThrow(/--help/);
+  });
+
   it('no flag = token off, no token file written (D59)', () => {
     const c = load();
     expect(c.extToken).toBeUndefined();

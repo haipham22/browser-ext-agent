@@ -142,4 +142,31 @@ describe('buildSnapshot (DOM)', () => {
     expect(sub.outline).not.toContain('Title');
     expect(ref).toMatch(/^e\d+$/);
   });
+
+  it('R26: viewport scope leaves out lines covered by an overlay and counts them', () => {
+    document.body.innerHTML = `
+      <main><a href="/a">Under drawer</a><button id="own">Own icon <span id="icon">i</span></button></main>
+      <aside id="drawer"><button>Close menu</button></aside>`;
+    const drawer = document.getElementById('drawer')!;
+    const own = document.getElementById('own')!;
+    const icon = document.getElementById('icon')!;
+    const hits = new Map<Element, Element>([[document.querySelector('a')!, drawer], [icon, own]]);
+    let probing: Element | null = null;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      probing = this;
+      return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) } as DOMRect;
+    });
+    // every box shares one centre, so the hit is decided by the element being probed
+    const origFromPoint = document.elementFromPoint;
+    document.elementFromPoint = (() => (probing && hits.get(probing)) ?? probing) as typeof document.elementFromPoint;
+    const res = buildSnapshot(cfg);
+    const full = buildSnapshot(cfg, { scope: 'full' });
+    document.elementFromPoint = origFromPoint;
+    expect(res.outline).not.toContain('Under drawer');
+    expect(res.outline).toContain('button "Close menu"');
+    expect(res.outline).toContain('button "Own icon');
+    expect(res.omittedCovered).toBe(1);
+    expect(res.outline.split('\n').at(-1)).toBe('⊘ 1 covered by an overlay (close it to act there, or scope:"full")');
+    expect(full.outline).toContain('Under drawer');
+  });
 });

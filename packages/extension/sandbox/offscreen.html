@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>browser-ext-agent script host</title>
+  </head>
+  <body>
+    <!-- manifest sandbox page: null origin, runs browser_script in a Worker (D76) -->
+    <iframe id="sandbox" src="script-sandbox.html" title="browser_script sandbox"></iframe>
+    <script src="offscreen.js" type="module"></script>
+  </body>
+</html>

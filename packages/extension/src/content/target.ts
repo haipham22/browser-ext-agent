@@ -1,3 +1,4 @@
+import { composedContains, deepElementFromPoint } from './hit-test.js';
 import { resolveElement } from './locate.js';
 
 /**
@@ -12,25 +13,6 @@ function describeEl(el: Element): string {
       ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.')
       : '';
   return `<${el.tagName.toLowerCase()}${id}${cls}>`;
-}
-
-/** elementFromPoint that descends into open shadow roots. */
-function deepElementFromPoint(x: number, y: number): Element | null {
-  let hit = document.elementFromPoint(x, y);
-  while (hit?.shadowRoot) {
-    const inner = hit.shadowRoot.elementFromPoint(x, y);
-    if (!inner || inner === hit) break;
-    hit = inner;
-  }
-  return hit;
-}
-
-/** contains() that crosses shadow boundaries (node inside root's shadow tree). */
-function composedContains(root: Element, node: Node): boolean {
-  for (let n: Node | null = node; n; n = n.parentNode ?? (n instanceof ShadowRoot ? n.host : null)) {
-    if (n === root) return true;
-  }
-  return false;
 }
 
 function assertEnabled(el: Element, forTyping: boolean): void {

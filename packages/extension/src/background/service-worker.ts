@@ -8,6 +8,8 @@ import { getActiveTabId } from './page-tabs.js';
 import { PageError, debuggers, dialogs, openDialogs, swState, tabOwners } from './sw-state.js';
 import { routeWithFocus } from './command-routes.js';
 import { rememberSecretTyped, runs, scenarios } from './sw-stores.js';
+import { type LocalResponse, createScriptHost } from './script-host.js';
+import { OFFSCREEN_PATH, type ScriptEvent } from '../../sandbox/messages.js';
 
 
 
@@ -36,6 +38,8 @@ const LANELESS_ACTIONS = new Set([
   'run_begin',
   'run_end',
   'run_list',
+  // browser_script: its browser.* calls take their own lanes (D76)
+  'script_run',
 ]);
 
 const JOURNAL_LOG = 'run journal';
@@ -150,15 +154,9 @@ async function handleInternalFrame(cmd: Command): Promise<boolean> {
   }
 }
 
-async function handleServerMessage(raw: string): Promise<void> {
-  let cmd: Command;
-  try {
-    cmd = JSON.parse(raw) as Command;
-  } catch {
-    return;
-  }
-  if (await handleInternalFrame(cmd)) return;
-  let response: { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
+/** One command through the whole pipeline: lane, journal, route, activity log. Never throws. */
+async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
+  let response: LocalResponse & { id: string };
   const logId = shouldLog(cmd.action) ? activity.start(cmd) : null;
   let journaled = false;
   try {
@@ -169,7 +167,7 @@ async function handleServerMessage(raw: string): Promise<void> {
         await runs.intent(cmd.run);
         journaled = true;
       }
-      return routeWithFocus(cmd, signal);
+      return cmd.action === 'script_run' ? scriptHost.run(cmd, signal) : routeWithFocus(cmd, signal);
     });
     // the step already acted on the page: a journal write failure must not turn it into an error
     if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error(JOURNAL_LOG, err));
@@ -184,11 +182,56 @@ async function handleServerMessage(raw: string): Promise<void> {
     if (logId) activity.finish(logId, { ok: false, error: error.message });
     if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error(JOURNAL_LOG, err));
   }
-  conn.send(JSON.stringify(response));
+  return response;
 }
+
+async function handleServerMessage(raw: string): Promise<void> {
+  let cmd: Command;
+  try {
+    cmd = JSON.parse(raw) as Command;
+  } catch {
+    return;
+  }
+  if (await handleInternalFrame(cmd)) return;
+  conn.send(JSON.stringify(await execute(cmd)));
+}
+
+// ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
+let creatingDoc: Promise<void> | null = null;
+async function openScriptDoc(): Promise<void> {
+  if (await chrome.offscreen.hasDocument()) return;
+  creatingDoc ??= chrome.offscreen
+    .createDocument({
+      url: OFFSCREEN_PATH,
+      reasons: [chrome.offscreen.Reason.IFRAME_SCRIPTING, chrome.offscreen.Reason.WORKERS],
+      justification: 'Runs the AI agent\'s browser_script code in a sandboxed Worker (no extension APIs, no network)',
+    })
+    .finally(() => (creatingDoc = null));
+  await creatingDoc;
+}
+
+const scriptHost = createScriptHost({
+  exec: execute,
+  cancel: (id) => queue.cancel(id),
+  send: async (m) => {
+    await chrome.runtime.sendMessage(m);
+  },
+  openDoc: openScriptDoc,
+  closeDoc: async () => {
+    if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
+  },
+});
 
 // ---- popup events ----
 chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
+  if (msg?.type === 'script_event') {
+    // only our own offscreen document relays a script's Worker (D76)
+    if (_sender.url === chrome.runtime.getURL(OFFSCREEN_PATH)) {
+      const e = msg as ScriptEvent;
+      scriptHost.onEvent(String(e.scriptId), e.msg);
+    }
+    return false;
+  }
   if (msg?.type === 'popup_enabled_changed') {
     debuggers.reset(); // the user's toggle is the explicit re-allow after a dismissed banner (D69)
     void syncConnection(true);

@@ -45,8 +45,8 @@ claude mcp add --transport http browser-ext-agent http://localhost:8765/mcp \
 ```
 
 The old stdio path still works (`claude mcp add browser-ext-agent -- docker exec -i
-browser-ext-agent node /app/mcp.js`): that process joins the container's server as
-a peer proxy (D23) and reads the same token file.
+browser-ext-agent node /app/mcp.js`): that process joins the container's
+server as a peer proxy (D23) and reads the same token file.
 
 Port rule: only one listener can own host port 8765. If a local `npx`/dev
 server is already running, stop it first, or publish another host port

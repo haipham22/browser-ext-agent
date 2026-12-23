@@ -126,6 +126,8 @@ export function createPeerClient(
     // unique across proxies: the owner keys its pending map by this id
     const id = `peer-${randomUUID()}`;
     const { signal, run } = opts;
+    // the owner waits opts.timeoutMs for the extension; this side waits a little longer so the owner's answer arrives first
+    const ownerTimeout = opts.timeoutMs;
     if (signal?.aborted) return Promise.reject(new Error('COMMAND_CANCELLED: aborted before it was sent (not performed)'));
     return new Promise<{ result?: unknown }>((resolve, reject) => {
       // owner cancels on the extension side and answers COMMAND_CANCELLED (R4)
@@ -139,7 +141,7 @@ export function createPeerClient(
         settle();
         cancel();
         reject(new Error('COMMAND_TIMEOUT: peer request timed out'));
-      }, timeoutMs);
+      }, ownerTimeout ? ownerTimeout + 2_000 : timeoutMs);
       pending.set(id, {
         resolve: (r) => {
           settle();
@@ -151,7 +153,7 @@ export function createPeerClient(
         },
         timer,
       });
-      peer.send(JSON.stringify({ id, action, params, ...(run ? { run } : {}) }));
+      peer.send(JSON.stringify({ id, action, params, ...(run ? { run } : {}), ...(ownerTimeout ? { timeoutMs: ownerTimeout } : {}) }));
     });
   };
 

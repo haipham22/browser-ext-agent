@@ -55,7 +55,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_snapshot',
-    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
+    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers (and "⊘ N covered by an overlay" for on-screen lines under an open drawer/modal — close it first) — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
       tabId: z.number().int().optional(),
       scope: z.enum(['viewport', 'full']).optional(),
       limit: z.number().int().min(1).max(2000).optional(),
@@ -113,7 +113,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_frames',
-    { description: 'List the frames of the active tab: [{frameId, url, title, name}] — frameId 0 is the top page. Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.', inputSchema: { tabId: z.number().int().optional() } },
+    { description: 'List the frames of the active tab: [{frameId, url, title, name}] — frameId 0 is the top page (full URL); child-frame URLs drop their query/hash. Snapshots show iframes as a line; pass a frameId to browser_snapshot / click / type / press / select_option / set_checked / wait_for to see and act INSIDE that frame (works for cross-origin iframes too). frameIds change when the frame reloads — list again after a navigation. Trusted clicks are top-frame only.', inputSchema: { tabId: z.number().int().optional() } },
     async ({ tabId }, extra) => {
       const r = await scoped(baseCtx, extra).send('frame_list', { tabId });
       return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };

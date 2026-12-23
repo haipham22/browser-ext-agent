@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, SCRIPT_LIMITS, type ScriptRunResult } from '@haipham22/browser-ext-agent-shared';
 import { runScript } from '../src/mcp/script-runner.js';
 import type { ToolCtx } from '../src/mcp/tools.js';
 
-function fakeCtx(fail?: (action: string, params?: Record<string, unknown>) => Error | null) {
-  const sent: Array<{ action: string; params?: Record<string, unknown> }> = [];
+type Sent = { action: string; params?: Record<string, unknown>; opts?: { timeoutMs?: number } };
+
+/** fake extension: answers script_run with `answer` (or throws it) */
+function fakeCtx(answer: ScriptRunResult | Error, runJournal = true) {
+  const sent: Sent[] = [];
   const ctx: ToolCtx = {
-    send: async (action, params) => {
-      sent.push({ action, params });
-      const err = fail?.(action, params);
-      if (err) throw err;
-      if (action === 'eval_js') return { result: { value: `v:${String(params?.expression)}` } };
-      if (action === 'snapshot') return { result: { outline: '- [ref=e1] button "Next"' } };
-      return { result: { done: action } };
+    send: async (action, params, opts) => {
+      sent.push({ action, params, opts });
+      if (action === 'run_begin' && !runJournal) throw new ExtAgentError('EXTENSION_OUTDATED', 'no journal');
+      if (action === 'script_run') {
+        if (answer instanceof Error) throw answer;
+        return { result: answer };
+      }
+      return { result: {} };
     },
     attachDirs: () => [],
     attachInbox: async () => '/tmp/bea-test-inbox',
@@ -25,87 +29,53 @@ const live = () => new AbortController().signal;
 const run = async (ctx: ToolCtx, code: string, o: Partial<Parameters<typeof runScript>[2]> = {}) =>
   JSON.parse(await runScript(ctx, code, { signal: live(), ...o }));
 
-describe('R14 browser_script', () => {
-  it('loops with await, returns the value, traces calls and journals one run', async () => {
-    const { ctx, sent } = fakeCtx();
-    const out = await run(
-      ctx,
-      `const seen = [];
-       for (let i = 0; i < 3; i++) {
-         await browser.click({ target: { role: 'button', name: 'Next' } });
-         seen.push(await browser.eval('page' + i));
-       }
-       log('done', seen.length);
-       return { seen, outline: await browser.snapshot() };`,
-      { tabId: 7 },
-    );
-    expect(out).toMatchObject({ ok: true, state: 'ok', result: { seen: ['v:page0', 'v:page1', 'v:page2'], outline: '- [ref=e1] button "Next"' }, logs: ['done 3'] });
-    expect(out.trace.map((t: string) => t.split(' ')[0])).toEqual(['click', 'eval', 'click', 'eval', 'click', 'eval', 'snapshot']);
-    expect(sent[0]).toMatchObject({ action: 'run_begin', params: { name: 'browser_script', actions: ['script'] } });
-    expect(sent[1]!.params).toMatchObject({ tabId: 7 });
-    expect(sent.at(-1)).toMatchObject({ action: 'run_end', params: { state: 'ok' } });
+describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
+  it('sends ONE script_run with the code, tab, timeout and journal tag; formats the result', async () => {
+    const { ctx, sent } = fakeCtx({ ok: true, result: { n: 3 }, calls: 3, trace: ['click ok 5ms'], logs: ['hi'] });
+    const out = await run(ctx, 'return 1', { tabId: 7, timeoutMs: 5_000 });
+    expect(out).toMatchObject({ ok: true, state: 'ok', result: { n: 3 }, trace: ['click ok 5ms'], logs: ['hi'] });
+    const s = sent.find((x) => x.action === 'script_run')!;
+    expect(s.params).toMatchObject({ code: 'return 1', tabId: 7, timeoutMs: 5_000, journal: { runId: out.runId, step: 0 } });
+    // the server waits a bit longer than the extension's own timeout, so the extension's answer (with its trace) arrives first
+    expect(s.opts?.timeoutMs).toBeGreaterThan(5_000);
+    expect(sent.map((x) => x.action)).toEqual(['run_begin', 'script_run', 'run_end']);
+    expect(sent.at(-1)!.params).toMatchObject({ state: 'ok', reason: '3 browser calls' });
   });
 
-  it('has no require / process / eval-from-string in the context', async () => {
-    const { ctx } = fakeCtx();
-    const out = await run(ctx, `return [typeof require, typeof process, typeof fetch, typeof globalThis.browser];`);
-    expect(out.result).toEqual(['undefined', 'undefined', 'undefined', 'object']);
-    const ev = await run(ctx, `return eval('1+1');`);
-    expect(ev).toMatchObject({ ok: false, state: 'stopped' });
-    expect(ev.error).toMatch(/Code generation from strings disallowed/);
+  it('caps timeoutMs at the max', async () => {
+    const { ctx, sent } = fakeCtx({ ok: true, calls: 0, trace: [] });
+    await run(ctx, 'return 1', { timeoutMs: 10_000_000 });
+    expect(sent.find((x) => x.action === 'script_run')!.params!.timeoutMs).toBe(SCRIPT_LIMITS.maxTimeoutMs);
   });
 
-  it('a failed call throws inside the script (catchable); uncaught = stopped', async () => {
-    const { ctx } = fakeCtx((a) => (a === 'click' ? new ExtAgentError('ELEMENT_NOT_FOUND', 'nope') : null));
-    const caught = await run(ctx, `try { await browser.click({ ref: 'e9' }); } catch (e) { return 'branch: ' + e.message; }`);
-    expect(caught.result).toMatch(/^branch: .*nope/);
-    const uncaught = await run(ctx, `await browser.click({ ref: 'e9' });`);
-    expect(uncaught).toMatchObject({ ok: false, state: 'stopped' });
-    expect(uncaught.trace[0]).toMatch(/^click FAIL \d+ms: .*nope/);
+  it('a script error is "stopped"; an unknown call outcome is "interrupted" with a note', async () => {
+    const stopped = await run(fakeCtx({ ok: false, error: 'boom', calls: 1, trace: ['click FAIL 2ms: x'] }).ctx, 'throw 1');
+    expect(stopped).toMatchObject({ ok: false, state: 'stopped', error: 'boom' });
+    expect(stopped.note).toBeUndefined();
+    const cut = await run(fakeCtx({ ok: false, error: 'timeout', unknownOutcome: 'browser.click outcome unknown', calls: 1, trace: [] }).ctx, 'x');
+    expect(cut).toMatchObject({ state: 'interrupted' });
+    expect(cut.note).toMatch(/inspect/);
   });
 
-  it('timeout: state interrupted, later browser calls are refused', async () => {
-    const { ctx, sent } = fakeCtx();
-    const out = await run(ctx, `await browser.sleep(200); await browser.click({ ref: 'e1' });`, { timeoutMs: 50 });
-    expect(out).toMatchObject({ ok: false, state: 'interrupted' });
-    await new Promise((r) => setTimeout(r, 250));
-    expect(sent.some((s) => s.action === 'click')).toBe(false);
+  it('a lost answer (timeout / disconnect) is "interrupted"; an outdated extension is "stopped"', async () => {
+    const lost = await run(fakeCtx(new ExtAgentError('COMMAND_TIMEOUT', 'no answer')).ctx, 'x');
+    expect(lost).toMatchObject({ ok: false, state: 'interrupted' });
+    const old = await run(fakeCtx(new ExtAgentError('EXTENSION_OUTDATED', 'script_run unknown')).ctx, 'x');
+    expect(old).toMatchObject({ ok: false, state: 'stopped' });
+    expect(old.error).toMatch(/EXTENSION_OUTDATED|script_run/);
   });
 
-  it('abort stops the run; a busy loop is cut by the vm timeout', async () => {
-    const { ctx } = fakeCtx();
+  it('an aborted call never sends the script', async () => {
+    const { ctx, sent } = fakeCtx({ ok: true, calls: 0, trace: [] });
     const ac = new AbortController();
-    const p = run(ctx, `await browser.sleep(5000);`, { signal: ac.signal });
     ac.abort();
-    expect(await p).toMatchObject({ ok: false, state: 'interrupted', error: expect.stringMatching(/aborted/) });
-    const busy = await run(ctx, `while (true) {}`, { timeoutMs: 1000 });
-    expect(busy).toMatchObject({ ok: false, state: 'stopped', error: expect.stringMatching(/timed out/) });
+    const out = JSON.parse(await runScript(ctx, 'return 1', { signal: ac.signal }));
+    expect(out.ok).toBe(false);
+    expect(sent.some((x) => x.action === 'script_run')).toBe(false);
   });
 
-  it('D73: no route back to the host realm (breaker escapes)', async () => {
-    const { ctx } = fakeCtx((a) => (a === 'click' ? new ExtAgentError('ELEMENT_NOT_FOUND', 'nope') : null));
-    for (const code of [
-      "return this.constructor.constructor('return process')().pid",
-      "return browser.click.constructor('return process')().pid",
-      "return log.constructor('return process')().pid",
-      "return Object.getPrototypeOf(browser.click).constructor('return process')().pid",
-      "const p = browser.tabs(); return p.constructor.constructor('return process')().pid",
-      "try { await browser.click({}); } catch (e) { return e.constructor.constructor('return process')().pid }",
-    ]) {
-      const out = await run(ctx, code);
-      expect(out.ok, code).toBe(false);
-      expect(out.error, code).toMatch(/Code generation from strings disallowed/);
-    }
-  });
-
-  it('D73: an un-awaited call does not crash, value traps cannot hang the server', async () => {
-    const { ctx } = fakeCtx();
-    expect(await run(ctx, 'browser.tabs(); return 1')).toMatchObject({ ok: true, result: 1 });
-    const t = Date.now();
-    const j = await run(ctx, 'return { toJSON() { while (true) {} } }');
-    const s = await run(ctx, 'throw { toString() { while (true) {} }, get message() { while (true) {} } }');
-    expect(Date.now() - t).toBeLessThan(4000);
-    expect(j.ok).toBe(false);
-    expect(s.ok).toBe(false);
+  it('without a journal (pre-R9 extension) the script still runs', async () => {
+    const out = await run(fakeCtx({ ok: true, result: 1, calls: 0, trace: [] }, false).ctx, 'return 1');
+    expect(out).toMatchObject({ ok: true, runId: 'not journaled (extension predates R9)' });
   });
 });

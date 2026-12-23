@@ -17,7 +17,8 @@ truth. Work autonomously; decide and log, do not ask.
 - Hard limits (do not reopen): no cookie / localStorage / network tools (D8; owner
   re-confirmed 2026-12-21), no in-extension LLM agent, no new manifest permissions,
   no `unsafe-eval` in the extension. Any item that would need one of these: drop it
-  and log why in ROADMAP §3.
+  and log why in ROADMAP §3. Exception (owner, 2026-12-22, D76): `browser_script` alone may use the
+  `offscreen` permission and `unsafe-eval` in the manifest sandbox CSP — R14 runs in the extension, not `node:vm`.
 - Reference code: `git clone --depth 1 https://github.com/alibaba/qz-browser-agent /tmp/qz-review/repo`
   (Apache-2.0). Read only, never run its scripts. Re-implement ideas; if you copy
   code verbatim, keep its copyright/license notice.

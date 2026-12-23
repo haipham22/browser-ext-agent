@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error — plain .mjs script, no types
-import { judgeStorecheck, scanManifest, scanSource } from '../../../scripts/check-store-bundle.mjs';
+import { applySanctioned, judgeStorecheck, scanManifest, scanSource } from '../../../scripts/check-store-bundle.mjs';
 
 type Finding = { rule: string };
 const rules = (f: Finding[]) => f.map((x) => x.rule);
@@ -36,5 +36,27 @@ describe('R18 store gate', () => {
     });
     expect(v.blocking).toHaveLength(3);
     expect(v.notes).toEqual(['warning manifest.json: permissions/high-risk-permissions']);
+  });
+
+  it('D76: exactly one new Function in script-sandbox.js passes; a second sink or another file fails', () => {
+    const sink = 'fn = new Function("browser", "log", code);';
+    const one = applySanctioned(scanSource('script-sandbox.js', sink));
+    expect(one.findings).toEqual([]);
+    expect(one.notes[0]).toMatch(/sanctioned \(D76\) script-sandbox\.js:1 new-function/);
+    expect(rules(applySanctioned(scanSource('script-sandbox.js', `${sink}\n${sink}`)).findings)).toEqual(['new-function', 'new-function']);
+    expect(rules(applySanctioned(scanSource('service-worker.js', sink)).findings)).toEqual(['new-function']);
+    // eval in the sandbox file is never sanctioned
+    expect(rules(applySanctioned([...scanSource('script-sandbox.js', sink), ...scanSource('script-sandbox.js', 'eval("1")')]).findings)).toEqual(['eval']);
+  });
+
+  it('D76: the sandbox CSP may allow eval only while it blocks every request', () => {
+    const ok = "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src blob:; connect-src 'none'";
+    expect(scanManifest({ content_security_policy: { extension_pages: "script-src 'self'", sandbox: ok } })).toEqual([]);
+    expect(rules(scanManifest({ content_security_policy: { sandbox: "sandbox allow-scripts; script-src 'self' 'unsafe-eval'" } }))).toEqual(['csp-sandbox-network']);
+    expect(rules(scanManifest({ content_security_policy: { sandbox: ok.replace("connect-src 'none'", 'connect-src *') } }))).toEqual(['csp-sandbox-network']);
+    expect(rules(scanManifest({ content_security_policy: { sandbox: ok.replace("'self'", "'self' https://cdn.example") } }))).toEqual(['csp-remote-script']);
+    const v = judgeStorecheck({ findings: [{ severity: 'error', ruleId: 'privacy/remote-code-execution', file: 'script-sandbox.js', line: 75 }] });
+    expect(v.blocking).toEqual([]);
+    expect(v.notes[0]).toMatch(/sanctioned/);
   });
 });

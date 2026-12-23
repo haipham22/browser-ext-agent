@@ -2,7 +2,7 @@
 type: roadmap
 tier: T0
 status: ACTIVE
-last_reviewed: "2026-12-21"
+last_reviewed: "2026-12-22"
 ---
 
 # ROADMAP — browser-ext-agent
@@ -30,7 +30,7 @@ last_reviewed: "2026-12-21"
 | R10 | `browser_attach_files`: local files from allowed folders into a page (input / paste / drop), zero context cost | D52 |
 | R12 | Viewport-scoped snapshot (`scope`, BFS `limit`, omitted/truncated markers, expand by ref) `[next-ext]` | D61 |
 | R13 | expect `navigation` / `popup` on `browser_click` / `browser_press` `[next-ext]` | D62 |
-| R14 | `browser_script`: agent JS run server-side in `node:vm` over the scenario `ctx.send`, journaled + cancellable | D63 |
+| R14 | `browser_script`: agent JS run in the extension's sandbox page Worker (offscreen document), each call through the normal command pipeline, journaled + cancellable | D63, D76 |
 | R15 | `browser_find`: every match of a semantic target as `{ref, role, name, rect, visible, inViewport}` `[next-ext]` | D64 |
 | R16 | Action evidence `[evidence: NOT_DISPATCHED \| DISPATCHED_UNCONFIRMED]` on single-tool action errors (server-only) | D65 |
 | R17 | MCP `instructions`: version-matched agent guide (`mcp/agent-guide.ts`, 30 lines) | D66 |
@@ -43,6 +43,8 @@ last_reviewed: "2026-12-21"
 | R23 | Viewport scope clips by scroll containers; unrendered content (closed `<details>`) leaves snapshots `[next-ext]` | D72 |
 | R24 | Web-component roles (`sl-button` → button), host + inner control count once `[next-ext]` | D72 |
 | R25 | Tool list trimmed: target/expect rules once (browser_click + instructions) | D72 |
+| R26 | Viewport outline leaves out lines covered by an overlay (`⊘ N covered` footer) `[next-ext]` | D77 |
+| R27 | `browser_frames` injects immediately + 10 s cap (no 30 s hang), child-frame URLs without query `[next-ext]` | D77 |
 
 ## 2. Backlog
 
@@ -51,8 +53,6 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R26 | Viewport outline skips content covered by an overlay (open drawer / modal) — sample the centre point of on-screen interactive lines | Dogfood (user-mobile): GitHub drawer left ~60 covered lines, the next click hit ELEMENT_OBSCURED | `[next-ext]` |
-| R27 | `browser_frames` hung once (30 s) on tinhte.vn after a find; trim ad-tracking URLs in its output | Dogfood (user-mobile), 1 of 3 runs | `[next-ext]` |
 
 ## 3. Not taking from upstream
 

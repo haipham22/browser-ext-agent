@@ -60,7 +60,7 @@ The server also sends a short, version-matched usage guide as MCP `instructions`
 | `browser_wait_for` | Wait for text or a selector to appear |
 | `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome) |
 | `browser_scenario` | Multi-step flow server-side; returns per-step summaries + a JS `extract` — the context saver |
-| `browser_script` | JavaScript run server-side against a `browser` object (loops, branches, paging); returns `{ok, result, trace}`, journaled like a scenario. Not a sandbox — it is for the agent's own code |
+| `browser_script` | JavaScript against a `browser` object (loops, branches, paging); returns `{ok, result, trace}`, journaled like a scenario. Runs inside the extension, in a Worker of a sandboxed page: no DOM, no extension APIs, no network, killed on timeout — every `browser.*` call goes through the same checks as a tool call |
 | `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first; click/press take `expect: "navigation" \| "popup"` to wait for (and return) the page or new tab they open |
 | `browser_select_option` / `browser_set_checked` | Native `<select>` options; checkbox / radio / switch to a state — both read back |
 | `browser_handle_dialog` | Arm the answer to the next alert / confirm / prompt / beforeunload before the action that opens it |
@@ -157,7 +157,7 @@ Trusted input goes through `chrome.debugger`, so Chrome briefly shows its "being
 ## Architecture
 
 - [`packages/shared`](packages/shared) — zod protocol (commands/responses), central error codes, secret config, scenario schema
-- [`packages/server`](packages/server) — WebSocket server + bridge + 25 MCP tools in one Node process; optional Playwright-over-CDP bridge
+- [`packages/server`](packages/server) — WebSocket server + bridge + 29 MCP tools in one Node process; optional Playwright-over-CDP bridge
 - [`packages/extension`](packages/extension) — MV3 service worker (WS client, router, trusted input via `chrome.debugger`), content script (snapshot refs, redact, actions, console capture), popup
 
 Design decisions and rationale: [`context/DECISIONS.md`](context/DECISIONS.md). Architecture doc: [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md).
