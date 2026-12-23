@@ -12,7 +12,7 @@ you touch code:
 | File | Holds |
 | --- | --- |
 | `context/PRD.md` | Product: pain points, audience, acceptance criteria, out-of-scope, metrics |
-| `context/ROADMAP.md` | Backlog R1..Rn (todo after loop 1), suggested order |
+| `context/ROADMAP.md` | Open backlog only (shipped items live in DECISIONS), next extension release line |
 | `context/DECISIONS.md` | Append-only decision log — one row per design decision (`D1`, `D2`, ...) |
 | `context/ARCHITECTURE.md` | Boundaries, module map, core flows |
 | `context/TECHSTACK.md` | Real stack, versions, commands |
@@ -102,4 +102,4 @@ Every version bump / tag MUST prepend a `## [x.y.z] (YYYY-MM-DD)` entry at the t
 * **scope:** summary (`D<n>`)
 ```
 
-Supported headings: `### 🚀 Features`, `### 🐞 Bug Fixes`, `### ⚡ Performance Improvements`, `### ♻️ Code Refactoring`, `### 👷 CI`, `### 📚 Documentation`. Versions are INDEPENDENT (D55): root `package.json` is the **server** (bump → npm publish + GitHub release + Docker, deduped by the `v<x.y.z>` tag); `packages/extension/public/manifest.json` is the **extension** (bump → Chrome Web Store upload, deduped by the `cws-v<x.y.z>` tag). Never sync them mechanically — bump only the track that shipped. Before an extension bump, ship every `[next-ext]` item in `context/ROADMAP.md` §2 with it. Every bump of either file prepends its own `## [x.y.z]` entry (unique headings; server releases extract `CHANGELOG.md` into the GitHub Release body).
+Supported headings: `### 🚀 Features`, `### 🐞 Bug Fixes`, `### ⚡ Performance Improvements`, `### ♻️ Code Refactoring`, `### 👷 CI`, `### 📚 Documentation`. Versions are INDEPENDENT (D55): root `package.json` is the **server** (bump → npm publish + GitHub release + Docker, deduped by the `v<x.y.z>` tag); `packages/extension/public/manifest.json` is the **extension** (bump → Chrome Web Store upload, deduped by the `cws-v<x.y.z>` tag). Never sync them mechanically — bump only the track that shipped. Before an extension bump, read `context/ROADMAP.md` §1 (extension changes waiting for the store) and reset it after the bump. Every bump of either file prepends its own `## [x.y.z]` entry (unique headings; server releases extract `CHANGELOG.md` into the GitHub Release body).

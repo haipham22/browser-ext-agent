@@ -1,30 +1,18 @@
-import { rmSync } from 'node:fs';
-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { HELP_TEXT, loadConfig } from './config.js';
 import { WsServer } from './ws-server.js';
-import { makeSendCommand, type SendOptions } from './bridge.js';
-import {
-  CLOSE_BAD_TOKEN,
-  CLOSE_HANDOVER,
-  HANDOVER_ACK_WAIT_MS,
-  HANDOVER_TO_PROXY_DELAY_MS,
-  TOKEN_REJECTED_RETRY_MS,
-  createPeerClient,
-  nextAttemptDelay,
-  ownerDialHost,
-  peerUrl,
-} from './peer-client.js';
 import { agentGuide } from './mcp/agent-guide.js';
 import { registerTools } from './mcp/tools.js';
 import { sessionTag } from './mcp/tool-helpers.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
-import { createMcpHttpHandler, MCP_HTTP_PATH } from './mcp-http.js';
+import { createMcpHttpHandler } from './mcp-http.js';
 import { log } from './log.js';
+import { createOwnerFailover } from './owner-failover.js';
+import { exitWhenStdinCloses, removeOnExit } from './process-lifecycle.js';
 import { CLEARTEXT_WARNING, isLoopback } from './banner.js';
 import { logToken, onExtensionChange, pkgVersion, showBanner } from './startup-log.js';
 import { localExtensionRevision } from './revision.js';
@@ -42,16 +30,6 @@ if (cfg.help) {
 }
 const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 
-// Multi-session (D23): multiple Claude sessions spawn servers concurrently — only ONE
-// process holds the port and connects to the extension (owner); the rest run in
-// proxy mode, forwarding commands over WS to the owner. If owner dies, a proxy
-// promotes itself to owner and the extension reconnects within backoff.
-type SendFn = (action: string, params?: Record<string, unknown>, opts?: SendOptions) => Promise<{ result?: unknown }>;
-const transport: { send: SendFn; ws: WsServer | null } = {
-  send: () => Promise.resolve({}),
-  ws: null,
-};
-
 /** One McpServer per MCP session: stdio has one, HTTP one per client (D31). */
 function makeMcpServer(): McpServer {
   const server = new McpServer(
@@ -59,7 +37,7 @@ function makeMcpServer(): McpServer {
     { capabilities: { tools: {} }, instructions: agentGuide(pkgVersion()) },
   );
   registerTools(server, {
-    send: (a, p, o) => transport.send(a, p, o),
+    send: (a, p, o) => failover.send(a, p, o),
     cdpUrl: cfg.cdpUrl,
     blockedDomains: () => secretConfig.blockedDomains,
     attachDirs: () => cfg.attachDirs,
@@ -76,123 +54,22 @@ const mcpHttp = cfg.http
         event === 'open'
           ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
           : (removeInbox(s.id),
-            transport.ws?.endSession(sessionTag(s.id)),
+            failover.endSession(sessionTag(s.id)),
             log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox and tab claims die with the session (D53, D70)
     })
   : undefined;
 
-function becomeOwner(): void {
-  transport.ws = new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp, undefined, {
-    // D60: this owner yields the port to a strictly newer peer; --http owners only to http peers
-    ownerVersion: pkgVersion(),
-    ownerHttp: cfg.http,
-    onYielded: () => {
-      log.warn('a newer browser-ext-agent took the port — this session stays alive as a proxy of it');
-      // give the newcomer time to bind and the extension to hop over first
-      setTimeout(() => void becomeProxy(), HANDOVER_TO_PROXY_DELAY_MS);
-    },
-  });
-  transport.ws.setSecretConfig(secretConfig);
-  transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
-}
-
-const noOwner: SendFn = () =>
-  Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable (not performed)'));
-// consecutive proxy attempts that never reached an owner (B3)
-let proxyFailures = 0;
-// the owner refused our token: say so once, not on every retry (D59)
-let tokenRejected = false;
-const tokenRejectedSend: SendFn = () =>
-  Promise.reject(
-    new Error(
-      "EXTENSION_NOT_CONNECTED: the browser-ext-agent server that owns the port rejected this server's token — start this one with the same --token, or stop the other one",
-    ),
-  );
-
-function becomeProxy(): Promise<void> {
-  transport.ws = null;
-  transport.send = noOwner;
-  const url = peerUrl(cfg.host, cfg.port, cfg.extToken, pkgVersion(), cfg.http);
-  return new Promise<void>((resolveProxyReady) => {
-    const client = createPeerClient(url, {
-      onOpen: () => {
-        proxyFailures = 0;
-        transport.send = client.send;
-        // after a token rejection the owner will most likely close us again — stay quiet until it does not
-        if (!tokenRejected)
-          log.info('proxy mode — another browser-ext-agent owns the port', {
-            forward: url.replace(/token=[^&]*/, 'token=***'),
-          });
-        if (cfg.http) log.warn(`port ${cfg.port} is held by another process; ${MCP_HTTP_PATH} is not served here`);
-        // D60: an owner that never answers the handshake is too old to yield — say how to take the port back, once
-        if (client.ownerVersion === null && !tokenRejected) {
-          setTimeout(() => {
-            if (client.ownerVersion === null && transport.send === client.send && !tokenRejected) {
-              log.warn(
-                `the owner did not answer the version handshake — it is probably an older browser-ext-agent that cannot hand over port ${cfg.port}; stop it with: lsof -ti tcp:${cfg.port}  (then: kill <pid>)`,
-              );
-            }
-          }, HANDOVER_ACK_WAIT_MS);
-        }
-        resolveProxyReady();
-      },
-      onClose: (wasOpen, code) => {
-        // closed before open — resolve anyway so main does not hang; tool calls fail cleanly meanwhile
-        resolveProxyReady();
-        if (code === CLOSE_HANDOVER) {
-          // D60: the owner yielded the port to this (newer) process — bind it now, no backoff wait
-          log.info(`the old owner handed over port ${cfg.port} — becoming the owner`);
-          becomeOwner();
-          void wsServerReady();
-          return;
-        }
-        const rejected = code === CLOSE_BAD_TOKEN;
-        transport.send = rejected ? tokenRejectedSend : noOwner; // B4: never write into the dead link
-        if (rejected && !tokenRejected) {
-          log.error(
-            `the server that owns port ${cfg.port} rejected this server's token (${cfg.extToken ? 'token set here' : 'no --token here'}) — start this one with the same --token as the owner (an older version defaults to --token auto: pass bare --token), or stop the owner: find its pid with lsof -ti tcp:${cfg.port}  (then: kill <pid>); tool calls fail until then`,
-          );
-        }
-        tokenRejected = rejected;
-        if (!wasOpen) proxyFailures++;
-        const delay = rejected ? TOKEN_REJECTED_RETRY_MS : nextAttemptDelay(proxyFailures, wasOpen);
-        if (delay === null) {
-          log.error(
-            `giving up: port ${cfg.port} is taken but no owner answers at ${ownerDialHost(cfg.host)} after ${proxyFailures} attempts — free the port or fix --host, then restart`,
-          );
-          return;
-        }
-        if (!wasOpen)
-          log.warn(
-            `cannot reach the owner server at ${ownerDialHost(cfg.host)}:${cfg.port} — retry in ${delay / 1000}s`,
-          );
-        // the owner vanished (or never answered) — try to take the port (the extension reconnects to it)
-        setTimeout(() => {
-          becomeOwner();
-          void wsServerReady();
-        }, delay);
-      },
-    });
-  });
-}
-
-async function wsServerReady(): Promise<void> {
-  const ws = transport.ws;
-  if (!ws) return;
-  try {
-    await ws.waitForListening();
-    proxyFailures = 0;
-    log.info('listening', {
-      ws: `ws://${cfg.host}:${cfg.port}`,
-      mcp: cfg.http ? `http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH}` : 'stdio',
-    });
-  } catch {
-    transport.ws?.close();
-    transport.ws = null;
-    // serving MCP before peer connects = tool calls hit a dead bridge (race)
-    await becomeProxy();
-  }
-}
+const failover = createOwnerFailover({
+  cfg,
+  secretConfig,
+  // D60: this owner yields the port to a strictly newer peer; --http owners only to http peers
+  makeWs: (onYielded) =>
+    new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp, undefined, {
+      ownerVersion: pkgVersion(),
+      ownerHttp: cfg.http,
+      onYielded,
+    }),
+});
 
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
 // a browser_script that leaves a promise rejected must not take the server down (D73);
@@ -202,33 +79,11 @@ process.on('unhandledRejection', (reason) =>
 );
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-// D60: stdio mode only — when the MCP client goes away its pipe closes; without
-// this the WS server keeps the event loop alive and the process holds the port
-// forever. --http daemons run with stdin closed from the start: never watched.
-if (!cfg.http) {
-  let stdinGone = false;
-  const exitOnStdinGone = (): void => {
-    if (stdinGone) return;
-    stdinGone = true;
-    log.info('stdin closed — the MCP client went away; shutting down');
-    shutdown();
-  };
-  if (process.stdin.readableEnded || process.stdin.destroyed) exitOnStdinGone();
-  else {
-    process.stdin.once('end', exitOnStdinGone);
-    process.stdin.once('close', exitOnStdinGone);
-  }
-}
-// best effort: drop this process's staging inbox when it dies (D53) — the 24h sweep catches the rest
-process.on('exit', () => {
-  try {
-    rmSync(inboxDirOf(), { recursive: true, force: true });
-  } catch {
-    // nothing to clean up
-  }
-});
+// --http daemons run with stdin closed from the start: never watched
+if (!cfg.http) exitWhenStdinCloses(shutdown);
+removeOnExit(inboxDirOf());
 function shutdown(): void {
-  transport.ws?.close();
+  failover.close();
   void cdpClose();
   process.exit(0);
 }
@@ -240,8 +95,7 @@ async function main(): Promise<void> {
     extensionRev: localExtensionRevision(),
   });
   sweepStaleInboxes(); // inboxes of sessions that died without cleanup (D53)
-  becomeOwner();
-  await wsServerReady();
+  await failover.start();
   logToken(cfg);
   if (!isLoopback(cfg.host)) log.warn(`bound to ${cfg.host} — ${CLEARTEXT_WARNING}`);
   if (cfg.http) {

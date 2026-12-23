@@ -11,7 +11,7 @@ let markReady: () => void = () => {};
 const ready = new Promise<void>((resolve) => (markReady = resolve));
 
 // the sandbox page has a null origin: '*' is the only target origin that reaches it, and frame.contentWindow is fixed
-const down = (m: unknown): void => frame.contentWindow?.postMessage(m, '*');
+const down = (m: unknown): void => frame.contentWindow?.postMessage(m, '*'); // NOSONAR: opaque-origin sandbox page (D76), the frame is fixed
 
 window.addEventListener('message', (ev: MessageEvent) => {
   // 'null' = the sandbox page's opaque origin

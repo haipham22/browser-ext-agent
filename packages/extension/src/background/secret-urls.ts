@@ -11,6 +11,37 @@ const MASK = '•••';
 type Redact = (s: string) => string;
 const same: Redact = (s) => s;
 
+type IsSecret = (v: string) => Promise<boolean>;
+
+async function maskQuery(u: URL, isSecret: IsSecret): Promise<boolean> {
+  // collect first: set() drops repeated keys, and changing the live params mid-loop would skip the next one
+  const keys = new Set<string>();
+  for (const [k, v] of u.searchParams) if (await isSecret(v)) keys.add(k);
+  for (const k of keys) u.searchParams.set(k, MASK);
+  return keys.size > 0;
+}
+
+async function maskPath(u: URL, isSecret: IsSecret): Promise<boolean> {
+  const segments = u.pathname.split('/');
+  const masked = await Promise.all(
+    segments.map(async (seg) => ((await isSecret(decodeURIComponent(seg))) ? MASK : seg)),
+  );
+  if (masked.every((m, i) => m === segments[i])) return false;
+  u.pathname = masked.join('/');
+  return true;
+}
+
+async function maskFragment(u: URL, isSecret: IsSecret): Promise<boolean> {
+  if (u.hash.length <= 1) return false;
+  for (const [k, v] of new URLSearchParams(u.hash.slice(1))) {
+    if ((await isSecret(v)) || (v === '' && (await isSecret(k)))) {
+      u.hash = MASK;
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Typed-secret values in the query, the fragment (#a=b) or a path segment become •••, a userinfo password
  * always does, and the user's sensitivePatterns apply to the whole URL (a token=sk-… query came back raw, dogfood r4).
@@ -33,29 +64,9 @@ export async function redactSecretUrl(
     changed = true;
   }
   if (hashes.length) {
-    const isSecret = async (v: string): Promise<boolean> => v !== '' && hashes.includes(await hash(v));
-    // collect first: set() drops repeated keys, and changing the live params mid-loop would skip the next one
-    const secretKeys = new Set<string>();
-    for (const [k, v] of u.searchParams) if (await isSecret(v)) secretKeys.add(k);
-    for (const k of secretKeys) u.searchParams.set(k, MASK);
-    changed ||= secretKeys.size > 0;
-    const segments = u.pathname.split('/');
-    const masked = await Promise.all(
-      segments.map(async (seg) => ((await isSecret(decodeURIComponent(seg))) ? MASK : seg)),
-    );
-    if (masked.some((m, i) => m !== segments[i])) {
-      u.pathname = masked.join('/');
-      changed = true;
-    }
-    if (u.hash.length > 1) {
-      const frag = new URLSearchParams(u.hash.slice(1));
-      const keys = new Set<string>();
-      for (const [k, v] of frag) if ((await isSecret(v)) || (v === '' && (await isSecret(k)))) keys.add(k);
-      if (keys.size) {
-        u.hash = MASK;
-        changed = true;
-      }
-    }
+    const isSecret: IsSecret = async (v) => v !== '' && hashes.includes(await hash(v));
+    const parts = [await maskQuery(u, isSecret), await maskPath(u, isSecret), await maskFragment(u, isSecret)];
+    changed ||= parts.some(Boolean);
   }
   return redact(changed ? u.toString() : url);
 }

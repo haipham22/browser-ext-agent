@@ -38,48 +38,56 @@ export function boxLabel(box: Element): string {
   return name ? `${ariaRole(box)} "${name}"` : ariaRole(box);
 }
 
+type Group = { box: Element; dir: Dir; n: number };
+type Tally = { page: Record<Dir, number>; unreachable: number; groups: Group[] };
+
+/** Sorts each off-screen entry to the inner box that reveals it, the page, or nowhere (R57). */
+function tally(above: Element[], below: Element[]): Tally {
+  const cache = new Map<Element, boolean>();
+  const t: Tally = { page: { up: 0, down: 0 }, unreachable: 0, groups: [] };
+  // R57: "scroll down" on a page that cannot scroll further was a dead end (overflow:hidden text, a closed sheet)
+  const pageHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+  const pageCan = { up: window.scrollY > 0, down: window.scrollY + window.innerHeight < pageHeight - 1 };
+  const each: Array<[Dir, Element[]]> = [
+    ['up', above],
+    ['down', below],
+  ];
+  for (const [dir, els] of each) {
+    for (const el of els) {
+      const box = innerScroller(el, dir, cache);
+      if (box) addTo(t.groups, box, dir);
+      else if (pageCan[dir]) t.page[dir]++;
+      else t.unreachable++;
+    }
+  }
+  return t;
+}
+
+function addTo(groups: Group[], box: Element, dir: Dir): void {
+  const g = groups.find((x) => x.box === box && x.dir === dir);
+  if (g) g.n++;
+  else groups.push({ box, dir, n: 1 });
+}
+
+function boxLine(g: Group): string {
+  const args = JSON.stringify({ ref: registerRef(g.box), direction: g.dir });
+  const [arrow, side] = g.dir === 'down' ? ['↓', 'below'] : ['↑', 'above'];
+  return `${arrow} ${g.n} ${side} inside ${boxLabel(g.box)} (browser_scroll ${args}, or scope:"full")`;
+}
+
 /** Page-level counts plus one line per inner box and direction, each with the call that reveals it. */
 export function verticalLines(
   above: Element[],
   below: Element[],
 ): { pageAbove: number; pageBelow: number; lines: string[] } {
-  const cache = new Map<Element, boolean>();
-  const groups: Array<{ box: Element; dir: Dir; n: number }> = [];
-  let pageAbove = 0;
-  let pageBelow = 0;
-  // R57: "scroll down" on a page that cannot scroll further was a dead end (overflow:hidden text, a closed sheet)
-  const pageHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
-  const pageCan = { up: window.scrollY > 0, down: window.scrollY + window.innerHeight < pageHeight - 1 };
-  let unreachable = 0;
-  for (const [dir, els] of [
-    ['up', above],
-    ['down', below],
-  ] as const) {
-    for (const el of els) {
-      const box = innerScroller(el, dir, cache);
-      if (!box) {
-        if (!pageCan[dir]) unreachable++;
-        else if (dir === 'up') pageAbove++;
-        else pageBelow++;
-        continue;
-      }
-      const g = groups.find((x) => x.box === box && x.dir === dir);
-      if (g) g.n++;
-      else groups.push({ box, dir, n: 1 });
-    }
-  }
-  groups.sort((a, b) => b.n - a.n);
-  const lines = groups.slice(0, MAX_BOX_LINES).map((g) => {
-    const args = JSON.stringify({ ref: registerRef(g.box), direction: g.dir });
-    return `${g.dir === 'down' ? '↓' : '↑'} ${g.n} ${g.dir === 'down' ? 'below' : 'above'} inside ${boxLabel(g.box)} (browser_scroll ${args}, or scope:"full")`;
-  });
-  for (const g of groups.slice(MAX_BOX_LINES)) {
-    if (g.dir === 'up') pageAbove += g.n;
-    else pageBelow += g.n;
-  }
-  if (unreachable)
+  const t = tally(above, below);
+  t.groups.sort((a, b) => b.n - a.n);
+  const lines = t.groups.slice(0, MAX_BOX_LINES).map(boxLine);
+  // boxes past the line budget count with the page
+  for (const g of t.groups.slice(MAX_BOX_LINES)) t.page[g.dir] += g.n;
+  if (t.unreachable)
     lines.push(
-      `⋯ ${unreachable} clipped or hidden off-screen, scrolling does not reach them — scope:"full" lists them`,
+      `⋯ ${t.unreachable} clipped or hidden off-screen, scrolling does not reach them — scope:"full" lists them`,
     );
-  return { pageAbove, pageBelow, lines };
+  return { pageAbove: t.page.up, pageBelow: t.page.down, lines };
 }

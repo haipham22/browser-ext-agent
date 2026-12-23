@@ -1,50 +1,16 @@
 import { STORAGE_KEYS } from '../src/shared/types.js';
+import { DEFAULT_URL, statusView, validateWsUrl } from './popup-status.js';
 
 /** Injected by compile.mjs (esbuild define): HH:MM:SS of the build. */
 declare const __BUILD_TIME__: string;
 declare const __BEA_REVISION__: string;
 
-const DEFAULT_URL = 'ws://localhost:8765';
 const el = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
-
-function validateWsUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
-  const trimmed = raw.trim() || DEFAULT_URL;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { ok: false, error: 'Invalid URL. Use ws://host:port (example: ws://localhost:8765).' };
-  }
-  if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
-    return { ok: false, error: 'URL must start with ws:// or wss://.' };
-  }
-  return { ok: true, url: trimmed };
-}
 
 function render(enabled: boolean, connStatus: string | undefined, compatIssue?: string): void {
   (el('enabled') as HTMLInputElement).checked = enabled;
   const status = el('status');
-  const on = enabled && connStatus === 'connected';
-  let dotCls = 'off';
-  let text: string;
-  if (!enabled) {
-    text = 'disabled, browser is yours';
-  } else if (on) {
-    dotCls = 'on';
-    text = 'connected, agent may drive this browser';
-  } else if (connStatus === 'replaced') {
-    dotCls = 'err';
-    text = 'replaced by another client (duplicate extension or other Chrome profile?). Toggle off/on to take over.';
-  } else if (connStatus === 'unauthorized') {
-    dotCls = 'err';
-    text = 'server rejected the token. Update it above or toggle off/on.';
-  } else if (connStatus === 'outdated') {
-    dotCls = 'err';
-    text = `connected, but the agent's calls fail: ${compatIssue ?? 'extension and server versions differ'}`;
-  } else {
-    dotCls = 'wait';
-    text = 'enabled, waiting for server';
-  }
+  const { dot: dotCls, text } = statusView(enabled, connStatus, compatIssue);
   status.innerHTML = `<span class="dot ${dotCls}"></span>`;
   status.append(text);
   // the state shows in the text colour too, not only in the 8 px dot (R32)
