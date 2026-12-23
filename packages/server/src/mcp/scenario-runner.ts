@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ERROR_CODES,
   ExtAgentError,
+  RunTabs,
   UNKNOWN_OUTCOME_CODES,
   lastConfirmedStep,
   type ErrorCode,
@@ -36,13 +37,13 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
  * Opens a run in the extension's journal (R9, D44). null = this extension
  * predates the journal: the run still happens, just without checkpoints.
  */
-export async function beginRun(ctx: ToolCtx, actions: string[], o: RunOptions): Promise<string | null> {
+export async function beginRun(ctx: ToolCtx, actions: string[], o: RunOptions): Promise<{ runId: string | null; activeTabId?: number }> {
   const runId = randomUUID();
   try {
-    await ctx.send('run_begin', { runId, name: o.name ?? null, actions });
-    return runId;
+    const r = await ctx.send('run_begin', { runId, name: o.name ?? null, actions });
+    return { runId, activeTabId: (r.result as { activeTabId?: number } | undefined)?.activeTabId };
   } catch (e) {
-    if (codeOf(e) === 'EXTENSION_OUTDATED') return null;
+    if (codeOf(e) === 'EXTENSION_OUTDATED') return { runId: null };
     throw e; // not connected etc. — no step could run either
   }
 }
@@ -60,10 +61,10 @@ async function executeStep(
   s: ScenarioStep,
   i: number,
   runId: string | null,
-  o: RunOptions,
+  tabs: RunTabs,
 ): Promise<string> {
-  // a step's own tabId (tab_select {tabId: 5}) wins over the run-wide one (B1)
-  const tabId = (s.params.tabId as number | undefined) ?? o.tabId;
+  // a step's own tabId (tab_select {tabId: 5}) wins over the run's tab (B1)
+  const tabId = (s.params.tabId as number | undefined) ?? tabs.tabFor(s.action);
   const base = tabId === undefined ? { ...s.params } : { ...s.params, tabId };
   let params = base;
   if (s.action === 'attach_files') {
@@ -73,6 +74,7 @@ async function executeStep(
     params = await withAttachments(base, dirs);
   }
   const r = await ctx.send(s.action, params, runId ? { run: { runId, step: i } } : {});
+  tabs.after(s.action, tabId, r.result);
   const res = r.result as Record<string, unknown> | undefined;
   if (s.action === 'snapshot') {
     const total = typeof res?.total === 'number' ? res.total : '?';
@@ -81,10 +83,11 @@ async function executeStep(
   return JSON.stringify(res ?? {}).slice(0, 200);
 }
 
-async function runExtract(ctx: ToolCtx, o: RunOptions): Promise<string | null> {
-  if (!o.extract) return null;
+async function runExtract(ctx: ToolCtx, extract: string | undefined, tabs: RunTabs): Promise<string | null> {
+  if (!extract) return null;
   try {
-    const r = await ctx.send('eval_js', o.tabId === undefined ? { expression: o.extract } : { expression: o.extract, tabId: o.tabId });
+    const tabId = tabs.tabFor('eval_js');
+    const r = await ctx.send('eval_js', { expression: extract, ...(tabId === undefined ? {} : { tabId }) });
     return (r.result as { value?: string } | undefined)?.value ?? null;
   } catch (e) {
     return `EXTRACT_FAILED: ${errText(e)}`;
@@ -102,16 +105,27 @@ export async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEn
   }
 }
 
-function formatRunStatus(state: RunEndState, total: number, lastConfirmed: number, failedAt: number, reason: string | undefined): string {
+function formatRunStatus(state: RunEndState, results: Array<{ ok: boolean }>, total: number, lastConfirmed: number, reason: string | undefined): string {
   if (state === 'ok') return 'ok';
+  const failed = results.flatMap((r, i) => (r.ok ? [] : [i + 1]));
   if (state === 'interrupted') {
     return `interrupted — last confirmed step ${lastConfirmed}/${total}; ${reason}. Steps that ran are NOT undone and nothing is replayed: inspect the page (snapshot) before running again`;
   }
-  return `stopped at step ${failedAt}/${total} — inspect the page before running it again (steps that ran are NOT undone)`;
+  // stopOnError:false went on: "stopped at step 1" would invite a second run of the steps after it
+  if (results.length === total && failed.length > 0 && failed[0]! < total) return `ran all ${total} steps, failed: step ${failed.join(', ')} — the other steps DID run: inspect the page before running it again`;
+  return `stopped at step ${failed[0] ?? 0}/${total} — inspect the page before running it again (steps that ran are NOT undone)`;
+}
+
+/** What a failed step means for the run: outcome unknown = interrupted, refused or failed = stopped. */
+function failedStep(e: unknown, step: number, aborted: boolean): { state: RunEndState; reason: string } {
+  const code = codeOf(e);
+  if (aborted || (code && UNKNOWN_OUTCOME_CODES.has(code))) return { state: 'interrupted', reason: `step ${step} outcome unknown: ${code ?? 'aborted'}` };
+  return { state: 'stopped', reason: `step ${step} failed: ${code ?? 'error'}` };
 }
 
 export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string> {
-  const runId = await beginRun(ctx, steps.map((s) => s.action), o);
+  const { runId, activeTabId } = await beginRun(ctx, steps.map((s) => s.action), o);
+  const tabs = new RunTabs(o.tabId, activeTabId);
   const results: Array<{ action: string; ok: boolean; summary: string }> = [];
   let state: RunEndState = 'ok';
   let reason: string | undefined;
@@ -123,27 +137,21 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
       break;
     }
     try {
-      results.push({ action: s.action, ok: true, summary: await executeStep(ctx, s, i, runId, o) });
+      results.push({ action: s.action, ok: true, summary: await executeStep(ctx, s, i, runId, tabs) });
     } catch (e) {
       results.push({ action: s.action, ok: false, summary: errText(e) });
-      const code = codeOf(e);
-      if (o.signal.aborted || (code && UNKNOWN_OUTCOME_CODES.has(code))) {
-        // the step may or may not have acted on the page — no later step makes sense
-        state = 'interrupted';
-        reason = `step ${i + 1} outcome unknown: ${code ?? 'aborted'}`;
-        break;
-      }
-      state = 'stopped';
-      reason ??= `step ${i + 1} failed: ${code ?? 'error'}`;
-      if (o.stopOnError !== false) break;
+      const failed = failedStep(e, i + 1, o.signal.aborted);
+      state = failed.state;
+      // the first failure names the run, unless a later step's outcome is unknown
+      reason = state === 'interrupted' ? failed.reason : (reason ?? failed.reason);
+      if (state === 'interrupted' || o.stopOnError !== false) break;
     }
   }
   const shouldExtract = state === 'ok' || (state === 'stopped' && o.stopOnError === false);
-  const extracted = shouldExtract ? await runExtract(ctx, o) : null;
+  const extracted = shouldExtract ? await runExtract(ctx, o.extract, tabs) : null;
   await finishRun(ctx, runId, state, reason);
   const lastConfirmed = lastConfirmedStep(results.map((r) => ({ action: r.action, state: r.ok ? 'ok' : 'failed' })));
-  const failedAt = results.findIndex((r) => !r.ok) + 1;
-  const status = formatRunStatus(state, steps.length, lastConfirmed, failedAt, reason);
+  const status = formatRunStatus(state, results, steps.length, lastConfirmed, reason);
   return JSON.stringify(
     { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (the extension has no run journal for this call)', results, extracted });
 }

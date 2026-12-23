@@ -1,6 +1,7 @@
 import {
   type Command,
   ExtAgentError,
+  RunTabs,
   SCRIPT_LIMITS,
   SCRIPT_METHODS,
   type RunTag,
@@ -36,6 +37,8 @@ export interface ScriptHostDeps {
   openDoc(): Promise<void>;
   /** close it — called when no script is left running */
   closeDoc(): Promise<void>;
+  /** the active tab when a script starts: it stays there even if the user switches tabs */
+  activeTab?(): Promise<number | undefined>;
   now?: () => number;
 }
 
@@ -71,7 +74,10 @@ class ScriptRun {
   settle: (o: Outcome) => void = () => {};
   readonly done = new Promise<Outcome>((resolve) => (this.settle = resolve));
 
-  constructor(readonly ctx: ScriptRunCtx) {}
+  constructor(
+    readonly ctx: ScriptRunCtx,
+    readonly tabs: RunTabs,
+  ) {}
 
   record(line: string): void {
     if (this.closed) return;
@@ -121,7 +127,14 @@ function callParams(run: ScriptRun, m: { name: unknown; params: unknown }): { ac
   // the script acts as its MCP session, never as another one (R19 tab ownership, D70)
   delete params.session;
   if (run.ctx.session) params.session = run.ctx.session;
-  if (run.ctx.tabId !== undefined && params.tabId === undefined) params.tabId = run.ctx.tabId;
+  if (params.tabId === undefined) {
+    try {
+      const tab = run.tabs.tabFor(action);
+      if (tab !== undefined) params.tabId = tab;
+    } catch (e) {
+      return errMessage(e);
+    }
+  }
   return { action, params };
 }
 
@@ -148,6 +161,7 @@ export function createScriptHost(deps: ScriptHostDeps) {
     const ms = now() - t;
     if (res.ok) {
       run.record(`${name} ok ${ms}ms`);
+      run.tabs.after(call.action, call.params.tabId as number | undefined, res.result);
       return reply({ ok: true, value: res.result === undefined ? undefined : JSON.stringify(res.result) });
     }
     const code = res.error?.code ?? 'COMMAND_TIMEOUT';
@@ -171,7 +185,7 @@ export function createScriptHost(deps: ScriptHostDeps) {
   async function run(cmd: Command, signal: AbortSignal): Promise<ScriptRunResult> {
     const { code, timeoutMs, ctx } = readParams(cmd.params ?? {});
     const scriptId = cmd.id;
-    const r = new ScriptRun({ scriptId, ...ctx });
+    const r = new ScriptRun({ scriptId, ...ctx }, new RunTabs(ctx.tabId, await deps.activeTab?.()));
     runs.set(scriptId, r);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: (() => void) | undefined;
@@ -190,7 +204,8 @@ export function createScriptHost(deps: ScriptHostDeps) {
     } catch (e) {
       const error = errMessage(e);
       outcome = { ok: false, error };
-      if (/^COMMAND_(TIMEOUT|CANCELLED)/.test(error)) r.unknownOutcome ??= error;
+      // "interrupted" = a browser call's outcome is unknown; a pure-JS loop killed at the deadline only stopped (dogfood r2)
+      if (/^COMMAND_(TIMEOUT|CANCELLED)/.test(error) && r.inflight.size > 0) r.unknownOutcome ??= error;
     } finally {
       clearTimeout(timer);
       if (onAbort) signal.removeEventListener('abort', onAbort);

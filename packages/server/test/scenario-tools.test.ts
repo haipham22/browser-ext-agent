@@ -45,6 +45,23 @@ describe('runSteps (browser_scenario + saved scenarios)', () => {
     expect(out).toMatchObject({ status: 'ok', state: 'ok', lastConfirmedStep: 2, runId, extracted: '42' });
   });
 
+  it('later steps and the extract stay on the tab the run opened', async () => {
+    const { ctx, sent } = fakeCtx();
+    const send = ctx.send;
+    ctx.send = async (action, params, o) => {
+      const r = await send(action, params, o);
+      return action === 'navigate' ? { result: { tabId: 7 } } : r;
+    };
+    await runSteps(ctx, [...steps, steps[0]!], { extract: '1', signal: live() });
+    expect(sent.map((s) => [s.action, s.params?.tabId])).toEqual([['run_begin', undefined], ['navigate', undefined], ['click', 7], ['navigate', undefined], ['eval_js', 7], ['run_end', undefined]]);
+  });
+
+  it('with stopOnError:false says that the other steps ran', async () => {
+    const { ctx } = fakeCtx({ failOn: 'navigate' });
+    const out = JSON.parse(await runSteps(ctx, steps, { stopOnError: false, signal: live() }));
+    expect(out.status).toMatch(/^ran all 2 steps, failed: step 1 — the other steps DID run/);
+  });
+
   it('stops at the failed step, skips the extract and says so', async () => {
     const { ctx, sent } = fakeCtx({ failOn: 'navigate' });
     const out = JSON.parse(await runSteps(ctx, steps, { extract: '1', signal: live() }));

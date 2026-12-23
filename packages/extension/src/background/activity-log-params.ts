@@ -56,9 +56,17 @@ export function typedTextMayShow(p: Record<string, unknown>, result: unknown): b
 
 const fmt = (v: unknown, n = 60): string => clip(asText(v), n);
 
+/** The words that tell two rows apart come first: `Refund 7 (button)`. */
+function describeTarget(target: unknown): string {
+  const t = target as { selector?: unknown; role?: unknown; name?: unknown; text?: unknown };
+  const what = t.name ?? t.text ?? t.selector;
+  if (what == null) return t.role == null ? clip(JSON.stringify(target), 80) : fmt(t.role);
+  return t.role == null ? fmt(what) : `${fmt(what)} (${fmt(t.role, 20)})`;
+}
+
 const TARGET_FIELDS: Array<(p: Record<string, unknown>) => string | null> = [
   (p) => (p.ref ? `ref=${fmt(p.ref, 20)}` : null),
-  (p) => (p.target ? `target=${clip(JSON.stringify(p.target), 80)}` : null),
+  (p) => (p.target ? describeTarget(p.target) : null),
   (p) => (p.text == null ? null : `"${fmt(p.text, 40)}"`),
   (p) => (p.key == null ? null : `key ${fmt(p.key, 30)}`),
   (p) => (p.option == null ? null : `option ${clip(JSON.stringify(p.option), 60)}`),
@@ -79,7 +87,7 @@ const TARGET_FIELDS: Array<(p: Record<string, unknown>) => string | null> = [
 /** One-line "what" for the row: url, ref/target + text, expression, direction, tab. */
 export function targetOf(p: Record<string, unknown> | undefined): string {
   if (!p) return '';
-  if (p.url) return fmt(p.url, 100);
+  if (p.url) return fmt(asText(p.url).replace(/^https?:\/\//, ''), 100);
   const scenario = (p.scenario as { name?: unknown } | undefined)?.name ?? (typeof p.name === 'string' ? p.name : undefined);
   if (scenario != null) return `scenario "${fmt(scenario, 60)}"`;
   const parts = TARGET_FIELDS.map((fn) => fn(p)).filter((x): x is string => x !== null);

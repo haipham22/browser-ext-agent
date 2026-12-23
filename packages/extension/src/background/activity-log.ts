@@ -21,7 +21,8 @@ export const MAX_ENTRIES = 300;
 
 /** Keepalive/config pushes (D20) would drown the log. */
 export function shouldLog(action: string): boolean {
-  return action !== 'apply_config';
+  // run_begin / run_end are the journal's bookkeeping, not agent actions (dogfood r2)
+  return action !== 'apply_config' && action !== 'run_begin' && action !== 'run_end';
 }
 
 export interface ActivityLogDeps {

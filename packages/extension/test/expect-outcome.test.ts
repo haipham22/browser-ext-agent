@@ -17,6 +17,7 @@ function fakeTabs() {
     onUpdated: { addListener: (f) => updated.add(f), removeListener: (f) => updated.delete(f) },
     onCreated: { addListener: (f) => created.add(f), removeListener: (f) => created.delete(f) },
     isBlocked: (u) => u.includes('bank.example'),
+    openedBy: (tab, tabId) => tab.openerTabId === tabId,
     fail: (code, msg) => new Error(`${code}: ${msg}`),
   };
   const update = (id: number, change: { status?: string; url?: string }): void => {

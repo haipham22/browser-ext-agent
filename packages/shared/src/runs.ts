@@ -41,6 +41,7 @@ export interface RunRecord {
  */
 export const UNKNOWN_OUTCOME_CODES: ReadonlySet<ErrorCode> = new Set([
   'EXTENSION_NOT_CONNECTED',
+  'EXTENSION_NOT_ENABLED',
   'COMMAND_TIMEOUT',
   'COMMAND_CANCELLED',
   'RUN_INTERRUPTED',

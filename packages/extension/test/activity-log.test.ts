@@ -23,7 +23,7 @@ describe('activity log', () => {
     const { log, tick, last } = setup();
     const id = log.start({ action: 'navigate', params: { url: 'https://example.com' } });
     await log.flush();
-    expect(last()[0]).toMatchObject({ action: 'navigate', target: 'https://example.com', status: 'running' });
+    expect(last()[0]).toMatchObject({ action: 'navigate', target: 'example.com', status: 'running' });
     tick(250);
     log.finish(id, { ok: true, result: { title: 'Example' } });
     await log.flush();

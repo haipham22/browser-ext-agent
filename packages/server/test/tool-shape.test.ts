@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, targetSchema } from '@haipham22/browser-ext-agent-shared';
 import { strictTools } from '../src/mcp/tool-helpers.js';
 
 async function connect(): Promise<Client> {
@@ -22,6 +22,16 @@ async function connect(): Promise<Client> {
 
 const textOf = (r: unknown): string => ((r as { content: Array<{ text: string }> }).content[0]?.text ?? '');
 
+import { snapshotFooter } from '../src/mcp/tool-helpers.js';
+
+describe('paging footer', () => {
+  it('valid JSON hint, end marker, nothing past the end', () => {
+    expect(snapshotFooter({ total: 50, nextOffset: 40 }, 0)).toContain('browser_snapshot {"scope":"full","offset":40}');
+    expect(snapshotFooter({ total: 50, nextOffset: null }, 40)).toContain('(entries 41-50 of 50 — end)');
+    expect(snapshotFooter({ total: 50, nextOffset: null }, 900)).toBe('');
+  });
+});
+
 describe('R30 one error shape', () => {
   it('a misspelled key is refused, not ignored', async () => {
     const c = await connect();
@@ -30,6 +40,13 @@ describe('R30 one error shape', () => {
     expect(textOf(r)).toMatch(/timeout/);
     const ok = await c.callTool({ name: 'wait', arguments: { text: 'x', timeoutMs: 1500 } });
     expect(ok.isError).toBeFalsy();
+  });
+
+  it('element keys outside target, or a string target, show the right shape', async () => {
+    const c = await connect();
+    const r = await c.callTool({ name: 'wait', arguments: { text: 'x', selector: 'button' } });
+    expect(textOf(r)).toMatch(/"selector".*target: \{role, name\}/);
+    expect(targetSchema.safeParse('Save').error?.issues[0]?.message).toMatch(/must be an object: \{role, name\}/);
   });
 
   it('a missing field says so', async () => {

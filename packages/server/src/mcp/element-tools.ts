@@ -37,7 +37,9 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
     } },
     async ({ target, tabId, frameId }, extra) => {
       const r = await scoped(baseCtx, extra).send('find', { target, tabId, frameId });
-      return { content: [{ type: 'text', text: JSON.stringify(r.result) }] };
+      const none = (r.result as { total?: number } | undefined)?.total === 0 && target.exact !== false && (target.name !== undefined || target.text !== undefined);
+      const hint = none ? { hint: 'no exact match — exact:false matches a case-insensitive substring' } : {};
+      return { content: [{ type: 'text', text: JSON.stringify({ ...(r.result as object), ...hint }) }] };
     },
   );
 

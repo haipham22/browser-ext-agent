@@ -93,7 +93,7 @@ async function init(): Promise<void> {
       [STORAGE_KEYS.EXT_TOKEN]: tokenInput.value,
     });
     if (reconnectIfEnabled && enabledInput.checked) {
-      await chrome.runtime.sendMessage({ type: 'popup_enabled_changed' });
+      await chrome.runtime.sendMessage({ type: 'popup_endpoint_changed' });
     }
     return true;
   };

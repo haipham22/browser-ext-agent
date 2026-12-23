@@ -87,6 +87,8 @@ export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promis
     state: spec.state,
     ms: Date.now() - start,
     ...(o.el ? { ref: registerRef(o.el) } : {}),
+    // hidden/absent also succeed when the target never existed (typo in role/name): say so (dogfood r2)
+    ...((spec.state === 'hidden' || spec.state === 'absent') && (spec.target || spec.ref) ? { matched: matchesNow(spec.ref, spec.target).length } : {}),
   });
   return new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;

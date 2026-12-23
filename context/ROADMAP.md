@@ -62,6 +62,19 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
+| R37 | An action result says when its snapshot shows a different page than the one acted on (tab navigated meanwhile) | Dogfood round 2 (user-rushed): a type result carried another page's outline | `[next-ext]` |
+| R38 | Screenshot masking inside shadow DOM (and patterns split over text nodes) | D83 | `[next-ext]` |
+| R39 | Console logs and exceptions from page load (capture starts at document_idle today) | Dogfood round 3: an empty log on a page that warned while loading | `[next-ext]` |
+| R40 | Cap or page very large `browser_eval` results (3 MB went to the agent whole; `browser_script` cuts at 20000 chars) | Dogfood round 3 | |
+| R41 | A wrong token logs "connected" before "unauthorized"; a token typed without leaving the field is lost when the popup closes | Dogfood round 3 (user-picky) | `[next-ext]` |
+| R42 | Plain clicks and typing wait 2 s for a navigation that may start (D17) | Dogfood round 3: four personas called it slow | `[next-ext]` |
+| R43 | Refuse non-local `Host` headers when bound to loopback (defence in depth, Origin already blocks rebinding) | Dogfood round 3 (user-breaker) | |
+| R44 | `browser_find` says when a match is covered; a script cut off by a switch-off returns the calls it finished | Dogfood round 3 | `[next-ext]` |
+| R45 | ESLint (`typescript-eslint` type-aware, `no-floating-promises` + `no-misused-promises`) and Prettier matching the current style, with `lint` / `format` scripts. Start only once the D85/D86 work is committed; the repo-wide format is its own commit, then rebuild + reload the extension (the source revision changes, D41) | No linter or formatter today; `tsc` does not catch a missing `await` | |
+| R46 | A call without `tabId` goes to the session's own tab, or the result names the tab (with background tabs on, one agent clicked in the other agent's tab after its 60 s claim ran out) | Dogfood round 3 (P-SECOND-SESSION) | `[next-ext]` |
+| R47 | Scenario steps and script calls refuse unknown params like the tools do (`amuont` was ignored) | Dogfood round 3 | |
+| R48 | Vertical inner scrollers get a marker with their ref, like sideways ones; the activity log names the agent session | Dogfood round 3 | `[next-ext]` |
+| R49 | A trusted click whose page is replaced in the few ms while it is dispatched still reports `clicked` | Dogfood round 3 (user-rushed) | `[next-ext]` |
 
 ## 3. Not taking from upstream
 

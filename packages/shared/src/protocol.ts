@@ -130,14 +130,16 @@ export type ScenarioStep = z.infer<typeof scenarioStepSchema>;
  * substring. More than one visible match is an error (AMBIGUOUS_TARGET), never a pick.
  */
 export const targetSchema = z
-  .object({
-    selector: z.string().min(1).optional(),
-    role: z.string().min(1).optional(),
-    name: z.string().min(1).optional(),
-    text: z.string().min(1).optional(),
-    exact: z.boolean().optional(),
-  })
-  .strict()
+  .strictObject(
+    {
+      selector: z.string().min(1).optional(),
+      role: z.string().min(1).optional(),
+      name: z.string().min(1).optional(),
+      text: z.string().min(1).optional(),
+      exact: z.boolean().optional(),
+    },
+    { error: (iss) => (iss.code === 'invalid_type' ? 'target must be an object: {role, name}, {text} or {selector}' : undefined) },
+  )
   .refine(
     (t) => {
       const semantic = !!(t.role || t.name || t.text);

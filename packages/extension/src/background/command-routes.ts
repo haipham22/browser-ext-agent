@@ -5,13 +5,12 @@ import { OWNED_ACTIONS } from './tab-owners.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
-import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
-import { PageError, configLoaded, focus, swState, tabOwners } from './sw-state.js';
+import { blockedDomains, getActiveTabId, getAllowBackground, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
+import { PageError, configLoaded, focus, openedTabs, swState, tabOwners } from './sw-state.js';
 import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
-import { runs, scenarios } from './sw-stores.js';
+import { runs, scenarios, secretHashes } from './sw-stores.js';
 import { redactResultUrls } from './secret-urls.js';
 import { sha256Hex } from './scenario-store.js';
-import { secretHashes } from './sw-stores.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
 
@@ -31,9 +30,21 @@ export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise
   return routeCommand({ ...cmd, params: p }, signal);
 }
 
+/** Leaving, focusing or closing a tab touches nothing inside its page. */
+const TAB_LEVEL_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'tab_select', 'tab_close']);
+
+/** chrome.debugger may attach to the extension's own pages: eval there could rewrite the block list or read the token. */
+async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
+  const tab = await chrome.tabs.get(await getPageTabId(p));
+  if ([tab.url, tab.pendingUrl].some((u) => u?.startsWith('chrome-extension:'))) {
+    throw new PageError('PAGE_NOT_ACCESSIBLE', 'the popup and side panel belong to the user, not to the agent (not performed)');
+  }
+}
+
 /** A3: the tab a page-touching command will act on must not be on a blocked domain right now. */
 export async function guardTab(action: string, p: Record<string, unknown>): Promise<void> {
   await configLoaded;
+  if (DOMAIN_GUARDED_ACTIONS.has(action) && !TAB_LEVEL_ACTIONS.has(action)) await assertNotOwnPage(p);
   if (!DOMAIN_GUARDED_ACTIONS.has(action) || !swState.secretConfig?.blockedDomains.length) return;
   if (action === 'navigate' && p.tabId == null) return; // opens a new tab: the target URL is checked by navigate
   let tabId: number;
@@ -54,7 +65,9 @@ export async function handleRunBegin(p: Record<string, unknown>): Promise<unknow
   if (typeof p.runId !== 'string' || !p.runId || actions.length === 0) {
     throw new PageError('INVALID_PARAMS', 'run_begin needs runId and actions[]');
   }
-  return runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
+  const run = await runs.begin(p.runId, typeof p.name === 'string' ? p.name : null, actions);
+  // the run stays on this tab even if the user switches (RunTabs)
+  return { ...run, activeTabId: await getActiveTabId().catch(() => undefined) };
 }
 
 export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown> {
@@ -65,48 +78,80 @@ export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown>
   return runs.end(typeof p.runId === 'string' ? p.runId : '', state, typeof p.reason === 'string' ? p.reason : undefined);
 }
 
+const tabList: RouteHandler = async () => tabListView(await chrome.tabs.query({}), blockedDomains());
+
+const tabNew: RouteHandler = async (_cmd, p, signal) => {
+  const url = p.url as string | undefined;
+  if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
+  if (url) {
+    // same checks as browser_navigate: dead host, HTTP error, redirect onto a blocked domain
+    const { tabId, ...page } = await navigate(url, undefined, signal);
+    return { id: tabId, active: true, ...page };
+  }
+  const tab = await chrome.tabs.create({ active: true });
+  return { id: tab.id, windowId: tab.windowId, active: tab.active, url: tab.pendingUrl ?? tab.url };
+};
+
+const tabSelect: RouteHandler = async (_cmd, p) => {
+  const id = p.tabId as number;
+  await chrome.tabs.update(id, { active: true });
+  return { selected: id };
+};
+
+const tabClose: RouteHandler = async (_cmd, p) => {
+  const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
+  await chrome.tabs.remove(id);
+  return { closed: id };
+};
+
+const scenarioSave: RouteHandler = async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true);
+const scenarioList: RouteHandler = async () => scenarios.list();
+const scenarioGet: RouteHandler = async (_cmd, p) => scenarios.get(typeof p.name === 'string' ? p.name : '');
+const scenarioDelete: RouteHandler = async (_cmd, p) => scenarios.remove(typeof p.name === 'string' ? p.name : '');
+const runBegin: RouteHandler = (_cmd, p) => handleRunBegin(p);
+const runEnd: RouteHandler = (_cmd, p) => handleRunEnd(p);
+const runList: RouteHandler = async () => runs.list();
+
+const evalTopFrame: RouteHandler = async (_cmd, p, signal) => {
+  // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
+  if (p.frameId != null && p.frameId !== 0) throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
+  return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
+};
+
+const handleDialog: RouteHandler = async (_cmd, p) => armDialog(p);
+const listFrames: RouteHandler = async (_cmd, p) => frameList(await getPageTabId(p));
+
+const waitFor: RouteHandler = async (cmd, p, signal) => {
+  const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
+  // url waits must outlive the content script (it dies on navigation)
+  if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
+  return pageCommand(cmd.id, cmd.action, p, signal);
+};
+
 export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   navigate: async (_cmd, p, signal) => {
     const url = typeof p.url === 'string' ? p.url : '';
     if (isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
     return navigate(url, p.tabId as number | undefined, signal);
   },
-  tab_list: async () => tabListView(await chrome.tabs.query({}), blockedDomains()),
-  tab_new: async (_cmd, p) => {
-    const url = p.url as string | undefined;
-    if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
-    const tab = await chrome.tabs.create({ url, active: true });
-    // a redirect onto a blocked domain is caught by the next command's guardTab (A3)
-    return { id: tab.id, windowId: tab.windowId, active: tab.active, url: url ?? tab.pendingUrl ?? tab.url };
-  },
-  tab_select: async (_cmd, p) => {
-    const id = p.tabId as number;
-    await chrome.tabs.update(id, { active: true });
-    return { selected: id };
-  },
-  tab_close: async (_cmd, p) => {
-    const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
-    await chrome.tabs.remove(id);
-    return { closed: id };
-  },
+  tab_list: tabList,
+  tab_new: tabNew,
+  tab_select: tabSelect,
+  tab_close: tabClose,
   screenshot: async (_cmd, p) => screenshot(await resolvePageTab(p)),
-  scenario_save: async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true),
-  scenario_list: async () => scenarios.list(),
-  scenario_get: async (_cmd, p) => scenarios.get(typeof p.name === 'string' ? p.name : ''),
-  scenario_delete: async (_cmd, p) => scenarios.remove(typeof p.name === 'string' ? p.name : ''),
-  run_begin: (_cmd, p) => handleRunBegin(p),
-  run_end: (_cmd, p) => handleRunEnd(p),
-  run_list: async () => runs.list(),
-  eval_js: async (_cmd, p, signal) => {
-    // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
-    if (p.frameId != null && p.frameId !== 0) throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
-    return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
-  },
+  scenario_save: scenarioSave,
+  scenario_list: scenarioList,
+  scenario_get: scenarioGet,
+  scenario_delete: scenarioDelete,
+  run_begin: runBegin,
+  run_end: runEnd,
+  run_list: runList,
+  eval_js: evalTopFrame,
   press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
   // R21: a submit can name the navigation it expects, like click/press (D62)
   type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal)),
-  handle_dialog: async (_cmd, p) => armDialog(p),
-  frame_list: async (_cmd, p) => frameList(await getPageTabId(p)),
+  handle_dialog: handleDialog,
+  frame_list: listFrames,
   click: async (cmd, p, signal) => {
     if (p.trusted === true) {
       if (p.frameId != null && p.frameId !== 0) {
@@ -116,20 +161,15 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
     }
     return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal));
   },
-  wait_for: async (cmd, p, signal) => {
-    const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
-    // url waits must outlive the content script (it dies on navigation)
-    if (spec.state === 'url') return waitUrl(await getPageTabId(p), spec.url!, spec.timeoutMs, signal);
-    return pageCommand(cmd.id, cmd.action, p, signal);
+  wait_for: waitFor,
+  scroll: async (cmd, p, signal) => {
+    const direction = typeof p.direction === 'string' ? p.direction : '';
+    if (!SCROLL_DIRECTIONS.has(direction)) throw new PageError('INVALID_PARAMS', 'direction must be up, down, left or right (not performed)');
+    if (p.method === 'key' && (direction === 'left' || direction === 'right')) throw new PageError('INVALID_PARAMS', 'method "key" scrolls up/down only (not performed)');
+    // one container (wide table, sidebar): the wheel would hit whatever sits at the viewport centre
+    if (p.ref !== undefined || p.target !== undefined) return pageCommand(cmd.id, cmd.action, p, signal);
+    return trustedScroll(await getPageTabId(p), direction, p.amount as number | undefined, p.method as string | undefined, signal);
   },
-  scroll: async (_cmd, p, signal) =>
-    trustedScroll(
-      await getPageTabId(p),
-      typeof p.direction === 'string' ? p.direction : '',
-      p.amount as number | undefined,
-      p.method as string | undefined,
-      signal,
-    ),
 };
 
 export const expectDeps: ExpectDeps = {
@@ -137,6 +177,7 @@ export const expectDeps: ExpectDeps = {
   onUpdated: chrome.tabs.onUpdated,
   onCreated: chrome.tabs.onCreated,
   isBlocked: (url) => isBlockedDomain(url),
+  openedBy: (tab, tabId) => openedTabs.openedBy(tab, tabId),
   fail: (code, message) => new PageError(code, message),
 };
 
@@ -145,10 +186,26 @@ export async function expecting(p: Record<string, unknown>, signal: AbortSignal,
   const kind = p.expect as ExpectKind | undefined;
   if (kind !== undefined && !EXPECT_KINDS.includes(kind)) throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
   const tabId = kind ? await getPageTabId(p) : 0;
-  return withExpect(expectDeps, { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined }, signal, dispatch);
+  const spec = { kind, tabId, timeoutMs: p.expectTimeoutMs as number | undefined };
+  if (kind !== 'popup') return withExpect(expectDeps, spec, signal, dispatch);
+  const watch = openedTabs.watch(tabId);
+  return withExpect(expectDeps, spec, signal, dispatch).finally(() => watch.stop());
 }
 
+const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right']);
+
 const URL_RESULT_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'click', 'press', 'type', 'tab_list', 'tab_new']);
+
+/**
+ * Focusing tab Y pushes the active tab X to the background, where its session's calls fail TAB_NOT_ACTIVE:
+ * refused while another live session drives X. Going back to a tab the session already owns stays allowed
+ * (else the two would lock each other out), and with background tabs on nobody needs the focus.
+ */
+async function assertMayFocus(tabId: number, session: string): Promise<void> {
+  if (tabOwners.owns(tabId, session) || (await getAllowBackground())) return;
+  const active = await getActiveTabId();
+  if (active !== tabId) tabOwners.assertFree(active, session);
+}
 
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params;
@@ -157,6 +214,7 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   // R19 (D70): a page/tab change claims the tab; navigate/tab_new without a tabId claim the tab they open
   const opensTab = cmd.action === 'tab_new' || (cmd.action === 'navigate' && p.tabId == null);
   if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
+    if (cmd.action === 'tab_select') await assertMayFocus(p.tabId as number, session);
     const direct = cmd.action === 'tab_close' || cmd.action === 'tab_select';
     tabOwners.claim(direct ? ((p.tabId as number | undefined) ?? (await getActiveTabId())) : await getPageTabId(p), session);
   }

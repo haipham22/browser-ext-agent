@@ -6,11 +6,15 @@
  * port block all ports on that host. Unparsable URLs fail closed.
  */
 const HAS_PORT = /:\d+$/;
-const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(\.\d{1,3}){3}\])$/;
+// 0.0.0.0 and [::] reach the same local services as 127.0.0.1
+const LOOPBACK = /^(localhost|0\.0\.0\.0|\[::\]|127(\.\d{1,3}){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(\.\d{1,3}){3}\])$/;
 
 /** "example.org." and "EXAMPLE.org" are example.org; every loopback spelling is one host (dogfood: rule bypasses). */
 function canonHost(host: string): string {
-  const h = host.toLowerCase().replace(/\.+$/, '');
+  // a loop, not /\.+$/: the page picks the host, and a long run of dots made that regex quadratic
+  let end = host.length;
+  while (host[end - 1] === '.') end--;
+  const h = host.slice(0, end).toLowerCase();
   return LOOPBACK.test(h) ? 'localhost' : h;
 }
 
@@ -25,7 +29,7 @@ export function isBlockedUrl(url: string | undefined | null, blockedDomains: rea
   let hostname: string;
   let hostPort: string;
   try {
-    const u = new URL(url);
+    const u = new URL(url.replace(/^(\s*view-source:)+/i, ''));
     hostname = canonHost(u.hostname);
     const port = u.port || defaultPort(u.protocol);
     hostPort = port ? `${hostname}:${port}` : hostname;

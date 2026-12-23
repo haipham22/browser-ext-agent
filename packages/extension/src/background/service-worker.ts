@@ -129,6 +129,7 @@ function toCommandError(e: unknown): { code: string; message: string } {
     e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
   // chrome.tabs.* on a closed/unknown tab: not a timeout (dogfood)
   if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /^No tab with id/i.test(e.message)) code = 'TAB_NOT_FOUND';
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /parameter 'tabId'/.test(e.message)) return { code: 'TAB_NOT_FOUND', message: 'TAB_NOT_FOUND: tabId is not a valid tab id — browser_tab_list shows them' };
   let message: string;
   if (e instanceof ExtAgentError) message = wireMessage(e);
   else if (e instanceof Error) message = e.message;
@@ -151,7 +152,7 @@ async function handleInternalFrame(cmd: Command): Promise<boolean> {
       return true;
     case 'compat_status':
       // R28: connected, but every tool call fails EXTENSION_OUTDATED — the popup shows why
-      if (/^compat-/.test(String(cmd.id)) && typeof cmd.params?.issue === 'string') {
+      if (String(cmd.id).startsWith('compat-') && typeof cmd.params?.issue === 'string') {
         await chrome.storage.session.set({ [STORAGE_KEYS.CONN_STATUS]: 'outdated', [STORAGE_KEYS.COMPAT_ISSUE]: cmd.params.issue.slice(0, 300) });
       }
       return true;
@@ -181,7 +182,9 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     if (cmd.action === 'type' && (result as { sensitive?: boolean } | undefined)?.sensitive && typeof cmd.params?.text === 'string') {
       await rememberSecretTyped(cmd.params.text);
     }
-    if (logId) activity.finish(logId, { ok: true, result });
+    // script_run answers ok:true with {ok:false} inside when the SCRIPT failed: the row must read as an error (dogfood r2)
+    const scriptFailed = cmd.action === 'script_run' && (result as { ok?: boolean; error?: string } | undefined)?.ok === false;
+    if (logId) activity.finish(logId, scriptFailed ? { ok: false, error: String((result as { error?: string }).error ?? 'script failed') } : { ok: true, result });
   } catch (e) {
     const error = toCommandError(e);
     response = { id: cmd.id, ok: false, error };
@@ -205,7 +208,8 @@ async function handleServerMessage(raw: string): Promise<void> {
 // ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
 let creatingDoc: Promise<void> | null = null;
 async function openScriptDoc(): Promise<void> {
-  if (await chrome.offscreen.hasDocument()) return;
+  // hasDocument() is already true while the document loads and cannot receive messages yet
+  if (!creatingDoc && (await chrome.offscreen.hasDocument())) return;
   creatingDoc ??= chrome.offscreen
     .createDocument({
       url: OFFSCREEN_PATH,
@@ -219,12 +223,14 @@ async function openScriptDoc(): Promise<void> {
 const scriptHost = createScriptHost({
   exec: execute,
   cancel: (id) => queue.cancel(id),
+  activeTab: () => getActiveTabId().catch(() => undefined),
   send: async (m) => {
     await chrome.runtime.sendMessage(m);
   },
   openDoc: openScriptDoc,
   closeDoc: async () => {
-    if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
+    const open = await chrome.offscreen.hasDocument();
+    if (open && scriptHost.active() === 0) await chrome.offscreen.closeDocument();
   },
 });
 
@@ -240,6 +246,11 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
   }
   if (msg?.type === 'popup_enabled_changed') {
     debuggers.reset(); // the user's toggle is the explicit re-allow after a dismissed banner (D69)
+    void syncConnection(true);
+  }
+  if (msg?.type === 'popup_endpoint_changed') {
+    // a live socket would keep the old server while the popup shows the new one
+    conn.disconnect();
     void syncConnection(true);
   }
   if (msg?.type === 'activity_clear') {
