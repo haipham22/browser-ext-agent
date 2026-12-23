@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { assertKnownParams } from './action-params.js';
 import { ATTACH_LIMITS } from './attach.js';
 import { ExtAgentError } from './errors.js';
 import { scenarioStepSchema, targetSchema, type ScenarioStep } from './protocol.js';
@@ -196,6 +197,8 @@ export function prepareScenarioForSave(input: unknown): SavedScenario {
   }
   const s = parsed.data;
   const steps = s.steps.map((st, i) => checkStep(st, i + 1));
+  // the run refuses unknown / missing params (D91): a flow saved with `value` for `option` could never run (dogfood r4)
+  for (const [i, st] of s.steps.entries()) assertKnownParams(st.action, st.params, `step ${i + 1}`);
   const used = new Set<string>();
   placeholdersIn(steps, used);
   if (s.extract) placeholdersIn(s.extract, used);

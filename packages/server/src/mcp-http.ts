@@ -104,6 +104,8 @@ export interface McpHttpOptions {
 
 export const DEFAULT_IDLE_MS = 30 * 60_000;
 export const DEFAULT_MAX_SESSIONS = 32;
+/** at the cap, a session quiet this long gives its slot to a new one (dogfood r4) */
+export const EVICT_IDLE_MS = 60_000;
 
 export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
   const idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
@@ -124,6 +126,23 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
   }
   // lazy sweep on every request + a slow timer for an idle server; unref'd so it never holds the process
   setInterval(sweep, Math.min(idleMs, 60_000)).unref();
+
+  /**
+   * The MCP SDK's Client.close() sends no DELETE, so 32 finished agents held every slot for the 30 min idle
+   * expiry: at the cap, the least recently used session quiet for EVICT_IDLE_MS is closed instead of a 503.
+   */
+  function evictOne(): boolean {
+    let oldest: [string, { t: StreamableHTTPServerTransport; last: number }] | undefined;
+    for (const entry of sessions) {
+      const s = entry[1];
+      if (s.active > 0 || now() - s.last < EVICT_IDLE_MS) continue;
+      if (!oldest || s.last < oldest[1].last) oldest = entry;
+    }
+    if (!oldest) return false;
+    sessions.delete(oldest[0]);
+    void oldest[1].t.close().catch(() => {});
+    return true;
+  }
 
   /** Looks the session up and marks it busy until this response ends. */
   function session(id: string, res: ServerResponse): StreamableHTTPServerTransport | undefined {
@@ -155,7 +174,7 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
       return t.handleRequest(req, res, body);
     }
     if (!isInitializeRequest(body)) return rpcError(res, 400, 'no session: send initialize first');
-    if (sessions.size >= maxSessions) {
+    if (sessions.size >= maxSessions && !evictOne()) {
       return rpcError(
         res,
         503,

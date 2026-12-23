@@ -13,6 +13,9 @@ function stubVisibleLayout(): void {
       return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0, toJSON: () => ({}) };
     return { x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) };
   });
+  // a long page that can scroll both ways, as real pages with off-screen entries do (R57 checks it)
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(100_000);
+  vi.spyOn(window, 'scrollY', 'get').mockReturnValue(1);
 }
 
 const cfg = { blockedSelectors: [], sensitivePatterns: [] };
@@ -77,7 +80,8 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('- iframe "Widget" src=https://widget.example.com/frame');
     expect(res.outline).toContain('- iframe "Blocked" src=[blocked domain]');
     expect(res.outline).toContain('- iframe "Inline" src=srcdoc');
-    expect(res.outline).not.toContain('Loading...');
+    // a role=status region is one line with its text: it carries confirmation toasts (dogfood r4)
+    expect(res.outline).toContain('  - status "Loading..."');
     expect(res.outline).not.toContain('Invisible');
     expect(res.outline).not.toContain('secret123');
     expect(res.nextOffset).toBeNull();
@@ -103,6 +107,8 @@ describe('buildSnapshot (DOM)', () => {
       const h = this.tagName === 'MAIN' || this.tagName === 'BODY' ? 5000 : 20;
       return { x: 0, y: top, width: 100, height: h, top, left: 0, bottom: top + h, right: 100, toJSON: () => ({}) };
     });
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(100_000);
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(2000);
     document.body.innerHTML = `
       <main data-top="-2000">
         <p data-top="-500">Gone up</p>
@@ -288,5 +294,18 @@ describe('buildSnapshot (DOM)', () => {
       '⊘ 1 covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"',
     );
     expect(full.outline).toContain('Under drawer');
+  });
+
+  it('R52: a secret split over several elements prints as ONE redacted line, its pieces never', () => {
+    document.body.innerHTML = `<p id="c">Card <b>4111</b> <b>1111</b> <b>1111</b> <b>1111</b></p>
+      <div contenteditable="true"><span>sk-SSSSSSSS</span><span>SSSSSSSSSSSSSS</span><button>Copy</button></div>`;
+    const res = buildSnapshot(
+      { ...cfg, sensitivePatterns: [/4111 1111 1111 1111/g, /sk-[A-Z]{20,}/g] },
+      { scope: 'full' },
+    );
+    expect(res.outline).not.toMatch(/"4111"|"1111"|"sk-SSSSSSSS"|SSSSSSSSSSSSSS/);
+    expect(res.outline).toContain('Card [REDACTED]');
+    // controls inside stay listed
+    expect(res.outline).toContain('button "Copy"');
   });
 });

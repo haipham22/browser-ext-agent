@@ -31,9 +31,12 @@ const CDP_FALLBACK_CODES: ReadonlySet<string> = new Set(['EXTENSION_NOT_CONNECTE
 const EVAL_MAX_CHARS = SCRIPT_LIMITS.maxResultChars;
 
 /** R40: a huge value (3 MB seen) must not land in the agent's context whole; it pages by slicing. */
-export function capEvalValue(v: string): string {
-  if (v.length <= EVAL_MAX_CHARS) return v;
-  return `${v.slice(0, EVAL_MAX_CHARS)}… (cut at ${EVAL_MAX_CHARS} of ${v.length} chars — return less, or page it: (expr).slice(${EVAL_MAX_CHARS}, ${2 * EVAL_MAX_CHARS}))`;
+export function capEvalValue(v: string, total = v.length): string {
+  if (total <= EVAL_MAX_CHARS) return v;
+  // never end on half a surrogate pair (an emoji became U+FFFD, dogfood r4)
+  const end = /[\uD800-\uDBFF]/.test(v.charAt(EVAL_MAX_CHARS - 1)) ? EVAL_MAX_CHARS - 1 : EVAL_MAX_CHARS;
+  const next = `${EVAL_MAX_CHARS}, ${2 * EVAL_MAX_CHARS}`;
+  return `${v.slice(0, end)}… (cut at ${end} of ${total} chars — return less, or page it: a string with (expr).slice(${next}), anything else with JSON.stringify(expr).slice(${next}))`;
 }
 
 export async function evalTool(
@@ -41,27 +44,31 @@ export async function evalTool(
   args: { tabId?: number; expression: string; urlPart?: string },
   cdp: typeof cdpEval = cdpEval,
 ): Promise<string> {
-  return capEvalValue(await evalRaw(ctx, args, cdp));
+  const { value, total } = await evalRaw(ctx, args, cdp);
+  return capEvalValue(value, total);
 }
 
 async function evalRaw(
   ctx: ToolCtx,
   args: { tabId?: number; expression: string; urlPart?: string },
   cdp: typeof cdpEval,
-): Promise<string> {
+): Promise<{ value: string; total?: number }> {
   const { tabId, expression, urlPart } = args;
   try {
     const r = await ctx.send('eval_js', { tabId, expression });
-    const res = r.result as { value?: string } | undefined;
+    // total = the value's full length when the extension carried only its head (dogfood r4)
+    const res = r.result as { value?: string; total?: number } | undefined;
     if (res?.value === undefined) {
       // surface the raw envelope — silent "undefined" hides protocol bugs
       log.warn('eval_js returned no value', { payload: JSON.stringify(r).slice(0, 400) });
     }
-    return res?.value ?? `EVAL_PAYLOAD: ${JSON.stringify(r).slice(0, 400)}`;
+    return res?.value === undefined
+      ? { value: `EVAL_PAYLOAD: ${JSON.stringify(r).slice(0, 400)}` }
+      : { value: res.value, total: res.total };
   } catch (e) {
     const code = codeOf(e);
     if (urlPart && ctx.cdpUrl && code && CDP_FALLBACK_CODES.has(code)) {
-      return (await cdp(ctx.cdpUrl, urlPart, expression, ctx.blockedDomains?.() ?? [])).value;
+      return { value: (await cdp(ctx.cdpUrl, urlPart, expression, ctx.blockedDomains?.() ?? [])).value };
     }
     throw e;
   }
@@ -188,7 +195,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     'browser_eval',
     {
       description:
-        'Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a "debugging this tab" banner flashes). Fallback (only when the extension is not connected or too old): Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222); blockedDomains apply on both paths. Use for DOM probes and anything the snapshot outline cannot answer. Values over 20000 chars are cut (the note says how to page).',
+        'Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a "debugging this tab" banner flashes). Fallback (only when the extension is not connected or too old): Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222); blockedDomains apply on both paths. Use for DOM probes and anything the snapshot outline cannot answer. Values over 20000 chars are cut (the note says how to page). It reads the page as the page itself can — field values and text are NOT masked here (snapshots and screenshots mask them): never return passwords or tokens to the conversation.',
       inputSchema: {
         tabId: z.number().int().optional(),
         expression: z.string(),

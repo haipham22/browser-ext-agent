@@ -29,7 +29,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
   server.registerTool(
     'browser_click',
     {
-      description: `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot — check it: a successful click is not a saved/sent result; confirm the effect (toast, new URL, changed list) or browser_wait_for it. The server never retries a click: after a timeout or COMMAND_CANCELLED, look at the page before clicking again (it may have gone through). trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers). ${EXPECT_HELP}`,
+      description: `Click an element. ${TARGET_HELP} Fails without clicking (safe to retry) if it is hidden, disabled or covered (ELEMENT_OBSCURED). Returns action result + fresh snapshot — check it: a successful click is not a saved/sent result; confirm the effect (toast, new URL, changed list) or browser_wait_for it. A click waits only 0.5 s for a navigation to START: when the page navigates later (a redirect after a request), pass expect:"navigation" or the snapshot shows the old page. The server never retries a click: after a timeout or COMMAND_CANCELLED, look at the page before clicking again (it may have gone through). trusted=true dispatches a real (isTrusted) mouse click via chrome.debugger — use when the site ignores synthetic clicks (anti-bot variation pickers). ${EXPECT_HELP}`,
       inputSchema: {
         ref: z.string().optional(),
         target: targetSchema.optional(),

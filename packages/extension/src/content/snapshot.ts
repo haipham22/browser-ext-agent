@@ -83,6 +83,23 @@ function directTextOf(el: Element, patterns: RegExp[]): string {
   return redactText(raw, patterns);
 }
 
+const SPLIT_PROBE_CHARS = 2000;
+
+/**
+ * R52: the smallest element whose text matches a sensitive pattern only as a whole — `<span>sk-</span><span>SSS…</span>`,
+ * a card number in four <b>s — printed its pieces on child lines, the secret readable across them.
+ */
+function splitSecret(el: Element, patterns: RegExp[]): boolean {
+  const t = el.textContent ?? '';
+  const matches = (s: string): boolean => s.trim() !== '' && redactText(s, patterns) !== s;
+  if (t.length > SPLIT_PROBE_CHARS || !matches(t)) return false;
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE && matches(n.textContent ?? '')) return false;
+    if (n instanceof Element && matches(n.textContent ?? '')) return false;
+  }
+  return true;
+}
+
 function shouldSkipEmptyLeaf(el: Element, tag: string, text: string, suppressText: boolean): boolean {
   // element already printed a name -> only drop truly empty leaf descendants
   if (!suppressText || el.children.length > 0 || text) return false;
@@ -288,6 +305,8 @@ export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}
 
   // depth = OUTLINE depth (printed ancestors), not DOM depth: an unprinted wrapper adds no indent,
   // so indentation stays cheap and scope/budget parentage is exact (D61 dogfood fix)
+  // inside a split secret already printed as one redacted line: its text pieces are not printed again (R52)
+  let hideText = 0;
   const walkChildren = (el: Element, depth: number, suppress: boolean): void => {
     // open shadow roots render the component (R1: same scope the locator searches);
     // slotted light children are still reached via el.children
@@ -297,8 +316,13 @@ export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}
 
   const walk = (el: Element, depth: number, suppressText = false): void => {
     if (++visited > MAX_NODES) return;
-    // live regions (role=status) are transient spinners/announcements — noise
-    if (el.getAttribute('role') === 'status') return;
+    // a role=status live region is ONE line with its text: it carries the toast that confirms an action
+    // ("Order placed"); an empty one (idle spinner slot) prints nothing (dogfood r4, was dropped whole)
+    if (el.getAttribute('role') === 'status') {
+      const t = isVisible(el) ? redactText(oneLine(el.textContent ?? ''), config.sensitivePatterns) : '';
+      if (hasWords(t)) push(el, depth, `${'  '.repeat(depth)}- status "${clip(t)}"`);
+      return;
+    }
     const tag = el.tagName.toLowerCase();
     if (SKIP_TAGS.has(tag)) return;
     if (!isVisible(el)) {
@@ -316,10 +340,26 @@ export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}
     if (isInteractiveEl(el)) {
       const { line, suppressChildren } = formatInteractiveLine(el, depth, config);
       push(el, depth, line);
+      // an editor / button whose text holds a split secret: its name is redacted, its text pieces must not print
+      const split = hideText === 0 && splitSecret(el, config.sensitivePatterns);
+      if (split) hideText++;
       walkChildren(el, depth + 1, suppressChildren);
+      if (split) hideText--;
       return;
     }
 
+    if (hideText > 0) {
+      walkChildren(el, depth, suppressText);
+      return;
+    }
+    if (splitSecret(el, config.sensitivePatterns)) {
+      const t = redactText(oneLine(el.textContent ?? ''), config.sensitivePatterns);
+      push(el, depth, `${'  '.repeat(depth)}- "${clip(t)}"`);
+      hideText++;
+      walkChildren(el, depth + 1, true);
+      hideText--;
+      return;
+    }
     const text = directTextOf(el, config.sensitivePatterns);
     if (shouldSkipEmptyLeaf(el, tag, text, suppressText)) return;
     const line = formatNonInteractiveLine(el, tag, depth, text, config.sensitivePatterns);

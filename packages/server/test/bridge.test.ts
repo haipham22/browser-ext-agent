@@ -55,6 +55,45 @@ describe('bridge', () => {
     await expect(send('tab_list')).rejects.toThrow(/not connected/i);
   });
 
+  it('dogfood r4: after a replacing extension socket goes away, the error names the replace, not the URL', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const send = makeSendCommand(ws);
+    const a = extSocket();
+    await new Promise((r) => a.on('open', r));
+    const b = extSocket();
+    await new Promise((r) => b.on('open', r));
+    await new Promise((r) => a.on('close', r));
+    b.close();
+    await new Promise((r) => setTimeout(r, 50));
+    await expect(send('tab_list')).rejects.toThrow(/took the connection and has gone/);
+  });
+
+  it('R59: an untagged peer is its own session; its claims are released when it closes', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const ext = extSocket();
+    const seen: Array<{ action: string; params?: Record<string, unknown> }> = [];
+    ext.on('message', (data) => {
+      const cmd = parseFrame<{ id: string; action: string; params?: Record<string, unknown> }>(data);
+      seen.push(cmd);
+      if (cmd.action === 'click') ext.send(JSON.stringify({ id: cmd.id, ok: true, result: { clicked: 'e1' } }));
+    });
+    await new Promise((r) => ext.on('open', r));
+    const peer = new WebSocket(`ws://localhost:${port}/?role=peer`);
+    await new Promise((r) => peer.on('open', r));
+    peer.send(JSON.stringify({ id: 'p1', action: 'click', params: { ref: 'e1' } }));
+    peer.send(JSON.stringify({ id: 'p2', action: 'click', params: { ref: 'e1', session: 'abcabcabcabc' } }));
+    await new Promise((r) => setTimeout(r, 100));
+    const clicks = seen.filter((c) => c.action === 'click');
+    expect(clicks[0]!.params?.session).toMatch(/^[0-9a-f]{12}$/);
+    expect(clicks[1]!.params?.session).toBe('abcabcabcabc');
+    peer.close();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(seen.find((c) => c.action === 'session_end')?.params?.session).toBe(clicks[0]!.params?.session);
+    ext.close();
+  });
+
   it('round-trips a command through a fake extension', async () => {
     ws = startServer();
     await ws.waitForListening();

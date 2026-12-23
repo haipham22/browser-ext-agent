@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Seed checkout</title>
+    <script>
+      console.warn('seed: page loaded');
+    </script>
+  </head>
+  <body>
+    <h1>Checkout</h1>
+    <nav aria-label="Orders" style="height: 160px; overflow-y: auto; width: 220px"><ul id="orders"></ul></nav>
+    <form id="f">
+      <label>Name <input name="name" /></label>
+      <label>Password <input name="pw" type="password" /></label>
+      <label
+        >Country
+        <select name="country">
+          <option>Vietnam</option>
+          <option>Japan</option>
+          <option>USA</option>
+        </select></label
+      >
+      <label>Qty <input name="qty" type="number" value="1" /></label>
+      <label><input type="checkbox" name="terms" /> I accept the terms</label>
+      <label>Receipt <input type="file" name="receipt" /></label>
+      <button>Place order</button>
+    </form>
+    <p id="done" role="status"></p>
+    <script>
+      document.getElementById('orders').innerHTML = Array.from(
+        { length: 40 },
+        (_, i) => `<li><a href="#o${i}">Order #${1000 + i}</a></li>`,
+      ).join('');
+      document.getElementById('f').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const f = e.target;
+        setTimeout(() => {
+          document.getElementById('done').textContent =
+            `Order placed for ${f.name.value} (${f.country.value}, qty ${f.qty.value})`;
+        }, 300);
+      });
+    </script>
+  </body>
+</html>

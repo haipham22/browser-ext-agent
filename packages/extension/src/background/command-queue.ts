@@ -21,7 +21,8 @@ export class CancelledError extends Error {
 export type Task<T> = (signal: AbortSignal) => Promise<T>;
 
 export interface CommandQueue {
-  run<T>(id: string, lane: string | null, task: Task<T>): Promise<T>;
+  /** first: wait at the FRONT of the lane (behind the running command only) — an action's follow-up snapshot (R60) */
+  run<T>(id: string, lane: string | null, task: Task<T>, opts?: { first?: boolean }): Promise<T>;
   cancel(id: string): boolean;
   /** cancel every queued/running command; returns how many */
   cancelAll(): number;
@@ -29,11 +30,35 @@ export interface CommandQueue {
   size(): number;
 }
 
+type Waiter = { go: () => void; first: boolean };
+
 export function createCommandQueue(): CommandQueue {
-  const tails = new Map<string, Promise<void>>();
+  // a lane is busy while one command runs; the rest wait in order (follow-ups ahead of the others)
+  const lanes = new Map<string, Waiter[]>();
   const active = new Map<string, { controller: AbortController; started: boolean }>();
 
-  function run<T>(id: string, lane: string | null, task: Task<T>): Promise<T> {
+  function acquire(lane: string, first: boolean): Promise<void> {
+    const waiting = lanes.get(lane);
+    if (!waiting) {
+      lanes.set(lane, []);
+      return Promise.resolve();
+    }
+    return new Promise((go) => {
+      const w = { go, first };
+      // R60: five queued clicks each answered only after the LAST one, because every click's snapshot waited behind them
+      const at = first ? waiting.findIndex((x) => !x.first) : -1;
+      if (at < 0) waiting.push(w);
+      else waiting.splice(at, 0, w);
+    });
+  }
+
+  function release(lane: string): void {
+    const next = lanes.get(lane)?.shift();
+    if (next) next.go();
+    else lanes.delete(lane);
+  }
+
+  function run<T>(id: string, lane: string | null, task: Task<T>, opts: { first?: boolean } = {}): Promise<T> {
     const controller = new AbortController();
     const entry = { controller, started: false };
     active.set(id, entry);
@@ -44,19 +69,14 @@ export function createCommandQueue(): CommandQueue {
       entry.started = true;
       return task(signal);
     };
-    const prev = lane ? (tails.get(lane) ?? Promise.resolve()) : Promise.resolve();
-    const work = prev.then(start);
-
-    if (lane) {
-      const tail = work.then(
-        () => undefined,
-        () => undefined,
+    const ready = lane ? acquire(lane, opts.first === true) : Promise.resolve();
+    const work = ready.then(start);
+    // the lane waits for the task to settle (even after a cancel), so the next command never overlaps it
+    if (lane)
+      void work.then(
+        () => release(lane),
+        () => release(lane),
       );
-      tails.set(lane, tail);
-      void tail.then(() => {
-        if (tails.get(lane) === tail) tails.delete(lane);
-      });
-    }
     void work.then(
       () => active.delete(id),
       () => active.delete(id),

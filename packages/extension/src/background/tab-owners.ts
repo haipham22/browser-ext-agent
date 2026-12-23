@@ -10,6 +10,8 @@ import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
 
 // short on purpose: an agent that restarts gets a NEW session and must not be locked out of its own tab for long (dogfood)
 export const OWNER_IDLE_MS = 60_000;
+/** R50: opening a tab is refused only while another session acted on the front tab this recently — a restarted agent (a new session) is not locked out of navigate for a minute */
+export const FOCUS_GUARD_MS = 15_000;
 
 /** Commands that change a page or a tab — the ones a claim protects. */
 export const OWNED_ACTIONS: ReadonlySet<string> = new Set([
@@ -34,6 +36,8 @@ export interface TabOwners {
   /** throw TAB_OWNED when another live session holds tabId; claims nothing */
   assertFree(tabId: number, session: string): void;
   owns(tabId: number, session: string): boolean;
+  /** another session acted on tabId within ms */
+  busyFor(tabId: number, session: string, ms: number): boolean;
   release(session: string): number;
   forget(tabId: number): void;
 }
@@ -46,13 +50,17 @@ export function createTabOwners(now: () => number = Date.now, idleMs = OWNER_IDL
     if (o && o.session !== session && t - o.at < idleMs) {
       throw new ExtAgentError(
         'TAB_OWNED',
-        `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; it frees ${Math.ceil((idleMs - (t - o.at)) / 1000)}s after that session's last action (a restarted agent counts as a new session), or open your own tab (browser_tab_new)`,
+        `tab ${tabId} is driven by another agent session (last action ${Math.round((t - o.at) / 1000)}s ago) — not performed; it frees ${Math.ceil((idleMs - (t - o.at)) / 1000)}s after that session's last action (a restarted agent counts as a new session); with background tabs on in the extension popup you can open your own tab (browser_tab_new) and pass its tabId`,
       );
     }
   };
   return {
     assertFree,
     owns: (tabId, session) => owners.get(tabId)?.session === session,
+    busyFor(tabId, session, ms) {
+      const o = owners.get(tabId);
+      return !!o && o.session !== session && now() - o.at < ms;
+    },
     claim(tabId, session) {
       assertFree(tabId, session);
       owners.set(tabId, { session, at: now() });

@@ -9,6 +9,12 @@ const NO_TAB = /^No tab with id/i;
 
 /** Local files are read only through browser_attach_files and its allowed folders (D52); data:/javascript: never open as a page; extension pages hold the user's settings. */
 function assertOpenable(url: string): void {
+  // chrome.tabs resolves a relative URL against the extension: "popup.html" opened the extension's own page (dogfood r4)
+  if (!/^\s*[a-z][a-z0-9+.-]*:/i.test(url))
+    throw new PageError(
+      'INVALID_URL',
+      `"${url.slice(0, 80)}" is not an absolute URL — pass http(s)://… (not performed)`,
+    );
   if (/^\s*(view-source:\s*)*(data|javascript|file|filesystem|chrome-extension):/i.test(url)) {
     throw new PageError(
       'INVALID_URL',
@@ -47,6 +53,8 @@ export async function navigate(
   url: string,
   tabId: number | undefined,
   signal: AbortSignal,
+  // R50: a new tab opened while another agent drives the front one must not push that one to the background
+  openActive = true,
 ): Promise<{ tabId?: number; title?: string; url?: string; httpStatus?: number }> {
   // Chrome silently drops top-level data:/javascript: navigations from an extension: the call waited 15 s and reported the OLD page (dogfood)
   assertOpenable(url);
@@ -57,7 +65,7 @@ export async function navigate(
   if (tabId) {
     tab = await chrome.tabs.update(tabId, { url });
   } else {
-    tab = await chrome.tabs.create({ url, active: true });
+    tab = await chrome.tabs.create({ url, active: openActive });
   }
   if (!tab.id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
   const loaded = await waitTabComplete(tab.id, 15_000, signal, url);

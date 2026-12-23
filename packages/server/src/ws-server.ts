@@ -70,6 +70,8 @@ export class WsServer {
   private socket: WebSocket | null = null;
   /** close code of the last extension socket — 4003 = switched off by the user */
   private lastExtensionClose: number | null = null;
+  // the last connect REPLACED an earlier extension socket: when it goes too, the replaced one never retries (D30)
+  private replacedBefore = false;
   /** last incompatibility told to the extension, so the popup is not spammed */
   private compatSent: string | null = null;
   private readonly pending: PendingCommands;
@@ -181,7 +183,9 @@ export class WsServer {
         new Error(
           this.lastExtensionClose === CLOSE_DISABLED
             ? 'EXTENSION_NOT_ENABLED: the user switched the extension off in its popup — ask them to switch it on (not performed)'
-            : 'EXTENSION_NOT_CONNECTED: not sent (not performed)',
+            : this.replacedBefore
+              ? 'EXTENSION_NOT_CONNECTED: a second browser / extension copy took the connection and has gone; the first one stays off until the user toggles it off and on in its popup (not performed)'
+              : 'EXTENSION_NOT_CONNECTED: not sent (not performed)',
         ),
       );
       return;
@@ -268,6 +272,7 @@ export class WsServer {
         dispatch: (cmd, reply, fail) => this.dispatch(cmd, reply, fail),
         cancel: (id) => this.cancel(id),
         gone: () => this.peers.delete(ws),
+        endSession: (session) => this.endSession(session),
       });
       this.peers.add(ws);
       return;
@@ -277,10 +282,12 @@ export class WsServer {
       this.rejectPending('EXTENSION_NOT_CONNECTED');
       this.socket.close(4000, 'replaced by new connection');
       this.socket = ws;
+      this.replacedBefore = true;
       this.onExtensionChange('replaced');
       this.trackContention();
     } else {
       this.socket = ws;
+      this.replacedBefore = false;
       this.onExtensionChange('connected');
     }
     this.caps = null; // new socket: forget the previous build's capabilities

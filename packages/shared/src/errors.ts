@@ -10,7 +10,7 @@ export const ERROR_CODES = {
   COMMAND_TIMEOUT: 'command timed out on the browser side',
   EXTENSION_OUTDATED:
     'the loaded extension and this server are not compatible — the message says which side to update (or rebuild + reload the extension in chrome://extensions)',
-  WAIT_TIMEOUT: 'wait_for condition was not reached before timeoutMs — the message says what was last observed',
+  WAIT_TIMEOUT: 'the awaited condition was not reached in time — snapshot the page before waiting again',
   COMMAND_CANCELLED:
     'command was cancelled (server timeout or agent abort) — input already dispatched is NOT undone; inspect the page before repeating it',
   TAB_NOT_FOUND: 'that tab does not exist (closed, or a wrong tabId)',
@@ -32,7 +32,7 @@ export const ERROR_CODES = {
   PAGE_NOT_ACCESSIBLE:
     'the extension cannot read or act on this page (about:, chrome://, data:, the Web Store, other extensions) — not performed; navigate to an http(s) page first',
   TAB_OWNED:
-    'another agent session is driving this tab — not performed; open your own tab (browser_tab_new) or wait; reading it (snapshot / find) still works',
+    'another agent session is driving this tab — not performed; wait, or (with background tabs on) use your own tab; reading it (snapshot / find) still works',
   DEBUGGER_DISMISSED:
     'the user closed the "is being debugged" banner on this tab — trusted input, eval and armed dialogs stay off there until they switch the extension off and on; ask the user, do not work around it',
   FRAME_NOT_FOUND: 'no frame with that frameId in the tab (it navigated or was removed) — call browser_frames again',
@@ -50,7 +50,7 @@ export const ERROR_CODES = {
   INVALID_URL: 'url must be http(s)',
   NAVIGATION_FAILED:
     "the page did not load: the tab shows the browser's own error page (server down, wrong host or port, no network) — check the URL, then navigate again",
-  INVALID_PARAMS: 'invalid command params',
+  INVALID_PARAMS: 'the call was refused before anything ran — the message says what to change',
   SECRET_MASKED: 'field value is masked — reading is not allowed',
   EVAL_FAILED: 'page evaluation failed — see the message for the JS error',
   ATTACH_REFUSED:

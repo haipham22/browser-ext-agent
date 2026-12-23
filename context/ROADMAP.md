@@ -67,6 +67,18 @@ last_reviewed: "2026-12-22"
 | R44 | `browser_find` matches carry `covered`; a script cut off by a switch-off answers with the calls it finished `[next-ext]` | D97 |
 | R48 | Entries cut off in a vertical inner scroller get a marker with its ref and the scroll call; activity-log rows name the agent session `[next-ext]` | D98 |
 | R38 | Screenshot masking reaches open shadow roots and text split over several elements `[next-ext]` | D99 |
+| R55 | Console buffer reports dropped entries and marks cut ones `[next-ext]` | D102 |
+| R58 | Error texts say what to do: INVALID_PARAMS / WAIT_TIMEOUT wording, inbox hint on ATTACH_REFUSED, replaced-extension reason | D102 |
+| R61 | Local seed: deployment/local/seed (checkout page + seed-checkout scenario) | D102 |
+| R50 | A second session never pushes another live session's front tab into the background: opens behind it (background tabs on) or is refused TAB_OWNED `[next-ext]` | D103 |
+| R51 | Untargeted commands go to the last focused normal window; a popup window's front tab is reachable by tabId `[next-ext]` | D103 |
+| R56 | expect ends at once with tabClosed when the acting tab closes; later redirects documented on browser_click `[next-ext]` | D103 |
+| R57 | Markers are truthful: box-edge slivers count with their box, unreachable entries get a '⋯ clipped or hidden' line instead of 'scroll down' `[next-ext]` | D104 |
+| R59 | Untagged peer sockets are sessions of their own (claims enforced, released on close); a DELETE-less HTTP session still expires by the 60 s TTL `[next-ext]` | D105 |
+| R60 | Parallel calls answer as each finishes: the action's snapshot is taken in its own lane turn (followUpSnapshot) `[next-ext]` | D106 |
+| R53 | Synthetic clicks fire the full pointer / mouse (and touch) sequence at real coordinates; trusted clicks on touch pages are CDP taps `[next-ext]` | D107 |
+| R54 | Screenshots in CSS pixels (scaled from device pixels, aspect kept) `[next-ext]` | D107 |
+| R52 | Remaining secret leaks closed: ::before / placeholders / redirected and nested blocked frames in screenshots, split secrets in snapshots, secrets anywhere in a saved flow, side-panel URLs; eval documented as unmasked `[next-ext]` | D108 |
 
 ## 2. Backlog
 

@@ -1,7 +1,7 @@
 import { type Command, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabListView } from './domain-guard.js';
 import { EXPECT_KINDS, type ExpectDeps, type ExpectKind, withExpect } from './expect-outcome.js';
-import { OWNED_ACTIONS } from './tab-owners.js';
+import { FOCUS_GUARD_MS, OWNED_ACTIONS } from './tab-owners.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
@@ -14,9 +14,11 @@ import {
   resolvePageTab,
 } from './page-tabs.js';
 import { PageError, configLoaded, focus, openedTabs, swState, tabOwners } from './sw-state.js';
-import { evalJs, press, trustedClick, trustedScroll } from './trusted-input.js';
+import { evalJs } from './eval-js.js';
+import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
 import { redactResultUrls } from './secret-urls.js';
+import { compilePatterns, redactText } from '../content/redact.js';
 import { sha256Hex } from './scenario-store.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
@@ -107,10 +109,10 @@ const tabNew: RouteHandler = async (_cmd, p, signal) => {
   if (url && isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
   if (url) {
     // same checks as browser_navigate: dead host, HTTP error, redirect onto a blocked domain
-    const { tabId, ...page } = await navigate(url, undefined, signal);
-    return { id: tabId, active: true, ...page };
+    const { tabId, ...page } = await navigate(url, undefined, signal, p.openActive !== false);
+    return { id: tabId, active: p.openActive !== false, ...page };
   }
-  const tab = await chrome.tabs.create({ active: true });
+  const tab = await chrome.tabs.create({ active: p.openActive !== false });
   return { id: tab.id, windowId: tab.windowId, active: tab.active, url: tab.pendingUrl ?? tab.url };
 };
 
@@ -155,7 +157,7 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   navigate: async (_cmd, p, signal) => {
     const url = typeof p.url === 'string' ? p.url : '';
     if (isBlockedDomain(url)) throw new PageError('DOMAIN_BLOCKED', url);
-    return navigate(url, p.tabId as number | undefined, signal);
+    return navigate(url, p.tabId as number | undefined, signal, p.openActive !== false);
   },
   tab_list: tabList,
   tab_new: tabNew,
@@ -207,6 +209,7 @@ export const expectDeps: ExpectDeps = {
   get: (id) => chrome.tabs.get(id),
   onUpdated: chrome.tabs.onUpdated,
   onCreated: chrome.tabs.onCreated,
+  onRemoved: chrome.tabs.onRemoved,
   isBlocked: (url) => isBlockedDomain(url),
   openedBy: (tab, tabId) => openedTabs.openedBy(tab, tabId),
   fail: (code, message) => new PageError(code, message),
@@ -243,12 +246,27 @@ async function assertMayFocus(tabId: number, session: string): Promise<void> {
   if (active !== tabId) tabOwners.assertFree(active, session);
 }
 
+/**
+ * R50: opening a tab focuses it, which pushed the tab ANOTHER live session drives into the background (its calls
+ * then failed TAB_NOT_ACTIVE). With background tabs on the new tab opens behind it; with them off it is refused.
+ */
+async function openActiveFor(session: string): Promise<boolean> {
+  const front = await getActiveTabId().catch(() => undefined);
+  if (front === undefined || !tabOwners.busyFor(front, session, FOCUS_GUARD_MS)) return true;
+  if (await getAllowBackground()) return false;
+  throw new PageError(
+    'TAB_OWNED',
+    `another agent session is driving the front tab ${front} right now; opening a tab would push it into the background — not performed. Retry in ${FOCUS_GUARD_MS / 1000}s, or ask the user to turn on "Also act in background tabs" in the extension popup so both can work`,
+  );
+}
+
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
-  const p = cmd.params;
+  let p = cmd.params;
   await guardTab(cmd.action, p);
   const session = typeof p.session === 'string' ? p.session : null;
   // R19 (D70): a page/tab change claims the tab; navigate/tab_new without a tabId claim the tab they open
   const opensTab = cmd.action === 'tab_new' || (cmd.action === 'navigate' && p.tabId == null);
+  if (session && opensTab) p = { ...p, openActive: await openActiveFor(session) };
   if (session && OWNED_ACTIONS.has(cmd.action) && !opensTab) {
     if (cmd.action === 'tab_select') await assertMayFocus(p.tabId as number, session);
     const direct = cmd.action === 'tab_close' || cmd.action === 'tab_select';
@@ -258,9 +276,16 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
     );
   }
   const handler = COMMAND_ROUTES[cmd.action];
-  const result = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
+  let result = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
+  if (p.openActive === false && result && typeof result === 'object')
+    result = {
+      ...result,
+      note: 'opened in the background (another agent drives the front tab) — pass this tabId to every call',
+    };
   const opened = (result as { tabId?: unknown; id?: unknown } | undefined) ?? {};
   const openedId = cmd.action === 'tab_new' ? opened.id : opened.tabId;
   if (session && opensTab && typeof openedId === 'number') tabOwners.claim(openedId, session);
-  return URL_RESULT_ACTIONS.has(cmd.action) ? redactResultUrls(result, await secretHashes(), sha256Hex) : result;
+  if (!URL_RESULT_ACTIONS.has(cmd.action)) return result;
+  const patterns = compilePatterns(swState.secretConfig);
+  return redactResultUrls(result, await secretHashes(), sha256Hex, (u) => redactText(u, patterns));
 }

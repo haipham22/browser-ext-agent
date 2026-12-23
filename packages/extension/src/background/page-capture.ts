@@ -1,4 +1,6 @@
+import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { type PageTabChoice } from './background-tabs.js';
+import { blockedDomains } from './page-tabs.js';
 import { sendToPage } from './page-messaging.js';
 import { BACKGROUND_CAPTURE_MS, PageError, debuggers, openDialogs } from './sw-state.js';
 
@@ -14,13 +16,64 @@ import { BACKGROUND_CAPTURE_MS, PageError, debuggers, openDialogs } from './sw-s
 export async function screenshot(choice: PageTabChoice): Promise<unknown> {
   const { tabId } = choice;
   const tab = await chrome.tabs.get(tabId);
-  await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} });
+  const prepared = (await sendToPage(tabId, { type: 'command', action: 'prepare_screenshot', params: {} })) as
+    { result?: { cssWidth?: unknown } } | undefined;
+  const cssWidth = typeof prepared?.result?.cssWidth === 'number' ? prepared.result.cssWidth : 0;
+  const hiddenFrames = await hideBlockedFrames(tabId);
   try {
-    if (choice.background) return { dataUrl: await captureBackground(tabId) };
-    return { dataUrl: await captureVisible(tab.windowId) };
+    const raw = choice.background ? await captureBackground(tabId) : await captureVisible(tab.windowId);
+    return { dataUrl: await toCssPixels(raw, cssWidth) };
   } finally {
+    await setFramesHidden(tabId, hiddenFrames, false);
     await sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} });
   }
+}
+
+/**
+ * R52: a frame is judged by where it IS, not its iframe src — one that redirected onto a blocked domain, or sits
+ * blocked inside a srcdoc frame, showed in the PNG. Every frame reports its location; blocked ones hide themselves.
+ */
+async function hideBlockedFrames(tabId: number): Promise<number[]> {
+  const blocked = blockedDomains();
+  if (!blocked.length) return [];
+  const where = await chrome.scripting
+    .executeScript({ target: { tabId, allFrames: true }, func: () => location.href })
+    .catch(() => []);
+  const ids = where.filter((r) => r.frameId !== 0 && isBlockedUrl(String(r.result), blocked)).map((r) => r.frameId);
+  await setFramesHidden(tabId, ids, true);
+  return ids;
+}
+
+async function setFramesHidden(tabId: number, frameIds: number[], hidden: boolean): Promise<void> {
+  if (!frameIds.length) return;
+  await chrome.scripting
+    .executeScript({
+      target: { tabId, frameIds },
+      func: (hide: boolean) => {
+        const s = document.documentElement.style;
+        if (hide) s.setProperty('opacity', '0', 'important');
+        else s.removeProperty('opacity');
+      },
+      args: [hidden],
+    })
+    .catch(() => undefined);
+}
+
+/**
+ * R54: captures come in DEVICE pixels (2560x1600 for a 1280x800 window on a 2x screen): scaled down to CSS pixels
+ * so the image matches the rects snapshot / find report, and costs a quarter of the context. Aspect is kept.
+ */
+async function toCssPixels(dataUrl: string, cssWidth: number): Promise<string> {
+  if (!cssWidth || typeof OffscreenCanvas === 'undefined') return dataUrl;
+  const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+  const scale = cssWidth / bitmap.width;
+  if (scale >= 0.95) return dataUrl;
+  const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:image/png;base64,${btoa(bin)}`;
 }
 
 /** Chrome allows two captures per second: wait for the next slot instead of failing. */
