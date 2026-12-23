@@ -60,7 +60,7 @@ const defaultServerSide: ServerCapabilities = () => ({
 });
 
 // server-internal frames: never blocked by the compatibility check
-const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel']);
+const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel', 'session_end']);
 
 // largest frame the server accepts (screenshots are base64 PNG, a few MB); ws default is 100 MiB
 export const WS_MAX_PAYLOAD = 32 * 1024 * 1024;
@@ -256,6 +256,12 @@ export class WsServer {
     entry.reject(new Error('COMMAND_CANCELLED'));
   }
 
+  /** Fire-and-forget (R19, D70): the extension releases the tabs this MCP session claimed. */
+  endSession(session: string): void {
+    if (!this.isExtensionConnected) return;
+    this.socket!.send(JSON.stringify({ id: `session-end-${session}`, action: 'session_end', params: { session } }));
+  }
+
   /** Fire-and-forget: the extension never answers a cancel frame. */
   private sendCancel(id: string): void {
     if (!this.isExtensionConnected) return;
@@ -317,7 +323,8 @@ export class WsServer {
         }
         // apply_config is server-internal: a peer must never replace the
         // extension's secret config (A2); dropped without an answer
-        if (r.data.action === 'apply_config') return;
+        // session_end too (D73): a peer must not release another session's tab claims
+        if (r.data.action === 'apply_config' || r.data.action === 'session_end') return;
         inflight.add(r.data.id);
         this.dispatch(
           r.data,
@@ -340,6 +347,10 @@ export class WsServer {
       ws.on('close', () => {
         this.peers.delete(ws);
         for (const id of inflight) this.cancel(id);
+      });
+      // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)
+      ws.on('error', () => {
+        // ws closes the socket after the error; cleanup happens in 'close'
       });
       this.peers.add(ws);
       return;

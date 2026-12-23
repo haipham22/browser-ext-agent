@@ -12,7 +12,7 @@ import {
   targetSchema,
 } from '@haipham22/browser-ext-agent-shared';
 import { unstageFiles, withAttachments } from '../file-attach.js';
-import { TARGET_HELP, elementParams, scoped, sendAction, withSnapshot, type ToolCtx } from './tool-helpers.js';
+import { TARGET_HELP, TARGET_SEE_CLICK, elementParams, scoped, sendAction, withSnapshot, type ToolCtx } from './tool-helpers.js';
 
 const EXPECT_HELP =
   'expect:"navigation" waits (listener armed before dispatch) until this tab finished loading a new URL and returns navigation:{tabId,url,title}; expect:"popup" waits for a NEW tab opened by this one and returns popup:{tabId,url,title} (then tab_select / pass that tabId). Not reached within expectTimeoutMs (default 10000) -> WAIT_TIMEOUT: the action WAS dispatched, never repeat it blindly.';
@@ -54,17 +54,18 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
 
   server.registerTool(
     'browser_type',
-    { description: `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_HELP} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot; after a submit, confirm the outcome before moving on. Result sensitive:true = a secret field — never put that value in a saved scenario (use a {{param}}).`, inputSchema: {
+    { description: `Replace the text of an input/textarea or a rich editor (contenteditable). ${TARGET_SEE_CLICK} The value is read back: verified "exact" or "reformatted" (input mask), else TYPE_VERIFY_FAILED and no submit. submit=true presses Enter / submits the form. Returns result + fresh snapshot; after a submit, confirm the outcome before moving on (with submit:true, expect:"navigation" returns the URL the form led to). Result sensitive:true = a secret field — never put that value in a saved scenario (use a {{param}}).`, inputSchema: {
       ref: z.string().optional(),
       target: targetSchema.optional(),
       text: z.string(),
       submit: z.boolean().optional(),
       tabId: z.number().int().optional(),
       frameId: z.number().int().min(0).optional(),
+      ...expectSchema,
     } },
-    async ({ ref, target, text, submit, tabId, frameId }, extra) => {
+    async ({ ref, target, text, submit, tabId, frameId, expect, expectTimeoutMs }, extra) => {
       const ctx = scoped(baseCtx, extra);
-      const r = await sendAction(ctx, 'type', { ...elementParams(ref, target), text, submit, tabId, frameId });
+      const r = await sendAction(ctx, 'type', { ...elementParams(ref, target), text, submit, tabId, frameId, expect, expectTimeoutMs });
       return withSnapshot(ctx, { tabId, frameId }, r.result);
     },
   );
@@ -94,7 +95,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
 
   server.registerTool(
     'browser_press',
-    { description: `Press a key or shortcut as trusted keyboard input: "Enter", "Tab", "Escape", "ArrowDown", "PageDown", "Backspace", "F5", one character ("a", "/"), or a combo with + ("Control+a", "Meta+Shift+K", "Control++"). Optional ref/target (and frameId) focuses that element first; without one the key goes to whatever has focus. Waits for a navigation the key starts (Enter submitting a form). Returns result + fresh snapshot — confirm the effect. ${EXPECT_HELP}`, inputSchema: {
+    { description: `Press a key or shortcut as trusted keyboard input: "Enter", "Tab", "Escape", "ArrowDown", "PageDown", "Backspace", "F5", one character ("a", "/"), or a combo with + ("Control+a", "Meta+Shift+K", "Control++"). Optional ref/target (and frameId) focuses that element first; without one the key goes to whatever has focus. Waits for a navigation the key starts (Enter submitting a form). Returns result + fresh snapshot — confirm the effect. expect / expectTimeoutMs: same as browser_click.`, inputSchema: {
       key: z.string().min(1),
       ref: z.string().optional(),
       target: targetSchema.optional(),
@@ -113,7 +114,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
 
   server.registerTool(
     'browser_select_option',
-    { description: `Choose option(s) of a native <select>. ${TARGET_HELP} option = the option's value or its visible label (exact), or an array for a multi-select. Fires input+change and reads the selection back (STATE_VERIFY_FAILED if the page reverts it). A custom dropdown (div/ARIA combobox) is not a <select>: click it open, then click the option. Returns result + fresh snapshot.`, inputSchema: {
+    { description: `Choose option(s) of a native <select>. ${TARGET_SEE_CLICK} option = the option's value or its visible label (exact), or an array for a multi-select. Fires input+change and reads the selection back (STATE_VERIFY_FAILED if the page reverts it). A custom dropdown (div/ARIA combobox) is not a <select>: click it open, then click the option. Returns result + fresh snapshot.`, inputSchema: {
       ref: z.string().optional(),
       target: targetSchema.optional(),
       option: z.union([z.string(), z.array(z.string()).min(1)]),
@@ -129,7 +130,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
 
   server.registerTool(
     'browser_set_checked',
-    { description: `Set a checkbox, radio or switch (native or ARIA role) to checked:true|false. ${TARGET_HELP} A <label> target works too. Already in that state -> no click, changed:false. A visually hidden native input is toggled through its visible label. Reads the state back (STATE_VERIFY_FAILED if it did not stick). A radio cannot be unchecked — check another option. Returns result + fresh snapshot.`, inputSchema: {
+    { description: `Set a checkbox, radio or switch (native or ARIA role) to checked:true|false. ${TARGET_SEE_CLICK} A <label> target works too. Already in that state -> no click, changed:false. A visually hidden native input is toggled through its visible label. Reads the state back (STATE_VERIFY_FAILED if it did not stick). A radio cannot be unchecked — check another option. Returns result + fresh snapshot.`, inputSchema: {
       ref: z.string().optional(),
       target: targetSchema.optional(),
       checked: z.boolean(),
@@ -157,7 +158,7 @@ export function registerElementTools(server: McpServer, baseCtx: ToolCtx): void 
 
   server.registerTool(
     'browser_attach_files',
-    { description: `Attach local files to the page without the OS file picker or the clipboard — e.g. send an image in a web chat, fill an upload field. paths: file names relative to your staging inbox (call browser_attach_inbox first and copy the files there with your own tools; an absolute path must be inside it) — or, when the server was started with --attach-dir / ATTACH_DIRS, paths may be absolute inside those folders, with a relative path starting at the first one. The server reads the bytes itself — they never enter your context. Another session's inbox is unreachable; missing / not a regular file / outside / too big (${ATTACH_LIMITS.maxFiles} files, ${ATTACH_LIMITS.maxFileBytes / 1048576} MiB each, ${ATTACH_LIMITS.maxTotalBytes / 1048576} MiB total) -> ATTACH_REFUSED. In staging mode clean up afterwards with browser_unstage_files. mode: input = target is an <input type=file> (hidden ones too: target {selector:"input[type=file]"}), its files are set + change fired; paste = the files are pasted into the target (a chat composer / editor); drop = dropped onto the target (a drop zone); auto (default) = input for a file input, else paste. Paste/drop are synthetic events: result handled:true means the page took them (preventDefault) — still verify (snapshot / wait_for the preview or the sent message) before clicking Send. Works in background tabs when the user allowed them. ${TARGET_HELP} Returns result + fresh snapshot.`, inputSchema: {
+    { description: `Attach local files to the page without the OS file picker or the clipboard — e.g. send an image in a web chat, fill an upload field. paths: file names relative to your staging inbox (call browser_attach_inbox first and copy the files there with your own tools; an absolute path must be inside it) — or, when the server was started with --attach-dir / ATTACH_DIRS, paths may be absolute inside those folders, with a relative path starting at the first one. The server reads the bytes itself — they never enter your context. Another session's inbox is unreachable; missing / not a regular file / outside / too big (${ATTACH_LIMITS.maxFiles} files, ${ATTACH_LIMITS.maxFileBytes / 1048576} MiB each, ${ATTACH_LIMITS.maxTotalBytes / 1048576} MiB total) -> ATTACH_REFUSED. In staging mode clean up afterwards with browser_unstage_files. mode: input = target is an <input type=file> (hidden ones too: target {selector:"input[type=file]"}), its files are set + change fired; paste = the files are pasted into the target (a chat composer / editor); drop = dropped onto the target (a drop zone); auto (default) = input for a file input, else paste. Paste/drop are synthetic events: result handled:true means the page took them (preventDefault) — still verify (snapshot / wait_for the preview or the sent message) before clicking Send. Works in background tabs when the user allowed them. ${TARGET_SEE_CLICK} Returns result + fresh snapshot.`, inputSchema: {
       paths: z.array(z.string().min(1)).min(1).max(ATTACH_LIMITS.maxFiles),
       ref: z.string().optional(),
       target: targetSchema.optional(),

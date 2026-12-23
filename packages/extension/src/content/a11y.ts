@@ -28,7 +28,9 @@ export function isVisible(el: Element): boolean {
   // but their children render — Facebook wraps posts in these
   if (s.display === 'contents') return true;
   const r = el.getBoundingClientRect();
-  return r.width > 0 || r.height > 0;
+  if (r.width === 0 && r.height === 0) return false;
+  // content of a closed <details> / content-visibility:hidden keeps its box but is not rendered (dogfood: MDN sidebar)
+  return typeof el.checkVisibility !== 'function' || el.checkVisibility({ contentVisibilityAuto: false, visibilityProperty: true });
 }
 
 /** Text of a <label>, minus the control it wraps (a wrapped <select> would add all its options). */
@@ -86,5 +88,23 @@ export function ariaRole(el: Element): string {
   if (el instanceof HTMLTextAreaElement) return 'textbox';
   if (el instanceof HTMLSelectElement) return 'combobox';
   if (tag === 'a') return 'link';
+  // web components (sl-button, md-filled-button, ion-checkbox…): their tag names the widget (R24)
+  if (tag.includes('-')) {
+    const role = CUSTOM_ROLE_SUFFIXES.find(([suffix]) => tag.endsWith(suffix))?.[1];
+    if (role) return role;
+  }
   return tag;
 }
+
+const CUSTOM_ROLE_SUFFIXES: ReadonlyArray<[string, string]> = [
+  ['-icon-button', 'button'],
+  ['-button', 'button'],
+  ['-link', 'link'],
+  ['-checkbox', 'checkbox'],
+  ['-radio', 'radio'],
+  ['-switch', 'switch'],
+  ['-input', 'textbox'],
+  ['-textarea', 'textbox'],
+  ['-select', 'combobox'],
+  ['-tab', 'tab'],
+];

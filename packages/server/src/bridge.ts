@@ -35,7 +35,7 @@ export interface SendOptions {
  * Server-internal, fire-and-forget frames (the extension never answers them):
  * only WsServer itself may send them — never a tool call (A2, B2).
  */
-export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set(['apply_config', 'cancel']);
+export const INTERNAL_ONLY_ACTIONS: ReadonlySet<string> = new Set(['apply_config', 'cancel', 'session_end']);
 
 export function makeSendCommand(ws: WsServer) {
   return function sendCommand(

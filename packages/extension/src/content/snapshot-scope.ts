@@ -8,7 +8,7 @@ import { registerRef } from './refs.js';
  */
 
 /** where the element's box sits relative to the viewport; 'none' = no box (display:contents) */
-export type ViewPos = 'in' | 'above' | 'below' | 'none';
+export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off';
 
 export interface SnapshotEntry {
   depth: number;
@@ -17,34 +17,69 @@ export interface SnapshotEntry {
   pos: ViewPos;
 }
 
+/**
+ * Position test for one snapshot: the box is intersected with every clipping ancestor
+ * (overflow auto/scroll/hidden/clip), so items scrolled out of a sidebar are not "on screen" (R23).
+ * Clip boxes are cached per call of makeViewPos — one snapshot.
+ */
+export function makeViewPos(): (el: Element) => ViewPos {
+  const clips = new Map<Element, DOMRect | null>();
+  const clipOf = (a: Element): DOMRect | null => {
+    if (!clips.has(a)) {
+      const s = getComputedStyle(a);
+      clips.set(a, /auto|scroll|hidden|clip/.test(`${s.overflowX} ${s.overflowY}`) ? a.getBoundingClientRect() : null);
+    }
+    return clips.get(a)!;
+  };
+  return (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return 'none';
+    let top = Math.max(r.top, 0);
+    let bottom = Math.min(r.bottom, window.innerHeight);
+    let left = Math.max(r.left, 0);
+    let right = Math.min(r.right, window.innerWidth);
+    let clipTop = 0;
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const c = clipOf(a);
+      if (!c) continue;
+      clipTop = Math.max(clipTop, c.top);
+      top = Math.max(top, c.top);
+      bottom = Math.min(bottom, c.bottom);
+      left = Math.max(left, c.left);
+      right = Math.min(right, c.right);
+    }
+    if (bottom > top && right > left) return 'in';
+    // nothing scrolls up to a box above the page top (off-screen ad slots at y=-10000): not "omitted above" (dogfood)
+    if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
+    return r.bottom <= clipTop ? 'above' : 'below';
+  };
+}
+
 export function viewPos(el: Element): ViewPos {
-  const r = el.getBoundingClientRect();
-  if (r.width === 0 && r.height === 0) return 'none';
-  if (r.bottom <= 0) return 'above';
-  if (r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) return 'below';
-  return 'in';
+  return makeViewPos()(el);
 }
 
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
 export function viewportFilter(entries: SnapshotEntry[]): { kept: SnapshotEntry[]; above: number; below: number } {
-  const keep = new Array<boolean>(entries.length).fill(false);
+  const keep = Array.from({ length: entries.length }, () => false);
   const stack: number[] = [];
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     while (stack.length && entries[stack.at(-1)!]!.depth >= e.depth) stack.pop();
     if (e.pos === 'in') {
       keep[i] = true;
       for (let s = stack.length - 1; s >= 0 && !keep[stack[s]!]; s--) keep[stack[s]!] = true;
     }
     stack.push(i);
-  });
+  }
   let above = 0;
   let below = 0;
   const kept: SnapshotEntry[] = [];
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     if (keep[i]) kept.push(e);
+    else if (e.pos === 'off') continue;
     else if (e.pos === 'above') above++;
     else below++;
-  });
+  }
   return { kept, above, below };
 }
 
@@ -65,22 +100,22 @@ export function applyBudget(entries: SnapshotEntry[], limit: number): { lines: s
   const cut = new Map<number, number>();
   const stack: number[] = [];
   let orphans = 0;
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     while (stack.length && entries[stack.at(-1)!]!.depth >= e.depth) stack.pop();
     if (keep.has(i)) {
       stack.push(i);
-      return;
+      continue;
     }
     const parent = stack.at(-1);
     if (parent === undefined) orphans++;
     else cut.set(parent, (cut.get(parent) ?? 0) + 1);
-  });
+  }
   const lines: string[] = [];
-  entries.forEach((e, i) => {
-    if (!keep.has(i)) return;
+  for (const [i, e] of entries.entries()) {
+    if (!keep.has(i)) continue;
     const n = cut.get(i);
     lines.push(n ? `${withRef(e)} (truncated, ${n} more)` : e.line);
-  });
+  }
   if (orphans) lines.push(`(truncated, ${orphans} more at top level)`);
   return { lines, truncated: entries.length - limit };
 }

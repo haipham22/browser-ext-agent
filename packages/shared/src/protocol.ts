@@ -39,6 +39,8 @@ export const COMMAND_ACTIONS = [
   'run_begin',
   'run_end',
   'run_list',
+  // server -> extension: an MCP session closed, release its tabs (R19, D70); never answered
+  'session_end',
   // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
   'cancel',
 ] as const;
@@ -105,10 +107,13 @@ export const SCENARIO_STEP_ACTIONS = [
 ] as const satisfies readonly CommandAction[];
 
 /** Scenario (v2, D7): list step cung shape voi 1 command. */
-export const scenarioStepSchema = z.object({
-  action: z.enum(SCENARIO_STEP_ACTIONS),
-  params: z.record(z.string(), z.unknown()).default({}),
-});
+// strict: `{action:"click", target:{…}}` (params forgotten) is refused up front, not by a misleading later error (R22)
+export const scenarioStepSchema = z
+  .object({
+    action: z.enum(SCENARIO_STEP_ACTIONS),
+    params: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict();
 export type ScenarioStep = z.infer<typeof scenarioStepSchema>;
 
 /**

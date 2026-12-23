@@ -15,7 +15,7 @@ describe('R16 sendAction evidence', () => {
   it('tags errors, keeps the code', async () => {
     await expect(sendAction(ctxFailing(new ExtAgentError('ELEMENT_OBSCURED', 'ELEMENT_OBSCURED: <div> covers <button>')), 'click', {})).rejects.toMatchObject({
       code: 'ELEMENT_OBSCURED',
-      message: expect.stringMatching(/\[evidence: NOT_DISPATCHED — nothing reached the page/),
+      message: expect.stringMatching(/\[evidence: NOT_DISPATCHED — safe to retry/),
     });
     await expect(sendAction(ctxFailing(new ExtAgentError('COMMAND_TIMEOUT')), 'click', {})).rejects.toMatchObject({
       code: 'COMMAND_TIMEOUT',

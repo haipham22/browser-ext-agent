@@ -6,7 +6,7 @@ import {
 } from './redact.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
-import { applyBudget, viewPos, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
+import { applyBudget, makeViewPos, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
 import { accessibleName, ariaRole, isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
 
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -122,14 +122,14 @@ function formatNonInteractiveLine(
     return `${pad}- ${tag}${suffix}`;
   }
   if (TEXT_TAGS.has(tag) && text) {
-    return `  ${pad}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`;
+    return `${pad}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`;
   }
   if (tag === 'p' || tag === 'li' || tag === 'span') {
     const ownText = text || (el.children.length === 0 ? (el.textContent ?? '') : '');
     const t = redactText(oneLine(ownText), patterns);
-    return t ? `  ${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
+    return t ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
   }
-  return text ? `  ${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+  return text ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
 }
 
 export type SnapshotScope = 'viewport' | 'full';
@@ -161,16 +161,19 @@ export function buildSnapshot(
 } {
   const { offset = 0, limit = SNAPSHOT_PAGE_SIZE, scope = 'viewport', root } = opts;
   const entries: SnapshotEntry[] = [];
+  const viewPos = makeViewPos();
   const push = (el: Element, depth: number, line: string): void => {
     entries.push({ depth, line, el, pos: scope === 'viewport' && !root ? viewPos(el) : 'in' });
   };
   visited = 0;
 
+  // depth = OUTLINE depth (printed ancestors), not DOM depth: an unprinted wrapper adds no indent,
+  // so indentation stays cheap and scope/budget parentage is exact (D61 dogfood fix)
   const walkChildren = (el: Element, depth: number, suppress: boolean): void => {
     // open shadow roots render the component (R1: same scope the locator searches);
     // slotted light children are still reached via el.children
-    if (el.shadowRoot) for (const child of el.shadowRoot.children) walk(child, depth + 1, suppress);
-    for (const child of el.children) walk(child, depth + 1, suppress);
+    if (el.shadowRoot) for (const child of el.shadowRoot.children) walk(child, depth, suppress);
+    for (const child of el.children) walk(child, depth, suppress);
   };
 
   const walk = (el: Element, depth: number, suppressText = false): void => {
@@ -181,6 +184,10 @@ export function buildSnapshot(
     if (SKIP_TAGS.has(tag) || !isVisible(el)) return;
 
     if (tag === 'iframe' || tag === 'frame') {
+      // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)
+      const r = el.getBoundingClientRect();
+      const transparent = typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true });
+      if (transparent || r.width <= 2 || r.height <= 2) return;
       push(el, depth, formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
       return;
     }
@@ -188,7 +195,7 @@ export function buildSnapshot(
     if (isInteractiveEl(el)) {
       const { line, suppressChildren } = formatInteractiveLine(el, tag, depth, config);
       push(el, depth, line);
-      walkChildren(el, depth, suppressChildren);
+      walkChildren(el, depth + 1, suppressChildren);
       return;
     }
 
@@ -196,7 +203,7 @@ export function buildSnapshot(
     if (shouldSkipEmptyLeaf(el, tag, text, suppressText)) return;
     const line = formatNonInteractiveLine(el, tag, depth, text, config.sensitivePatterns);
     if (line) push(el, depth, line);
-    walkChildren(el, depth, suppressText);
+    walkChildren(el, line ? depth + 1 : depth, suppressText);
   };
 
   walk(root ?? document.body, 0);

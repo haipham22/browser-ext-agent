@@ -19,6 +19,7 @@ import {
 } from './peer-client.js';
 import { agentGuide } from './mcp/agent-guide.js';
 import { registerTools } from './mcp/tools.js';
+import { sessionTag } from './mcp/tool-helpers.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
 import { loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
@@ -121,7 +122,7 @@ const mcpHttp = cfg.http
       onSession: (event, s) =>
         event === 'open'
           ? log.info('agent connected', { via: 'http', session: s.id.slice(0, 8), from: s.remote })
-          : (removeInbox(s.id), log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox dies with the session (D53)
+          : (removeInbox(s.id), transport.ws?.endSession(sessionTag(s.id)), log.info('agent disconnected', { session: s.id.slice(0, 8) })), // its staging inbox and tab claims die with the session (D53, D70)
     })
   : undefined;
 
@@ -263,6 +264,9 @@ function showBanner(): void {
 }
 
 // graceful shutdown (CONVENTIONS §6): stop accepting new work, close resources last
+// a browser_script that leaves a promise rejected must not take the server down (D73);
+// only the type is logged — stringifying a script's value could run its own toString
+process.on('unhandledRejection', (reason) => log.error('unhandled rejection — server keeps running', { type: typeof reason }));
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 // D60: stdio mode only — when the MCP client goes away its pipe closes; without

@@ -36,6 +36,13 @@ last_reviewed: "2026-12-21"
 | R17 | MCP `instructions`: version-matched agent guide (`mcp/agent-guide.ts`, 30 lines) | D66 |
 | R18 | Store gate in CI before the `cws` job (`scripts/check-store-bundle.mjs` + pinned storecheck 0.1.0), readable unminified extension output, zod Function sinks shipped inert `[next-ext]` | D67 |
 | R20 | Dismissed "is being debugged" banner → `DEBUGGER_DISMISSED`, no silent re-attach until the user toggles the extension `[next-ext]` | D69 |
+| R11 | Popup token field reflects D59: "Token (optional)", placeholder "Only if the server runs with --token" `[next-ext]` | D59 |
+| R19 | Tab ownership per MCP session: first page/tab change claims the tab, other sessions refused `TAB_OWNED` (reads open), released on session close / tab close / 60 s idle `[next-ext]` | D70 |
+| R21 | `expect` on `browser_type` (submit returns the new URL) `[next-ext]` | D72 |
+| R22 | Strict scenario steps (unknown keys refused up front) | D72 |
+| R23 | Viewport scope clips by scroll containers; unrendered content (closed `<details>`) leaves snapshots `[next-ext]` | D72 |
+| R24 | Web-component roles (`sl-button` → button), host + inner control count once `[next-ext]` | D72 |
+| R25 | Tool list trimmed: target/expect rules once (browser_click + instructions) | D72 |
 
 ## 2. Backlog
 
@@ -44,8 +51,8 @@ check this list before every extension release and clear the tag once shipped.
 
 | Item | What | Why | Tag |
 |---|---|---|---|
-| R11 | Popup token field reflects D59: label "Token (optional)", placeholder "Only if the server runs with --token" (`packages/extension/popup/popup.html:84-85`); keep the 4001 "server rejected the token" message | Server token is off by default since D59 (server 0.5.0); the popup still says "Paste token from server banner", which no longer prints one by default | `[next-ext]` |
-| R19 | Tab ownership per MCP session (HTTP mode) — **blocked by D25** (one active tab for all sessions makes ownership a refusal ping-pong); revisit with background-tab mode, see D68 | Two HTTP sessions can drive the same tab | `[next-ext]` |
+| R26 | Viewport outline skips content covered by an overlay (open drawer / modal) — sample the centre point of on-screen interactive lines | Dogfood (user-mobile): GitHub drawer left ~60 covered lines, the next click hit ELEMENT_OBSCURED | `[next-ext]` |
+| R27 | `browser_frames` hung once (30 s) on tinhte.vn after a find; trim ad-tracking URLs in its output | Dogfood (user-mobile), 1 of 3 runs | `[next-ext]` |
 
 ## 3. Not taking from upstream
 

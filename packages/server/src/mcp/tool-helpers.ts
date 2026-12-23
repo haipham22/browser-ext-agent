@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { ACTION_EVIDENCE, ExtAgentError, actionEvidence } from '@haipham22/browser-ext-agent-shared';
 
 import { codeOf } from './scenario-runner.js';
@@ -34,10 +36,9 @@ export interface SnapshotResult {
 }
 
 /** Pagination footer — tells the agent which offset to request next. */
-export function snapshotFooter(s: SnapshotResult): string {
+export function snapshotFooter(s: SnapshotResult, offset = 0): string {
   if (!s.total || !s.nextOffset) return '';
-  const shown = s.nextOffset;
-  return `\n\n(page 1-${shown} of ${s.total} entries — next page: browser_snapshot {offset: ${shown}})`;
+  return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {scope: "full", offset: ${s.nextOffset}})`;
 }
 
 /** Auto-append snapshot after navigate/click/type (D11) — gives agent an observe->act loop. */
@@ -63,15 +64,25 @@ export async function withSnapshot(
 
 /** Per-call ctx: every command of one tool call carries that call's abort signal (R4) + session id. */
 export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: string }): ToolCtx {
+  // HTTP sessions tag their commands so the extension can keep one session's tab out of another's hands (R19, D70)
+  const session = extra.sessionId ? sessionTag(extra.sessionId) : undefined;
   return {
     ...base,
     sessionId: extra.sessionId,
-    send: (action, params, opts) => base.send(action, params, { signal: extra.signal, ...opts }),
+    send: (action, params, opts) => base.send(action, session ? { ...params, session } : params, { signal: extra.signal, ...opts }),
   };
 }
 
+/** Short, stable id the extension sees for an MCP session — the full session id never leaves the server. */
+export function sessionTag(sessionId: string): string {
+  return createHash('sha256').update(sessionId).digest('hex').slice(0, 12);
+}
+
+/** R25: the full rules live once, in browser_click (and the MCP instructions) — the tool list was ~30k chars. */
+export const TARGET_SEE_CLICK = 'Element: ref or target, same rules as browser_click.';
+
 export const TARGET_HELP =
-  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). An action error ends with [evidence: NOT_DISPATCHED] (nothing reached the page, safe to retry) or [evidence: DISPATCHED_UNCONFIRMED] (inspect before repeating).';
+  'Element: pass ref (from the last snapshot) OR target. target survives re-snapshots: {role, name} as shown in a snapshot line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}), and/or {text}, or {selector: CSS}; exact:false = case-insensitive substring. Several matches -> AMBIGUOUS_TARGET listing refs (never picks one). exact defaults to true. An action error carries [evidence: NOT_DISPATCHED] (nothing reached the page, safe to retry) or [evidence: DISPATCHED_UNCONFIRMED] (inspect before repeating).';
 
 /** Exactly one of ref / target (R1). */
 export function elementParams(ref: string | undefined, target: unknown): Record<string, unknown> {

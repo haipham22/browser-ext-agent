@@ -27,3 +27,5 @@ last_reviewed: "2026-12-18"
 | Send internal `apply_config` / `cancel` via scenario or tool | Deny (`INVALID_PARAMS`) | Deny (`INVALID_PARAMS`) | Deny |
 | Save scenario with literal secret into password/OTP field | Deny (`SCENARIO_SECRET_VALUE`) | Deny (`SCENARIO_SECRET_VALUE`) | Deny |
 | Read/unstage files outside own session inbox | Deny (`ATTACH_REFUSED`) | Deny (`ATTACH_REFUSED`) | Deny |
+| Change a tab another HTTP session claimed (D70) | Deny (`TAB_OWNED`) | Deny (`TAB_OWNED`) | Deny |
+| Read (snapshot / find) a tab another session claimed | Allow | Allow | Deny |

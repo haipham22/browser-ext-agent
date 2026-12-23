@@ -135,7 +135,7 @@ export async function typeInto(
   const ref = registerRef(el);
   const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
   const editor = isField ? null : editableRoot(el);
-  if (!isField && !editor) throw new Error('ELEMENT_NOT_FOUND: ref is not an editable field');
+  if (!isField && !editor) throw new Error('INVALID_PARAMS: the element is not an editable field (input, textarea or contenteditable) — not performed');
 
   const got = isField ? await writeFieldValue(el, text) : await writeEditorValue(editor!, text);
   const verdict = verifyTyped(text, got, isField ? 'field' : 'editor');

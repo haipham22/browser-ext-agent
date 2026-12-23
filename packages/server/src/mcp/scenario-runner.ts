@@ -94,7 +94,8 @@ async function runExtract(ctx: ToolCtx, o: RunOptions): Promise<string | null> {
 export async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEndState, reason: string | undefined): Promise<void> {
   if (!runId) return;
   try {
-    await ctx.send('run_end', { runId, state, reason });
+    // not under the call's abort signal: an aborted run must still be closed in the journal (dogfood: stayed "running")
+    await ctx.send('run_end', { runId, state, reason }, { signal: undefined });
   } catch (e) {
     // expected when the connection is what broke the run; the extension marked it interrupted itself
     log.warn('run_end not recorded', { runId, error: errText(e) });
@@ -144,8 +145,5 @@ export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOption
   const failedAt = results.findIndex((r) => !r.ok) + 1;
   const status = formatRunStatus(state, steps.length, lastConfirmed, failedAt, reason);
   return JSON.stringify(
-    { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (extension predates R9)', results, extracted },
-    null,
-    1,
-  );
+    { status, state, lastConfirmedStep: lastConfirmed, runId: runId ?? 'not journaled (extension predates R9)', results, extracted });
 }
