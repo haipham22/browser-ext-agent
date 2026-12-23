@@ -60,7 +60,10 @@ describe('readAttachments (D52 allowlist mode)', () => {
   });
 
   it('withAttachments swaps paths for contents and drops agent-given files', async () => {
-    const p = await withAttachments({ paths: ['a.png'], target: { selector: 'x' }, files: [{ name: 'evil', mime: 'x', b64: 'zz' }] }, [allowed]);
+    const p = await withAttachments(
+      { paths: ['a.png'], target: { selector: 'x' }, files: [{ name: 'evil', mime: 'x', b64: 'zz' }] },
+      [allowed],
+    );
     expect(p).toEqual({ target: { selector: 'x' }, files: [{ name: 'a.png', mime: 'image/png', b64: 'AQID' }] });
     expect(await code(withAttachments({ paths: 'a.png' }, [allowed]))).toBe('INVALID_PARAMS');
   });
@@ -70,9 +73,9 @@ describe('staging mode (D53 inbox)', () => {
   let inbox: string;
   let other: string;
 
-  beforeEach(async () => {
-    inbox = await ensureInbox(randomUUID());
-    other = await ensureInbox(randomUUID());
+  beforeEach(() => {
+    inbox = ensureInbox(randomUUID());
+    other = ensureInbox(randomUUID());
     writeFileSync(join(inbox, 'a.png'), Buffer.from([1, 2, 3]));
     writeFileSync(join(other, 'theirs.png'), 'nope');
   });
@@ -89,7 +92,9 @@ describe('staging mode (D53 inbox)', () => {
 
   it('cannot reach another session inbox or the parent root', async () => {
     expect(await code(readAttachments([join(other, 'theirs.png')], [inbox]))).toBe('ATTACH_REFUSED');
-    expect(await code(readAttachments(['../' + other.split('/').pop() + '/theirs.png'], [inbox]))).toBe('ATTACH_REFUSED');
+    expect(await code(readAttachments(['../' + other.split('/').pop() + '/theirs.png'], [inbox]))).toBe(
+      'ATTACH_REFUSED',
+    );
     expect(await code(readAttachments([STAGE_ROOT], [inbox]))).toBe('ATTACH_REFUSED');
   });
 
@@ -108,7 +113,7 @@ describe('staging mode (D53 inbox)', () => {
 });
 
 describe('file-stage inbox lifecycle', () => {
-  it('inboxDirOf is stable per session id and hides it (hashed)', async () => {
+  it('inboxDirOf is stable per session id and hides it (hashed)', () => {
     const id = randomUUID();
     expect(inboxDirOf(id)).toBe(inboxDirOf(id));
     expect(inboxDirOf(id)).not.toContain(id);
@@ -116,20 +121,20 @@ describe('file-stage inbox lifecycle', () => {
     expect(inboxDirOf().startsWith(STAGE_ROOT + '/')).toBe(true);
   });
 
-  it('ensureInbox creates the dir, removeInbox deletes it', async () => {
+  it('ensureInbox creates the dir, removeInbox deletes it', () => {
     const id = randomUUID();
-    const dir = await ensureInbox(id);
+    const dir = ensureInbox(id);
     expect(dir).toBe(inboxDirOf(id));
     expect(existsSync(dir)).toBe(true);
     removeInbox(id);
     expect(existsSync(dir)).toBe(false);
   });
 
-  it('sweepStaleInboxes removes inboxes older than the TTL only', async () => {
+  it('sweepStaleInboxes removes inboxes older than the TTL only', () => {
     const fresh = randomUUID();
     const stale = randomUUID();
-    await ensureInbox(fresh);
-    const staleDir = await ensureInbox(stale);
+    ensureInbox(fresh);
+    const staleDir = ensureInbox(stale);
     const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
     utimesSync(staleDir, old, old);
     sweepStaleInboxes();

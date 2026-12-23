@@ -9,8 +9,21 @@ const cfg = { blockedSelectors: [], sensitivePatterns: [] };
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  vi.spyOn(window, 'getComputedStyle').mockReturnValue({ display: 'block', visibility: 'visible' } as CSSStyleDeclaration);
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 10, y: 10, width: 120, height: 24, top: 10, left: 10, bottom: 34, right: 130, toJSON: () => ({}) } as DOMRect);
+  vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+    display: 'block',
+    visibility: 'visible',
+  } as CSSStyleDeclaration);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 10,
+    y: 10,
+    width: 120,
+    height: 24,
+    top: 10,
+    left: 10,
+    bottom: 34,
+    right: 130,
+    toJSON: () => ({}),
+  });
 });
 
 describe('dogfood round 3', () => {
@@ -55,7 +68,9 @@ describe('dogfood round 3', () => {
 
   it('refuses text longer than maxlength and leaves the field alone', async () => {
     document.body.innerHTML = '<textarea maxlength="5">old</textarea>';
-    await expect(typeInto({ target: { selector: 'textarea' } }, 'too long', false, cfg)).rejects.toThrow(/at most 5 characters.*not performed/);
+    await expect(typeInto({ target: { selector: 'textarea' } }, 'too long', false, cfg)).rejects.toThrow(
+      /at most 5 characters.*not performed/,
+    );
     expect(document.querySelector('textarea')!.value).toBe('old');
   });
 });

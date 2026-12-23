@@ -28,7 +28,8 @@ async function captureVisible(windowId: number, retries = 3): Promise<string> {
   try {
     return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
   } catch (e) {
-    if (retries === 0 || !/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/.test(e instanceof Error ? e.message : String(e))) throw e;
+    if (retries === 0 || !/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/.test(e instanceof Error ? e.message : String(e)))
+      throw e;
     await new Promise((resolve) => setTimeout(resolve, 600));
     return captureVisible(windowId, retries - 1);
   }
@@ -55,7 +56,13 @@ export async function captureOnce(tabId: number): Promise<string> {
     const capture = chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'png' });
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new PageError('COMMAND_TIMEOUT', `background tab ${tabId} rendered no frame in ${BACKGROUND_CAPTURE_MS}ms — tab_select it, then screenshot`)),
+        () =>
+          reject(
+            new PageError(
+              'COMMAND_TIMEOUT',
+              `background tab ${tabId} rendered no frame in ${BACKGROUND_CAPTURE_MS}ms — tab_select it, then screenshot`,
+            ),
+          ),
         BACKGROUND_CAPTURE_MS,
       );
     });

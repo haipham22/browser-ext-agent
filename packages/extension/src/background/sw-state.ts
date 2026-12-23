@@ -84,7 +84,10 @@ export const CDP_MOUSE = 'Input.dispatchMouseEvent';
 export const CDP_EVALUATE = 'Runtime.evaluate';
 
 export class PageError extends Error {
-  constructor(public code: string, public detail: string) {
+  constructor(
+    public code: string,
+    public detail: string,
+  ) {
     // content-script messages often already start with the code — don't print it twice
     super(detail.startsWith(code) ? detail : `${code}: ${detail}`);
   }

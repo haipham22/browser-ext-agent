@@ -88,7 +88,9 @@ export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promis
     ms: Date.now() - start,
     ...(o.el ? { ref: registerRef(o.el) } : {}),
     // hidden/absent also succeed when the target never existed (typo in role/name): say so (dogfood r2)
-    ...((spec.state === 'hidden' || spec.state === 'absent') && (spec.target || spec.ref) ? { matched: matchesNow(spec.ref, spec.target).length } : {}),
+    ...((spec.state === 'hidden' || spec.state === 'absent') && (spec.target || spec.ref)
+      ? { matched: matchesNow(spec.ref, spec.target).length }
+      : {}),
   });
   return new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -102,7 +104,7 @@ export function waitFor(p: Record<string, unknown>, signal: AbortSignal): Promis
         o = observe(spec);
       } catch (e) {
         signal.removeEventListener('abort', onAbort);
-        reject(e);
+        reject(e instanceof Error ? e : new Error(String(e)));
         return;
       }
       if (o.done) {

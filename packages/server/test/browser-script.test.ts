@@ -10,24 +10,30 @@ type Sent = { action: string; params?: Record<string, unknown>; opts?: { timeout
 function fakeCtx(answer: ScriptRunResult | Error, runJournal = true) {
   const sent: Sent[] = [];
   const ctx: ToolCtx = {
-    send: async (action, params, opts) => {
+    send: (action, params, opts) => {
       sent.push({ action, params, opts });
-      if (action === 'run_begin' && !runJournal) throw new ExtAgentError('EXTENSION_OUTDATED', 'no journal');
+      if (action === 'run_begin' && !runJournal)
+        return Promise.reject(new ExtAgentError('EXTENSION_OUTDATED', 'no journal'));
       if (action === 'script_run') {
-        if (answer instanceof Error) throw answer;
-        return { result: answer };
+        if (answer instanceof Error) return Promise.reject(answer);
+        return Promise.resolve({ result: answer });
       }
-      return { result: {} };
+      return Promise.resolve({ result: {} });
     },
     attachDirs: () => [],
-    attachInbox: async () => '/tmp/bea-test-inbox',
+    attachInbox: () => '/tmp/bea-test-inbox',
   };
   return { ctx, sent };
 }
 
 const live = () => new AbortController().signal;
 const run = async (ctx: ToolCtx, code: string, o: Partial<Parameters<typeof runScript>[2]> = {}) =>
-  JSON.parse(await runScript(ctx, code, { signal: live(), ...o }));
+  JSON.parse(await runScript(ctx, code, { signal: live(), ...o })) as {
+    ok: boolean;
+    runId: string;
+    note?: string;
+    error?: string;
+  };
 
 describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
   it('sends ONE script_run with the code, tab, timeout and journal tag; formats the result', async () => {
@@ -35,7 +41,12 @@ describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
     const out = await run(ctx, 'return 1', { tabId: 7, timeoutMs: 5_000 });
     expect(out).toMatchObject({ ok: true, state: 'ok', result: { n: 3 }, trace: ['click ok 5ms'], logs: ['hi'] });
     const s = sent.find((x) => x.action === 'script_run')!;
-    expect(s.params).toMatchObject({ code: 'return 1', tabId: 7, timeoutMs: 5_000, journal: { runId: out.runId, step: 0 } });
+    expect(s.params).toMatchObject({
+      code: 'return 1',
+      tabId: 7,
+      timeoutMs: 5_000,
+      journal: { runId: out.runId, step: 0 },
+    });
     // the server waits a bit longer than the extension's own timeout, so the extension's answer (with its trace) arrives first
     expect(s.opts?.timeoutMs).toBeGreaterThan(5_000);
     expect(sent.map((x) => x.action)).toEqual(['run_begin', 'script_run', 'run_end']);
@@ -49,10 +60,17 @@ describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
   });
 
   it('a script error is "stopped"; an unknown call outcome is "interrupted" with a note', async () => {
-    const stopped = await run(fakeCtx({ ok: false, error: 'boom', calls: 1, trace: ['click FAIL 2ms: x'] }).ctx, 'throw 1');
+    const stopped = await run(
+      fakeCtx({ ok: false, error: 'boom', calls: 1, trace: ['click FAIL 2ms: x'] }).ctx,
+      'throw 1',
+    );
     expect(stopped).toMatchObject({ ok: false, state: 'stopped', error: 'boom' });
     expect(stopped.note).toBeUndefined();
-    const cut = await run(fakeCtx({ ok: false, error: 'timeout', unknownOutcome: 'browser.click outcome unknown', calls: 1, trace: [] }).ctx, 'x');
+    const cut = await run(
+      fakeCtx({ ok: false, error: 'timeout', unknownOutcome: 'browser.click outcome unknown', calls: 1, trace: [] })
+        .ctx,
+      'x',
+    );
     expect(cut).toMatchObject({ state: 'interrupted' });
     expect(cut.note).toMatch(/inspect/);
   });
@@ -69,7 +87,7 @@ describe('R14 browser_script (D76: runs in the extension sandbox)', () => {
     const { ctx, sent } = fakeCtx({ ok: true, calls: 0, trace: [] });
     const ac = new AbortController();
     ac.abort();
-    const out = JSON.parse(await runScript(ctx, 'return 1', { signal: ac.signal }));
+    const out = await run(ctx, 'return 1', { signal: ac.signal });
     expect(out.ok).toBe(false);
     expect(sent.some((x) => x.action === 'script_run')).toBe(false);
   });

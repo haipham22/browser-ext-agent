@@ -12,19 +12,22 @@ async function connect(snapshot: () => unknown) {
   const sent: Sent[] = [];
   const server = new McpServer({ name: 't', version: '0' });
   registerTools(server, {
-    send: async (action, params) => {
+    send: (action, params) => {
       sent.push({ action, params });
-      return { result: action === 'snapshot' ? snapshot() : { tabId: 4 } };
+      return Promise.resolve({ result: action === 'snapshot' ? snapshot() : { tabId: 4 } });
     },
     attachDirs: () => [],
-    attachInbox: async () => '/tmp/x',
+    attachInbox: () => '/tmp/x',
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   const client = new Client({ name: 'c', version: '0' });
   await client.connect(b);
   const call = async (name: string, args: Record<string, unknown>) => {
-    const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: Array<{ text: string }> };
+    const r = (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
     return { isError: r.isError === true, text: r.content[0]!.text };
   };
   return { call, sent };
@@ -37,12 +40,15 @@ describe('browser_snapshot offset', () => {
     expect(sent[0]!.params).toMatchObject({ offset: 20, scope: 'full' });
   });
 
-  it.each([{ scope: 'viewport' }, { ref: 'e1' }, { target: { role: 'main' } }])('is refused with %j, which it cannot page', async (extra) => {
-    const { call, sent } = await connect(() => ({}));
-    const r = await call('browser_snapshot', { offset: 20, ...extra });
-    expect(r).toMatchObject({ isError: true, text: expect.stringContaining('INVALID_PARAMS') });
-    expect(sent).toEqual([]);
-  });
+  it.each([{ scope: 'viewport' }, { ref: 'e1' }, { target: { role: 'main' } }])(
+    'is refused with %j, which it cannot page',
+    async (extra) => {
+      const { call, sent } = await connect(() => ({}));
+      const r = await call('browser_snapshot', { offset: 20, ...extra });
+      expect(r).toMatchObject({ isError: true, text: expect.stringContaining('INVALID_PARAMS') as unknown });
+      expect(sent).toEqual([]);
+    },
+  );
 });
 
 describe('snapshot appended to an action', () => {

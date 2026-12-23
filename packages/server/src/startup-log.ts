@@ -18,7 +18,10 @@ export function pkgVersion(): string {
   if (process.env.SERVER_VERSION) return process.env.SERVER_VERSION;
   for (const rel of ['../../../package.json', '../package.json']) {
     try {
-      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8')) as { name?: string; version?: string };
+      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8')) as {
+        name?: string;
+        version?: string;
+      };
       if (pkg.name === 'browser-ext-agent' && pkg.version) return pkg.version;
     } catch {
       // try the next candidate
@@ -45,10 +48,12 @@ export function onExtensionChange(event: ExtensionEvent, detail?: string): void 
     case 'outdated':
       return log.warn(`extension incompatible: ${detail} — tool calls fail with EXTENSION_OUTDATED until then`);
     case 'forbidden_origin':
-      return log.warn(`refused a WebSocket from origin ${detail} — only the extension (or a local program without Origin) may connect`);
+      return log.warn(
+        `refused a WebSocket from origin ${detail} — only the extension (or a local program without Origin) may connect`,
+      );
     case 'rejected':
       return log.warn(
-        'connection rejected: wrong token — the popup token (or a proxy server\'s --token) must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on',
+        "connection rejected: wrong token — the popup token (or a proxy server's --token) must match this server (startup banner, or ~/.config/browser-ext-agent/token), then toggle off/on",
       );
   }
 }
@@ -57,8 +62,11 @@ export function onExtensionChange(event: ExtensionEvent, detail?: string): void 
 export function logToken(cfg: ServerConfig): void {
   // token off is the default (D59) — web pages still cannot connect (WS Origin check, A1; /mcp refuses Origin)
   if (!cfg.extToken) {
-    if (isLoopback(cfg.host)) return log.info('token off (default) — any local process can drive the browser; pass --token to require one');
-    return log.warn(`token off on ${cfg.host} — anyone who can reach port ${cfg.port} can drive the browser; pass --token to require one`);
+    if (isLoopback(cfg.host))
+      return log.info('token off (default) — any local process can drive the browser; pass --token to require one');
+    return log.warn(
+      `token off on ${cfg.host} — anyone who can reach port ${cfg.port} can drive the browser; pass --token to require one`,
+    );
   }
   const a = cfg.autoToken;
   if (!a) return log.info('token from --token / EXT_TOKEN');

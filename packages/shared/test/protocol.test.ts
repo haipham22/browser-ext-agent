@@ -1,11 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  targetSchema,
-  commandSchema,
-  responseSchema,
-  scenarioSchema,
-  secretConfigSchema,
-} from '../src/index.js';
+import { targetSchema, commandSchema, responseSchema, scenarioSchema, secretConfigSchema } from '../src/index.js';
 import { ExtAgentError, ERROR_CODES } from '../src/errors.js';
 
 describe('commandSchema', () => {
@@ -23,9 +17,7 @@ describe('commandSchema', () => {
     expect(c.params).toEqual({});
   });
   it('rejects unknown action', () => {
-    expect(() =>
-      commandSchema.parse({ id: 'c2', action: 'hack' }),
-    ).toThrow();
+    expect(() => commandSchema.parse({ id: 'c2', action: 'hack' })).toThrow();
   });
 });
 

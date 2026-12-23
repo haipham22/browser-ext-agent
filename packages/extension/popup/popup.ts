@@ -56,7 +56,11 @@ async function refresh(): Promise<void> {
     chrome.storage.session.get([STORAGE_KEYS.CONN_STATUS, STORAGE_KEYS.COMPAT_ISSUE]),
     chrome.storage.local.get(STORAGE_KEYS.ENABLED),
   ]);
-  render(l[STORAGE_KEYS.ENABLED] === true, s[STORAGE_KEYS.CONN_STATUS] as string | undefined, s[STORAGE_KEYS.COMPAT_ISSUE] as string | undefined);
+  render(
+    l[STORAGE_KEYS.ENABLED] === true,
+    s[STORAGE_KEYS.CONN_STATUS] as string | undefined,
+    s[STORAGE_KEYS.COMPAT_ISSUE] as string | undefined,
+  );
 }
 
 async function init(): Promise<void> {
@@ -70,10 +74,10 @@ async function init(): Promise<void> {
   const urlErr = el('url-error');
   const enabledInput = el('enabled') as HTMLInputElement;
 
-  const initialUrl = local[STORAGE_KEYS.SERVER_URL] ?? DEFAULT_URL;
+  const initialUrl = (local[STORAGE_KEYS.SERVER_URL] as string | undefined) ?? DEFAULT_URL;
   urlInput.value = initialUrl;
   urlInput.title = initialUrl;
-  tokenInput.value = local[STORAGE_KEYS.EXT_TOKEN] ?? '';
+  tokenInput.value = (local[STORAGE_KEYS.EXT_TOKEN] as string | undefined) ?? '';
 
   await refresh();
   chrome.storage.session.onChanged.addListener(() => void refresh());
@@ -108,8 +112,8 @@ async function init(): Promise<void> {
 
   // toggle = single consent gesture: save server-url/token before connecting;
   // sendMessage -> SW syncConnection (storage change alone does not trigger SW)
-  enabledInput.addEventListener('change', async (ev) => {
-    const on = (ev.target as HTMLInputElement).checked;
+  const toggleConnection = async (): Promise<void> => {
+    const on = enabledInput.checked;
     if (on && !(await save(false))) {
       enabledInput.checked = false;
       return;
@@ -117,7 +121,8 @@ async function init(): Promise<void> {
     await chrome.storage.local.set({ [STORAGE_KEYS.ENABLED]: on });
     await chrome.runtime.sendMessage({ type: 'popup_enabled_changed' });
     render(on, undefined);
-  });
+  };
+  enabledInput.addEventListener('change', () => void toggleConnection());
 }
 
 // side panel with every agent command (D32). sidePanel.open() must be called

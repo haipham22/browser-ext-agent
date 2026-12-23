@@ -8,14 +8,24 @@ export const EXPECT_KINDS = ['navigation', 'popup'] as const;
 export type ExpectKind = (typeof EXPECT_KINDS)[number];
 export const DEFAULT_EXPECT_MS = 10_000;
 
-export type TabInfo = { id?: number; url?: string; title?: string; status?: string; openerTabId?: number; pendingUrl?: string };
-type Listener<A extends unknown[]> = { addListener(fn: (...a: A) => void): void; removeListener(fn: (...a: A) => void): void };
+export type TabInfo = {
+  id?: number;
+  url?: string;
+  title?: string;
+  status?: string;
+  openerTabId?: number;
+  pendingUrl?: string;
+};
+type Listener<A extends unknown[]> = {
+  addListener(fn: (...a: A) => void): void;
+  removeListener(fn: (...a: A) => void): void;
+};
 
 export interface ExpectDeps {
   get(tabId: number): Promise<TabInfo>;
   onUpdated: Listener<[number, { status?: string; url?: string }, TabInfo]>;
   onCreated: Listener<[TabInfo]>;
-  isBlocked(url: string): boolean;
+  isBlocked: (url: string) => boolean;
   /** true when the page in tabId opened this tab */
   openedBy(tab: TabInfo, tabId: number): boolean;
   /** PageError factory — keeps the module free of the SW's error class */
@@ -57,7 +67,12 @@ export function armExpect(
       }
       dispose();
       const what = kind === 'popup' && watched === null ? 'no new tab opened' : `the ${kind} did not finish loading`;
-      reject(deps.fail('WAIT_TIMEOUT', `expect ${kind}: ${what} within ${timeoutMs}ms — the action WAS dispatched; do not repeat it, inspect the page/tabs first`));
+      reject(
+        deps.fail(
+          'WAIT_TIMEOUT',
+          `expect ${kind}: ${what} within ${timeoutMs}ms — the action WAS dispatched; do not repeat it, inspect the page/tabs first`,
+        ),
+      );
     }, timeoutMs);
     cleanups.push(() => clearTimeout(timer));
     const finish = (id: number, final = false): void => {
@@ -76,7 +91,12 @@ export function armExpect(
         },
         (e: unknown) => {
           dispose();
-          reject(deps.fail('WAIT_TIMEOUT', `expect ${kind}: tab ${id} vanished (${e instanceof Error ? e.message : String(e)})`));
+          reject(
+            deps.fail(
+              'WAIT_TIMEOUT',
+              `expect ${kind}: tab ${id} vanished (${e instanceof Error ? e.message : String(e)})`,
+            ),
+          );
         },
       );
     };

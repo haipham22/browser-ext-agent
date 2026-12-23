@@ -48,7 +48,7 @@ export function sweepStaleInboxes(): void {
 }
 
 /** Create the session's inbox (and the root) if missing; returns its path. Never throws on sweep races. */
-export async function ensureInbox(sessionId?: string): Promise<string> {
+export function ensureInbox(sessionId?: string): string {
   sweepStaleInboxes();
   const dir = inboxDirOf(sessionId);
   mkdirSync(dir, { recursive: true });

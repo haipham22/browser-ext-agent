@@ -49,15 +49,20 @@ const isFileInput = (el: Element): el is HTMLInputElement => el instanceof HTMLI
 
 function setInputFiles(el: Element, dt: DataTransfer): void {
   if (!isFileInput(el)) {
-    throw new Error(`INVALID_PARAMS: <${el.tagName.toLowerCase()}> is not an <input type=file> — use mode paste or drop`);
+    throw new Error(
+      `INVALID_PARAMS: <${el.tagName.toLowerCase()}> is not an <input type=file> — use mode paste or drop`,
+    );
   }
   if (el.disabled) throw new Error('ELEMENT_DISABLED: the file input is disabled — not performed');
-  if (dt.files.length > 1 && !el.multiple) throw new Error('INVALID_PARAMS: several files given but the input takes one');
+  if (dt.files.length > 1 && !el.multiple)
+    throw new Error('INVALID_PARAMS: several files given but the input takes one');
   el.files = dt.files;
   el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
   el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   if (el.files?.length !== dt.files.length) {
-    throw new Error('STATE_VERIFY_FAILED: the input does not hold the files after the change — inspect before retrying');
+    throw new Error(
+      'STATE_VERIFY_FAILED: the input does not hold the files after the change — inspect before retrying',
+    );
   }
 }
 

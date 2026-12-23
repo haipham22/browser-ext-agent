@@ -1,9 +1,4 @@
-import {
-  isSensitiveInput,
-  maskInputValue,
-  redactText,
-  matchesBlockedSelector,
-} from './redact.js';
+import { isSensitiveInput, maskInputValue, redactText, matchesBlockedSelector } from './redact.js';
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 import { registerRef } from './refs.js';
 import { applyBudget, makeViewPos, sideLines, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
@@ -93,11 +88,14 @@ function shouldSkipEmptyLeaf(el: Element, tag: string, text: string, suppressTex
   return !STRUCTURAL_TAGS.has(tag) && !TEXT_TAGS.has(tag) && !TEXT_LEAF_TAGS.has(tag);
 }
 
-const inputHoldsText = (el: HTMLInputElement): boolean => !BUTTON_INPUT_TYPES.has(el.type) && el.type !== 'checkbox' && el.type !== 'radio';
+const inputHoldsText = (el: HTMLInputElement): boolean =>
+  !BUTTON_INPUT_TYPES.has(el.type) && el.type !== 'checkbox' && el.type !== 'radio';
 
 function selectedState(el: HTMLSelectElement): string {
   // the chosen option is page text, not something the user typed — show it so a form can be verified (R33)
-  const chosen = Array.from(el.selectedOptions).map((o) => oneLine(o.label || o.text)).filter(Boolean);
+  const chosen = Array.from(el.selectedOptions)
+    .map((o) => oneLine(o.label || o.text))
+    .filter(Boolean);
   const quoted = chosen.map((c) => `"${c.slice(0, 40)}"`).join(', ');
   return quoted ? ` (selected: ${quoted})` : '';
 }
@@ -125,14 +123,22 @@ function availability(el: Element): string {
   return isText && el.readOnly ? ' (read-only)' : '';
 }
 
-function formatInteractiveLine(el: Element, depth: number, config: SnapshotConfig): { line: string; suppressChildren: boolean } {
+function formatInteractiveLine(
+  el: Element,
+  depth: number,
+  config: SnapshotConfig,
+): { line: string; suppressChildren: boolean } {
   const ref = registerRef(el);
   const name = accessibleName(el);
   const label = name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : '';
-  const masked = el instanceof HTMLInputElement && (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors));
+  const masked =
+    el instanceof HTMLInputElement && (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors));
   // role + label are page text, not the secret — a masked field keeps them so the agent can target it
   const state = (masked ? ' [masked sensitive field]' : controlState(el, config.blockedSelectors)) + availability(el);
-  return { line: `${'  '.repeat(depth)}- [ref=${ref}] ${ariaRole(el)}${label}${state}`, suppressChildren: !masked && !!name };
+  return {
+    line: `${'  '.repeat(depth)}- [ref=${ref}] ${ariaRole(el)}${label}${state}`,
+    suppressChildren: !masked && !!name,
+  };
 }
 
 function formatStructuralLine(el: Element, tag: string, pad: string): string {
@@ -226,7 +232,8 @@ function viewportSnapshot(entries: SnapshotEntry[], limit: number): Snapshot {
   if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
   if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
   lines.push(...sideLines(side));
-  if (covered) lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
+  if (covered)
+    lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
   return {
     outline: lines.join('\n'),
     total: entries.length,

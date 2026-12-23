@@ -7,7 +7,8 @@
  */
 const HAS_PORT = /:\d+$/;
 // 0.0.0.0 and [::] reach the same local services as 127.0.0.1
-const LOOPBACK = /^(localhost|0\.0\.0\.0|\[::\]|127(\.\d{1,3}){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(\.\d{1,3}){3}\])$/;
+const LOOPBACK =
+  /^(localhost|0\.0\.0\.0|\[::\]|127(\.\d{1,3}){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(\.\d{1,3}){3}\])$/;
 
 /** "example.org." and "EXAMPLE.org" are example.org; every loopback spelling is one host (dogfood: rule bypasses). */
 function canonHost(host: string): string {

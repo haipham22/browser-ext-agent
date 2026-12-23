@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import {
-  secretConfigSchema,
-  type SecretConfig,
-} from '@haipham22/browser-ext-agent-shared';
+import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import { log } from './log.js';
 
 export const DEFAULT_SECRET_CONFIG: SecretConfig = {
@@ -23,7 +20,7 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
 export function loadSecretConfig(path?: string): SecretConfig {
   if (!path) return DEFAULT_SECRET_CONFIG;
   try {
-    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
     const user = secretConfigSchema.parse(raw);
     return {
       blockedDomains: [...DEFAULT_SECRET_CONFIG.blockedDomains, ...user.blockedDomains],

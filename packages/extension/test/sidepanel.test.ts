@@ -9,16 +9,35 @@ type Listener = (changes: Record<string, { newValue?: unknown }>) => void;
 function area(data: Values) {
   const listeners: Listener[] = [];
   return {
-    get: async (keys: string | string[]) => Object.fromEntries([keys].flat().filter((k) => k in data).map((k) => [k, data[k]])),
-    set: async (values: Values) => {
+    get: (keys: string | string[]) =>
+      Promise.resolve(
+        Object.fromEntries(
+          [keys]
+            .flat()
+            .filter((k) => k in data)
+            .map((k) => [k, data[k]]),
+        ),
+      ),
+    set: (values: Values) => {
       Object.assign(data, values);
-      for (const fn of listeners) fn(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])));
+      for (const fn of listeners)
+        fn(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])));
+      return Promise.resolve();
     },
     onChanged: { addListener: (fn: Listener) => void listeners.push(fn) },
   };
 }
 
-const row = (id: string, action: string, target: string) => ({ id, ts: 1, kind: 'command', action, target, status: 'ok', ms: 3, params: { a: 1 } });
+const row = (id: string, action: string, target: string) => ({
+  id,
+  ts: 1,
+  kind: 'command',
+  action,
+  target,
+  status: 'ok',
+  ms: 3,
+  params: { a: 1 },
+});
 const rows = [row('r1', 'click', 'Save (button)'), row('r2', 'navigate', 'a.example/')];
 const local = area({ enabled: true, scenarios: { one: { name: 'one', description: 'd', params: {}, steps: [{}] } } });
 const session = area({ connStatus: 'connected', activityLog: rows });
@@ -29,13 +48,19 @@ const settled = () => new Promise((r) => setTimeout(r, 0));
 
 beforeAll(async () => {
   document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)![1]!.replace(/<script[\s\S]*?<\/script>/, '');
-  vi.stubGlobal('chrome', { storage: { local, session }, runtime: { sendMessage: async (m: unknown) => sent.push(m) } });
+  vi.stubGlobal('chrome', {
+    storage: { local, session },
+    runtime: { sendMessage: (m: unknown) => Promise.resolve(sent.push(m)) },
+  });
   await import('../sidepanel/sidepanel.js');
 });
 
 describe('side panel', () => {
   it('lists commands newest first, and one-step scenarios in the singular', () => {
-    expect([...document.querySelectorAll('#list .action')].map((x) => x.textContent)).toEqual(['browser_navigate', 'browser_click']);
+    expect([...document.querySelectorAll('#list .action')].map((x) => x.textContent)).toEqual([
+      'browser_navigate',
+      'browser_click',
+    ]);
     expect(el('count').textContent).toBe('(2)');
     expect(document.querySelector('.scen .meta')!.textContent).toBe('1 step');
     expect(el('conn').hidden).toBe(true);
@@ -73,7 +98,10 @@ describe('side panel', () => {
   });
 
   it('does not rebuild the rows while text in them is selected', async () => {
-    const selection = vi.spyOn(document, 'getSelection').mockReturnValue({ isCollapsed: false, anchorNode: el('list').querySelector('.action')!.firstChild } as unknown as Selection);
+    const selection = vi.spyOn(document, 'getSelection').mockReturnValue({
+      isCollapsed: false,
+      anchorNode: el('list').querySelector('.action')!.firstChild,
+    } as unknown as Selection);
     await session.set({ activityLog: [...rows, row('r3', 'snapshot', ''), row('r4', 'scroll', 'down')] });
     expect(document.querySelector('li[data-id="r4"]')).toBeNull();
     selection.mockReturnValue({ isCollapsed: true, anchorNode: null } as unknown as Selection);

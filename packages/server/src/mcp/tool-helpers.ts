@@ -25,7 +25,7 @@ export interface ToolCtx {
    * the per-process id inside file-stage.ts stands in for it.
    */
   attachDirs: () => readonly string[];
-  attachInbox: (sessionId?: string) => Promise<string>;
+  attachInbox: (sessionId?: string) => string;
   /** the calling MCP session's id, when the transport provides one (HTTP mode) */
   sessionId?: string;
 }
@@ -46,8 +46,10 @@ const TARGET_KEYS: ReadonlySet<string> = new Set(['role', 'name', 'text', 'selec
 /** `selector: "button"` next to `target` instead of inside it: say where it goes. */
 function misplacedTargetKey(iss: { code?: string; keys?: unknown }): string | undefined {
   if (iss.code !== 'unrecognized_keys' || !Array.isArray(iss.keys)) return undefined;
-  const key = iss.keys.find((k) => TARGET_KEYS.has(String(k)));
-  return key === undefined ? undefined : `Unrecognized key: "${String(key)}" — elements are passed as target: {role, name}, {text} or {selector}`;
+  const key = (iss.keys as string[]).find((k) => TARGET_KEYS.has(k));
+  return key === undefined
+    ? undefined
+    : `Unrecognized key: "${key}" — elements are passed as target: {role, name}, {text} or {selector}`;
 }
 
 /**
@@ -58,13 +60,18 @@ export function strictTools(server: McpServer): void {
   const register = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
   (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (name, config, cb) => {
     const c = config as { inputSchema?: z.ZodRawShape };
-    return register(name, c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema, { error: misplacedTargetKey }) } : config, cb);
+    return register(
+      name,
+      c.inputSchema ? { ...c, inputSchema: z.strictObject(c.inputSchema, { error: misplacedTargetKey }) } : config,
+      cb,
+    );
   };
 }
 
 /** Pagination footer — tells the agent which offset to request next. */
 export function snapshotFooter(s: SnapshotResult, offset = 0): string {
-  if (s.total && !s.nextOffset && offset > 0) return offset < s.total ? `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)` : '';
+  if (s.total && !s.nextOffset && offset > 0)
+    return offset < s.total ? `\n\n(entries ${offset + 1}-${s.total} of ${s.total} — end)` : '';
   if (!s.total || !s.nextOffset) return '';
   return `\n\n(entries ${offset + 1}-${s.nextOffset} of ${s.total} — next page: browser_snapshot {"scope":"full","offset":${s.nextOffset}})`;
 }
@@ -97,7 +104,8 @@ export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: 
   return {
     ...base,
     sessionId: extra.sessionId,
-    send: (action, params, opts) => base.send(action, session ? { ...params, session } : params, { signal: extra.signal, ...opts }),
+    send: (action, params, opts) =>
+      base.send(action, session ? { ...params, session } : params, { signal: extra.signal, ...opts }),
   };
 }
 
@@ -139,6 +147,6 @@ export async function sendAction(
     const ev = code ? actionEvidence(code, raw) : 'DISPATCHED_UNCONFIRMED';
     const tagged = `${raw ? raw + ' ' : ''}[evidence: ${ev} — ${ACTION_EVIDENCE[ev]}]`;
     if (code) throw new ExtAgentError(code, tagged);
-    throw new Error(tagged);
+    throw new Error(tagged, { cause: e });
   }
 }

@@ -12,7 +12,10 @@ const executeScript = vi.fn();
 
 beforeAll(async () => {
   const stub = chromeStub() as { scripting: unknown };
-  vi.stubGlobal('chrome', new Proxy(stub, { get: (t, k) => (k === 'scripting' ? { executeScript } : Reflect.get(t, k)) }));
+  vi.stubGlobal(
+    'chrome',
+    new Proxy(stub, { get: (t, k) => (k === 'scripting' ? { executeScript } : (Reflect.get(t, k) as unknown)) }),
+  );
   const m = await import('../src/background/page-messaging.js');
   frameList = m.frameList;
   timeoutMs = m.FRAME_LIST_TIMEOUT_MS;
@@ -32,7 +35,10 @@ describe('R27 frame list', () => {
       { frameId: 5, result: { url: `${longPath}?t=1`, title: '', name: '' } },
     ]);
     const res = (await frameList(1)) as { frameId: number; url: string }[];
-    expect(executeScript.mock.calls[0]![0]).toMatchObject({ target: { tabId: 1, allFrames: true }, injectImmediately: true });
+    expect(executeScript.mock.calls[0]![0]).toMatchObject({
+      target: { tabId: 1, allFrames: true },
+      injectImmediately: true,
+    });
     expect(res[0]!.url).toBe('https://site.example/page?q=1');
     expect(res[1]!.url).toBe('https://ads.example.net/slot');
     expect(res[2]!.url).toHaveLength(151);

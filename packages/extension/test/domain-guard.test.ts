@@ -6,7 +6,24 @@ const BLOCKED = ['bank.example'];
 
 describe('domain guard (A3)', () => {
   it('every page-touching and tab-targeting action is guarded', () => {
-    for (const a of ['snapshot', 'click', 'type', 'press', 'select_option', 'set_checked', 'scroll', 'wait_for', 'console_logs', 'screenshot', 'eval_js', 'handle_dialog', 'frame_list', 'tab_select', 'tab_close', 'navigate']) {
+    for (const a of [
+      'snapshot',
+      'click',
+      'type',
+      'press',
+      'select_option',
+      'set_checked',
+      'scroll',
+      'wait_for',
+      'console_logs',
+      'screenshot',
+      'eval_js',
+      'handle_dialog',
+      'frame_list',
+      'tab_select',
+      'tab_close',
+      'navigate',
+    ]) {
       expect(DOMAIN_GUARDED_ACTIONS.has(a)).toBe(true);
     }
     // navigate is guarded on the tab it LEAVES only when it names a tabId (guardTab skips a new-tab navigate)
@@ -25,7 +42,9 @@ describe('domain guard (A3)', () => {
   });
 
   it('refuses a tab that is navigating to a blocked url (pendingUrl)', () => {
-    expect(() => assertTabAllowed({ id: 1, url: 'https://ok.example', pendingUrl: 'https://bank.example/' }, BLOCKED)).toThrow();
+    expect(() =>
+      assertTabAllowed({ id: 1, url: 'https://ok.example', pendingUrl: 'https://bank.example/' }, BLOCKED),
+    ).toThrow();
   });
 
   it('allows other tabs, and everything when no domain is blocked', () => {

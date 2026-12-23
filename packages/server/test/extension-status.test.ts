@@ -3,6 +3,7 @@ import { WebSocket } from 'ws';
 
 import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
 import { WsServer } from '../src/ws-server.js';
+import { parseFrame } from './parse-frame.js';
 
 const EXPECTED = () => ({ protocolVersion: 1, minExtensionProtocol: 1, expectedRevision: 'rev-now' });
 let port = 19240;
@@ -21,7 +22,13 @@ async function start(): Promise<WsServer> {
 }
 
 function fail(server: WsServer): Promise<string> {
-  return new Promise((resolve) => server.dispatch({ id: 'c1', action: 'snapshot', params: {} }, () => resolve('ok'), (e) => resolve(e.message)));
+  return new Promise((resolve) =>
+    server.dispatch(
+      { id: 'c1', action: 'snapshot', params: {} },
+      () => resolve('ok'),
+      (e) => resolve(e.message),
+    ),
+  );
 }
 
 describe('extension status the agent and the popup can act on', () => {
@@ -29,7 +36,7 @@ describe('extension status the agent and the popup can act on', () => {
     const server = await start();
     const ext = new WebSocket(`ws://localhost:${port}/`);
     const frames: Array<{ action?: string; params?: { issue?: string } }> = [];
-    ext.on('message', (d) => frames.push(JSON.parse(String(d))));
+    ext.on('message', (d) => frames.push(parseFrame(d)));
     ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame('rev-old', COMMAND_ACTIONS))));
     while (!server.isExtensionConnected) await new Promise((r) => setTimeout(r, 10));
     await new Promise((r) => setTimeout(r, 100));

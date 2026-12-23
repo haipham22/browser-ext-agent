@@ -10,6 +10,7 @@ import { createMcpHttpHandler, MCP_HTTP_PATH } from '../src/mcp-http.js';
 import { registerTools } from '../src/mcp/tools.js';
 import { localExtensionRevision } from '../src/revision.js';
 import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
+import { parseFrame } from './parse-frame.js';
 
 const TOKEN = 'test-token';
 let nextPort = 19765;
@@ -27,7 +28,11 @@ async function start(): Promise<number> {
   const ref: { ws: WsServer | null } = { ws: null };
   const makeServer = () => {
     const s = new McpServer({ name: 'test', version: '0' }, { capabilities: { tools: {} } });
-    registerTools(s, { send: (a, p, o) => makeSendCommand(ref.ws!)(a, p, o), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
+    registerTools(s, {
+      send: (a, p, o) => makeSendCommand(ref.ws!)(a, p, o),
+      attachDirs: () => [],
+      attachInbox: () => '/tmp/bea-test-inbox',
+    });
     return s;
   };
   server = new WsServer(port, 'localhost', TOKEN, 2000, () => {}, createMcpHttpHandler({ token: TOKEN, makeServer }));
@@ -53,9 +58,15 @@ async function fakeExtension(port: number): Promise<WebSocket> {
   // a current build: handshake with the revision this server expects (R7)
   ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame(localExtensionRevision(), COMMAND_ACTIONS))));
   ext.on('message', (data) => {
-    const cmd = JSON.parse(String(data));
+    const cmd = parseFrame(data);
     if (cmd.action === 'tab_list') {
-      ext.send(JSON.stringify({ id: cmd.id, ok: true, result: [{ id: 7, title: 'Example', url: 'https://example.com', active: true }] }));
+      ext.send(
+        JSON.stringify({
+          id: cmd.id,
+          ok: true,
+          result: [{ id: 7, title: 'Example', url: 'https://example.com', active: true }],
+        }),
+      );
     }
   });
   await new Promise((r) => ext.on('open', r));
@@ -66,7 +77,12 @@ const post = (port: number, headers: Record<string, string>, path = '/mcp') =>
   fetch(`http://localhost:${port}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '0' } } }),
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '0' } },
+    }),
   });
 
 describe('MCP over HTTP', () => {
@@ -132,7 +148,7 @@ describe('MCP over HTTP', () => {
       ext.once('error', rej);
     });
     ext.on('message', (data) => {
-      const m = JSON.parse(String(data)) as { action: string; params?: { id?: string } };
+      const m = parseFrame<{ action: string; params?: { id?: string } }>(data);
       if (m.action === 'cancel' && m.params?.id) cancelled.push(m.params.id);
       // deliberately never answer wait_for so it stays in-flight until aborted
     });

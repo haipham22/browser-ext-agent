@@ -10,7 +10,14 @@
  * console. The wrapper is installed when CAPTURE_ATTR appears and removed when
  * it goes away.
  */
-import { CAPTURE_ATTR, LOG_DATASET_KEY, LOG_EVENT, LOG_LEVELS, MAX_LOG_TEXT, type LogLevel } from './console-channel.js';
+import {
+  CAPTURE_ATTR,
+  LOG_DATASET_KEY,
+  LOG_EVENT,
+  LOG_LEVELS,
+  MAX_LOG_TEXT,
+  type LogLevel,
+} from './console-channel.js';
 
 type ConsoleFn = (...args: unknown[]) => void;
 
@@ -45,7 +52,7 @@ const wrappers = new Map<LogLevel, ConsoleFn>();
 function setWrapped(on: boolean): void {
   for (const level of LOG_LEVELS) {
     if (on && !wrappers.has(level)) {
-      const original = console[level] as ConsoleFn;
+      const original = Reflect.get(console, level) as ConsoleFn;
       const wrapper: ConsoleFn = function (this: unknown, ...args: unknown[]) {
         emit(level, fmt(args));
         original.apply(this, args);
@@ -64,7 +71,10 @@ function setWrapped(on: boolean): void {
 
 if (root) {
   setWrapped(capturing());
-  new MutationObserver(() => setWrapped(capturing())).observe(root, { attributes: true, attributeFilter: [CAPTURE_ATTR] });
+  new MutationObserver(() => setWrapped(capturing())).observe(root, {
+    attributes: true,
+    attributeFilter: [CAPTURE_ATTR],
+  });
   window.addEventListener('error', (ev) => emit('error', `${ev.message} (${ev.filename}:${ev.lineno})`));
   window.addEventListener('unhandledrejection', (ev) => emit('error', `unhandledrejection: ${String(ev.reason)}`));
 }

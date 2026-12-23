@@ -10,9 +10,15 @@
   },
   "description": "Agent controls a real browser via MCP: agent -> MCP -> server -> extension -> page",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@vitest/coverage-v8": "^4.1.12",
     "esbuild": "^0.28.1",
-    "storecheck": "0.1.0"
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "storecheck": "0.1.0",
+    "typescript-eslint": "^8.76.0"
   },
   "engines": {
     "node": ">=20"
@@ -31,6 +37,9 @@
   "scripts": {
     "build": "pnpm -r build",
     "dev:server": "pnpm --filter @haipham22/browser-ext-agent dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
     "prepare": "node packages/server/make-bin.mjs",
     "test": "pnpm -r test"
   },

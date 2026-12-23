@@ -169,7 +169,8 @@ function checkStep(s: ScenarioStep, n: number): ScenarioStep {
     throw invalid(`${at}: action not allowed in a saved scenario (allowed: ${SCENARIO_ACTIONS.join(', ')})`);
   }
   // tab ids do not survive a browser restart; the runner passes its own tabId
-  const { tabId: _tabId, ...params } = s.params;
+  const params = { ...s.params };
+  delete params.tabId;
   if ('ref' in params) {
     throw invalid(`${at}: refs die with their snapshot — use target {role, name} / {text} / {selector} instead`);
   }

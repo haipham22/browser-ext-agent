@@ -75,7 +75,7 @@ function readJson(req: IncomingMessage): Promise<unknown> {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch (e) {
-        reject(e);
+        reject(e instanceof Error ? e : new Error(String(e)));
       }
     });
     req.on('error', (e) => {
@@ -156,7 +156,12 @@ export function createMcpHttpHandler(opts: McpHttpOptions): HttpHandler {
     }
     if (!isInitializeRequest(body)) return rpcError(res, 400, 'no session: send initialize first');
     if (sessions.size >= maxSessions) {
-      return rpcError(res, 503, `too many open MCP sessions (${maxSessions}) — close one or wait for idle ones to expire`, { 'retry-after': '60' });
+      return rpcError(
+        res,
+        503,
+        `too many open MCP sessions (${maxSessions}) — close one or wait for idle ones to expire`,
+        { 'retry-after': '60' },
+      );
     }
     const t: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,

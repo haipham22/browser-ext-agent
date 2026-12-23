@@ -18,13 +18,19 @@ describe('debugger pool (R6)', () => {
     expect(detach).not.toHaveBeenCalled();
     r2();
     expect(detach).toHaveBeenCalledTimes(1);
-    await (await pool.acquire(1))();
+    (await pool.acquire(1))();
     expect(attach).toHaveBeenCalledTimes(2);
   });
 
   it('a failed attach is not cached', async () => {
     let fail = true;
-    const pool = createDebuggerPool({ attach: async () => { if (fail) throw new Error('nope'); }, detach: async () => {} });
+    const pool = createDebuggerPool({
+      attach: () => {
+        if (fail) return Promise.reject(new Error('nope'));
+        return Promise.resolve();
+      },
+      detach: async () => {},
+    });
     await expect(pool.acquire(1)).rejects.toThrow('nope');
     fail = false;
     expect(typeof (await pool.acquire(1))).toBe('function');
@@ -61,9 +67,10 @@ function armSetup() {
   let listener: ((tabId: number, method: string, params: unknown) => void) | null = null;
   const release = vi.fn();
   const arms = createDialogArms({
-    acquire: async () => release,
-    send: async (_t, method, params) => {
+    acquire: () => Promise.resolve(release),
+    send: (_t, method, params) => {
       sent.push([method, params]);
+      return Promise.resolve();
     },
     onEvent: (fn) => {
       listener = fn;
@@ -73,7 +80,12 @@ function armSetup() {
     },
     now: () => 100,
   });
-  return { arms, sent, release, fire: (tabId: number, params: unknown) => listener?.(tabId, 'Page.javascriptDialogOpening', params) };
+  return {
+    arms,
+    sent,
+    release,
+    fire: (tabId: number, params: unknown) => listener?.(tabId, 'Page.javascriptDialogOpening', params),
+  };
 }
 
 describe('dialog arms (R6)', () => {

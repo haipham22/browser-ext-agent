@@ -9,10 +9,23 @@ import { WsServer, wsOriginAllowed, wsTokenOk } from '../src/ws-server.js';
 import { makeSendCommand } from '../src/bridge.js';
 import { runSteps } from '../src/mcp/scenario-tools.js';
 import { evalTool, registerTools, type ToolCtx } from '../src/mcp/tools.js';
-import { CLOSE_BAD_TOKEN, createPeerClient, nextAttemptDelay, ownerDialHost, peerUrl, MAX_PROXY_FAILURES } from '../src/peer-client.js';
+import {
+  CLOSE_BAD_TOKEN,
+  createPeerClient,
+  nextAttemptDelay,
+  ownerDialHost,
+  peerUrl,
+  MAX_PROXY_FAILURES,
+} from '../src/peer-client.js';
 import { createMcpHttpHandler } from '../src/mcp-http.js';
 import { buildBanner } from '../src/banner.js';
-import { COMMAND_ACTIONS, ExtAgentError, capabilitiesFrame, scenarioStepSchema } from '@haipham22/browser-ext-agent-shared';
+import {
+  COMMAND_ACTIONS,
+  ExtAgentError,
+  capabilitiesFrame,
+  scenarioStepSchema,
+} from '@haipham22/browser-ext-agent-shared';
+import { parseFrame } from './parse-frame.js';
 
 const EXPECTED = () => ({ protocolVersion: 1, minExtensionProtocol: 1, expectedRevision: 'rev-now' });
 let nextPort = 18965;
@@ -93,7 +106,15 @@ describe('A2 — internal frames never come from outside', () => {
   });
 
   it('scenario step schema refuses apply_config / cancel / run_* / scenario_*', () => {
-    for (const action of ['apply_config', 'cancel', 'run_begin', 'run_end', 'run_list', 'scenario_save', 'scenario_delete']) {
+    for (const action of [
+      'apply_config',
+      'cancel',
+      'run_begin',
+      'run_end',
+      'run_list',
+      'scenario_save',
+      'scenario_delete',
+    ]) {
       expect(scenarioStepSchema.safeParse({ action, params: {} }).success).toBe(false);
     }
     expect(scenarioStepSchema.safeParse({ action: 'click', params: {} }).success).toBe(true);
@@ -104,7 +125,7 @@ describe('A2 — internal frames never come from outside', () => {
     const ext = new WebSocket(`ws://localhost:${port}`);
     const frames: Array<{ id: string; action: string; params: Record<string, unknown> }> = [];
     ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame('rev-now', COMMAND_ACTIONS))));
-    ext.on('message', (d) => frames.push(JSON.parse(String(d))));
+    ext.on('message', (d) => frames.push(parseFrame(d)));
     await new Promise((r) => ext.on('open', r));
     const send = makeSendCommand(ws!);
     const mine = send('wait_for', { text: 'x' }).catch((e: Error) => e);
@@ -128,17 +149,24 @@ describe('B1 — runSteps keeps a step tabId', () => {
   it('tab_select {tabId:5} without a run-wide tabId reaches the extension with 5', async () => {
     const sent: Array<[string, Record<string, unknown>]> = [];
     const ctx = {
-      send: async (action: string, params: Record<string, unknown>) => {
+      send: (action: string, params: Record<string, unknown>) => {
         sent.push([action, params]);
-        if (action === 'run_begin' || action === 'run_end') return { id: 'x', ok: true };
-        return { id: 'x', ok: true, result: {} };
+        if (action === 'run_begin' || action === 'run_end') return Promise.resolve({ id: 'x', ok: true });
+        return Promise.resolve({ id: 'x', ok: true, result: {} });
       },
       attachDirs: () => [],
-      attachInbox: async () => '/tmp/bea-test-inbox',
+      attachInbox: () => '/tmp/bea-test-inbox',
     } as unknown as ToolCtx;
-    await runSteps(ctx, [{ action: 'tab_select', params: { tabId: 5 } }, { action: 'snapshot', params: {} }], {
-      signal: new AbortController().signal,
-    });
+    await runSteps(
+      ctx,
+      [
+        { action: 'tab_select', params: { tabId: 5 } },
+        { action: 'snapshot', params: {} },
+      ],
+      {
+        signal: new AbortController().signal,
+      },
+    );
     expect(sent.find(([a]) => a === 'tab_select')![1].tabId).toBe(5);
     expect('tabId' in sent.find(([a]) => a === 'snapshot')![1]).toBe(false);
   });
@@ -148,13 +176,19 @@ describe('A2 — browser_scenario refuses internal actions before anything is se
   it('apply_config step -> invalid params, no command reaches the bridge', async () => {
     const sent: string[] = [];
     const server = new McpServer({ name: 't', version: '0' }, { capabilities: { tools: {} } });
-    registerTools(server, { send: async (a) => (sent.push(a), { result: {} }), attachDirs: () => [], attachInbox: async () => '/tmp/bea-test-inbox' });
+    registerTools(server, {
+      send: (a) => Promise.resolve((sent.push(a), { result: {} })),
+      attachDirs: () => [],
+      attachInbox: () => '/tmp/bea-test-inbox',
+    });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);
     const c = new Client({ name: 'c', version: '0' });
     await c.connect(ct);
     const steps = [{ action: 'apply_config', params: { config: { blockedDomains: [], sensitivePatterns: [] } } }];
-    const r = (await c.callTool({ name: 'browser_scenario', arguments: { steps } }).catch((e: Error) => ({ isError: true, content: [{ text: e.message }] }))) as {
+    const r = (await c
+      .callTool({ name: 'browser_scenario', arguments: { steps } })
+      .catch((e: Error) => ({ isError: true, content: [{ text: e.message }] }))) as {
       isError?: boolean;
       content: { text: string }[];
     };
@@ -166,36 +200,55 @@ describe('A2 — browser_scenario refuses internal actions before anything is se
 
 describe('A4 — browser_eval CDP fallback only when the extension cannot take the command', () => {
   const failing = (err: Error): ToolCtx => ({
-    send: async () => {
-      throw err;
+    send: () => {
+      return Promise.reject(err);
     },
     cdpUrl: 'http://127.0.0.1:9222',
     blockedDomains: () => ['bank.example'],
     attachDirs: () => [],
-    attachInbox: async () => '/tmp/bea-test-inbox',
+    attachInbox: () => '/tmp/bea-test-inbox',
   });
 
-  for (const code of ['DOMAIN_BLOCKED', 'COMMAND_TIMEOUT', 'COMMAND_CANCELLED', 'EVAL_FAILED', 'TAB_NOT_ACTIVE'] as const) {
+  for (const code of [
+    'DOMAIN_BLOCKED',
+    'COMMAND_TIMEOUT',
+    'COMMAND_CANCELLED',
+    'EVAL_FAILED',
+    'TAB_NOT_ACTIVE',
+  ] as const) {
     it(`${code} is final — cdpEval is never called`, async () => {
       let called = 0;
-      const cdp = async () => (called++, { value: 'x' });
-      await expect(evalTool(failing(new ExtAgentError(code)), { expression: '1', urlPart: 'bank' }, cdp)).rejects.toMatchObject({ code });
+      const cdp = () => Promise.resolve((called++, { value: 'x' }));
+      await expect(
+        evalTool(failing(new ExtAgentError(code)), { expression: '1', urlPart: 'bank' }, cdp),
+      ).rejects.toMatchObject({ code });
       // the proxy's "CODE: detail" form too
-      await expect(evalTool(failing(new Error(`${code}: via peer`)), { expression: '1', urlPart: 'bank' }, cdp)).rejects.toThrow(code);
+      await expect(
+        evalTool(failing(new Error(`${code}: via peer`)), { expression: '1', urlPart: 'bank' }, cdp),
+      ).rejects.toThrow(code);
       expect(called).toBe(0);
     });
   }
 
   it('EXTENSION_NOT_CONNECTED falls back, passing the blockedDomains along', async () => {
     let got: readonly string[] = [];
-    const cdp = async (_u: string, _p: string, _e: string, blocked: readonly string[] = []) => ((got = blocked), { value: '42' });
-    expect(await evalTool(failing(new ExtAgentError('EXTENSION_NOT_CONNECTED')), { expression: '1', urlPart: 'x' }, cdp)).toBe('42');
+    const cdp = (_u: string, _p: string, _e: string, blocked: readonly string[] = []) =>
+      Promise.resolve(((got = blocked), { value: '42' }));
+    expect(
+      await evalTool(failing(new ExtAgentError('EXTENSION_NOT_CONNECTED')), { expression: '1', urlPart: 'x' }, cdp),
+    ).toBe('42');
     expect(got).toEqual(['bank.example']);
   });
 });
 
 describe('A6 — cleartext warning off loopback', () => {
-  const base = { mode: 'http' as const, port: 8765, token: 'T', lan: [{ iface: 'eth0', address: '192.168.1.2' }], mcpPath: '/mcp' };
+  const base = {
+    mode: 'http' as const,
+    port: 8765,
+    token: 'T',
+    lan: [{ iface: 'eth0', address: '192.168.1.2' }],
+    mcpPath: '/mcp',
+  };
   it('warns on 0.0.0.0 / a LAN IP, not on localhost', () => {
     expect(buildBanner({ ...base, host: '0.0.0.0' }).join('\n')).toMatch(/UNENCRYPTED[\s\S]*ssh -L/);
     expect(buildBanner({ ...base, host: '192.168.1.2' }).join('\n')).toContain('UNENCRYPTED');
@@ -225,20 +278,26 @@ describe('B3 — proxy dials the host the owner is bound to', () => {
     ws = new WsServer(port, '127.0.0.1', undefined, 500, () => {}, undefined, EXPECTED);
     await ws.waitForListening();
     const opened = await new Promise<boolean>((resolve) => {
-      const c = createPeerClient(peerUrl('127.0.0.1', port), { onOpen: () => (c.close(), resolve(true)), onClose: (o) => !o && resolve(false) });
+      const c = createPeerClient(peerUrl('127.0.0.1', port), {
+        onOpen: () => (c.close(), resolve(true)),
+        onClose: (o) => !o && resolve(false),
+      });
     });
     expect(opened).toBe(true);
   });
 });
 
-describe('D59 — proxy without the owner\'s token', () => {
-  it('reports the owner\'s 4001 close code so the proxy can stop the 2s reconnect loop', async () => {
+describe("D59 — proxy without the owner's token", () => {
+  it("reports the owner's 4001 close code so the proxy can stop the 2s reconnect loop", async () => {
     port = nextPort++;
     ws = new WsServer(port, 'localhost', 'owner-secret', 500, () => {}, undefined, EXPECTED);
     await ws.waitForListening();
     const close = (token?: string) =>
       new Promise<{ wasOpen: boolean; code?: number }>((resolve) => {
-        createPeerClient(peerUrl('localhost', port, token), { onOpen: () => {}, onClose: (wasOpen, code) => resolve({ wasOpen, code }) });
+        createPeerClient(peerUrl('localhost', port, token), {
+          onOpen: () => {},
+          onClose: (wasOpen, code) => resolve({ wasOpen, code }),
+        });
       });
     expect(await close()).toEqual({ wasOpen: true, code: CLOSE_BAD_TOKEN });
     expect(await close('wrong')).toEqual({ wasOpen: true, code: CLOSE_BAD_TOKEN });
@@ -253,7 +312,11 @@ describe('B4 — proxy requests fail at once when the owner goes away', () => {
     await new Promise((r) => owner.on('listening', r));
     let closed = false;
     const client = await new Promise<ReturnType<typeof createPeerClient>>((resolve) => {
-      const c = createPeerClient(peerUrl('localhost', port), { onOpen: () => resolve(c), onClose: () => (closed = true) }, 60_000);
+      const c = createPeerClient(
+        peerUrl('localhost', port),
+        { onOpen: () => resolve(c), onClose: () => (closed = true) },
+        60_000,
+      );
     });
     const t0 = Date.now();
     const pending = client.send('wait_for', { text: 'x' }).catch((e: Error) => e);
@@ -280,14 +343,27 @@ describe('B5 — /mcp sessions expire and are capped', () => {
       body: JSON.stringify(
         sid
           ? { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }
-          : { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '0' } } },
+          : {
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'initialize',
+              params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '0' } },
+            },
       ),
     });
   const makeServer = () => new McpServer({ name: 't', version: '0' }, { capabilities: { tools: {} } });
 
   async function startHttp(opts: { idleMs?: number; maxSessions?: number }): Promise<void> {
     port = nextPort++;
-    ws = new WsServer(port, 'localhost', undefined, 500, () => {}, createMcpHttpHandler({ makeServer, ...opts }), EXPECTED);
+    ws = new WsServer(
+      port,
+      'localhost',
+      undefined,
+      500,
+      () => {},
+      createMcpHttpHandler({ makeServer, ...opts }),
+      EXPECTED,
+    );
     await ws.waitForListening();
   }
 

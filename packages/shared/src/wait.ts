@@ -44,7 +44,11 @@ function parseWaitValue(v: unknown): string | undefined {
   return JSON.stringify(v);
 }
 
-function resolveTarget(p: Record<string, unknown>, ref: string | undefined, selector: string | undefined): Target | undefined {
+function resolveTarget(
+  p: Record<string, unknown>,
+  ref: string | undefined,
+  selector: string | undefined,
+): Target | undefined {
   let target: Target | undefined;
   if (p.target !== undefined && p.target !== null) {
     const r = targetSchema.safeParse(p.target);
@@ -59,7 +63,13 @@ function resolveTarget(p: Record<string, unknown>, ref: string | undefined, sele
   return target;
 }
 
-function inferState(ctx: { selector?: string; hasElement: boolean; text?: string; value?: string; url?: string }): WaitState {
+function inferState(ctx: {
+  selector?: string;
+  hasElement: boolean;
+  text?: string;
+  value?: string;
+  url?: string;
+}): WaitState {
   if (ctx.selector) return 'attached';
   if (ctx.hasElement) {
     if (ctx.text) return 'text';

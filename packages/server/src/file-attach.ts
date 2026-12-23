@@ -43,7 +43,11 @@ const refused = (detail: string): ExtAgentError => new ExtAgentError('ATTACH_REF
  * folders. Staging mode (D53): dirs = [the session inbox]. A relative path
  * starts at the FIRST dir, so a scenario can store just a file name.
  */
-async function openInsideAllowed(p: string, base: string, allowed: readonly string[]): Promise<{ real: string; fh: FileHandle }> {
+async function openInsideAllowed(
+  p: string,
+  base: string,
+  allowed: readonly string[],
+): Promise<{ real: string; fh: FileHandle }> {
   const asked = isAbsolute(p) ? p : resolve(base, p);
   let real: string;
   try {
@@ -62,7 +66,11 @@ async function openInsideAllowed(p: string, base: string, allowed: readonly stri
   return { real, fh };
 }
 
-async function readOneAttachment(p: string, base: string, allowed: readonly string[]): Promise<{ file: AttachFile; bytes: number }> {
+async function readOneAttachment(
+  p: string,
+  base: string,
+  allowed: readonly string[],
+): Promise<{ file: AttachFile; bytes: number }> {
   const { real, fh } = await openInsideAllowed(p, base, allowed);
   try {
     if (process.platform === 'linux') {
@@ -72,9 +80,11 @@ async function readOneAttachment(p: string, base: string, allowed: readonly stri
     }
     const st = await fh.stat();
     if (!st.isFile()) throw refused(`${p}: not a regular file`);
-    if (st.size > ATTACH_LIMITS.maxFileBytes) throw refused(`${p}: ${st.size} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
+    if (st.size > ATTACH_LIMITS.maxFileBytes)
+      throw refused(`${p}: ${st.size} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
     const buf = await fh.readFile();
-    if (buf.length > ATTACH_LIMITS.maxFileBytes) throw refused(`${p}: ${buf.length} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
+    if (buf.length > ATTACH_LIMITS.maxFileBytes)
+      throw refused(`${p}: ${buf.length} bytes, limit ${ATTACH_LIMITS.maxFileBytes}`);
     const name = basename(real);
     return { file: { name, mime: mimeOf(name), b64: buf.toString('base64') }, bytes: buf.length };
   } finally {
@@ -85,7 +95,9 @@ async function readOneAttachment(p: string, base: string, allowed: readonly stri
 export async function readAttachments(paths: readonly string[], dirs: readonly string[]): Promise<AttachFile[]> {
   if (paths.length === 0) throw new ExtAgentError('INVALID_PARAMS', 'paths is empty');
   if (paths.length > ATTACH_LIMITS.maxFiles) throw refused(`at most ${ATTACH_LIMITS.maxFiles} files per call`);
-  const allowed = (await Promise.all(dirs.map((d) => realpath(d).catch(() => null)))).filter((d): d is string => d !== null);
+  const allowed = (await Promise.all(dirs.map((d) => realpath(d).catch(() => null)))).filter(
+    (d): d is string => d !== null,
+  );
   if (allowed.length === 0) throw refused('none of the allowed folders exists');
   const base = allowed[0]!;
   const files: AttachFile[] = [];
@@ -140,7 +152,8 @@ export async function withAttachments(
   params: Record<string, unknown>,
   dirs: readonly string[],
 ): Promise<Record<string, unknown>> {
-  const { paths, files: _ignored, ...rest } = params;
+  const { paths, ...rest } = params;
+  delete rest.files;
   if (!Array.isArray(paths) || !paths.every((x) => typeof x === 'string')) {
     throw new ExtAgentError('INVALID_PARAMS', 'attach_files needs paths [string]');
   }

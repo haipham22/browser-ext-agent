@@ -1,5 +1,12 @@
-import { COMMAND_ACTIONS, type Command, ExtAgentError, capabilitiesFrame, secretConfigSchema, wireMessage } from '@haipham22/browser-ext-agent-shared';
-import { type DialogNotice, STORAGE_KEYS } from '../shared/types.js';
+import {
+  COMMAND_ACTIONS,
+  type Command,
+  ExtAgentError,
+  capabilitiesFrame,
+  secretConfigSchema,
+  wireMessage,
+} from '@haipham22/browser-ext-agent-shared';
+import { type ActivityEntry, type DialogNotice, STORAGE_KEYS } from '../shared/types.js';
 import { CLOSE_DISABLED, type ConnStatus, type SocketLike, createConnection } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { CancelledError, createCommandQueue } from './command-queue.js';
@@ -10,8 +17,6 @@ import { routeWithFocus } from './command-routes.js';
 import { rememberSecretTyped, runs, scenarios } from './sw-stores.js';
 import { type LocalResponse, createScriptHost } from './script-host.js';
 import { OFFSCREEN_PATH, type ScriptEvent } from '../../sandbox/messages.js';
-
-
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -68,12 +73,14 @@ async function getEnabled(): Promise<boolean> {
 const activity = createActivityLog({
   // the side panel shows params/results: same sensitivePatterns as page text (A5)
   redact: (s) => redactText(s, compilePatterns(swState.secretConfig)),
-  load: async () => (await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] ?? [],
+  load: async () =>
+    ((await chrome.storage.session.get(STORAGE_KEYS.ACTIVITY_LOG))[STORAGE_KEYS.ACTIVITY_LOG] as
+      ActivityEntry[] | undefined) ?? [],
   save: (entries) => chrome.storage.session.set({ [STORAGE_KEYS.ACTIVITY_LOG]: entries }),
 });
 
 function setBadge(on: boolean): void {
-  chrome.action.setBadgeText({ text: on ? 'ON' : '' });
+  void chrome.action.setBadgeText({ text: on ? 'ON' : '' });
 }
 
 let prevConnStatus: ConnStatus | null = null;
@@ -84,8 +91,8 @@ const conn = createConnection({
   getEndpoint: async () => {
     const o = await chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]);
     return {
-      url: o[STORAGE_KEYS.SERVER_URL] || 'ws://localhost:8765',
-      token: o[STORAGE_KEYS.EXT_TOKEN] ?? '',
+      url: (o[STORAGE_KEYS.SERVER_URL] as string | undefined) || 'ws://localhost:8765',
+      token: (o[STORAGE_KEYS.EXT_TOKEN] as string | undefined) ?? '',
     };
   },
   onMessage: (raw) => void handleServerMessage(raw),
@@ -129,7 +136,11 @@ function toCommandError(e: unknown): { code: string; message: string } {
     e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
   // chrome.tabs.* on a closed/unknown tab: not a timeout (dogfood)
   if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /^No tab with id/i.test(e.message)) code = 'TAB_NOT_FOUND';
-  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /parameter 'tabId'/.test(e.message)) return { code: 'TAB_NOT_FOUND', message: 'TAB_NOT_FOUND: tabId is not a valid tab id — browser_tab_list shows them' };
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && /parameter 'tabId'/.test(e.message))
+    return {
+      code: 'TAB_NOT_FOUND',
+      message: 'TAB_NOT_FOUND: tabId is not a valid tab id — browser_tab_list shows them',
+    };
   let message: string;
   if (e instanceof ExtAgentError) message = wireMessage(e);
   else if (e instanceof Error) message = e.message;
@@ -153,7 +164,10 @@ async function handleInternalFrame(cmd: Command): Promise<boolean> {
     case 'compat_status':
       // R28: connected, but every tool call fails EXTENSION_OUTDATED — the popup shows why
       if (String(cmd.id).startsWith('compat-') && typeof cmd.params?.issue === 'string') {
-        await chrome.storage.session.set({ [STORAGE_KEYS.CONN_STATUS]: 'outdated', [STORAGE_KEYS.COMPAT_ISSUE]: cmd.params.issue.slice(0, 300) });
+        await chrome.storage.session.set({
+          [STORAGE_KEYS.CONN_STATUS]: 'outdated',
+          [STORAGE_KEYS.COMPAT_ISSUE]: cmd.params.issue.slice(0, 300),
+        });
       }
       return true;
     default:
@@ -179,12 +193,23 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     // the step already acted on the page: a journal write failure must not turn it into an error
     if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error(JOURNAL_LOG, err));
     response = { id: cmd.id, ok: true, result };
-    if (cmd.action === 'type' && (result as { sensitive?: boolean } | undefined)?.sensitive && typeof cmd.params?.text === 'string') {
+    if (
+      cmd.action === 'type' &&
+      (result as { sensitive?: boolean } | undefined)?.sensitive &&
+      typeof cmd.params?.text === 'string'
+    ) {
       await rememberSecretTyped(cmd.params.text);
     }
     // script_run answers ok:true with {ok:false} inside when the SCRIPT failed: the row must read as an error (dogfood r2)
-    const scriptFailed = cmd.action === 'script_run' && (result as { ok?: boolean; error?: string } | undefined)?.ok === false;
-    if (logId) activity.finish(logId, scriptFailed ? { ok: false, error: String((result as { error?: string }).error ?? 'script failed') } : { ok: true, result });
+    const scriptFailed =
+      cmd.action === 'script_run' && (result as { ok?: boolean; error?: string } | undefined)?.ok === false;
+    if (logId)
+      activity.finish(
+        logId,
+        scriptFailed
+          ? { ok: false, error: String((result as { error?: string }).error ?? 'script failed') }
+          : { ok: true, result },
+      );
   } catch (e) {
     const error = toCommandError(e);
     response = { id: cmd.id, ok: false, error };
@@ -214,7 +239,7 @@ async function openScriptDoc(): Promise<void> {
     .createDocument({
       url: OFFSCREEN_PATH,
       reasons: [chrome.offscreen.Reason.IFRAME_SCRIPTING, chrome.offscreen.Reason.WORKERS],
-      justification: 'Runs the AI agent\'s browser_script code in a sandboxed Worker (no extension APIs, no network)',
+      justification: "Runs the AI agent's browser_script code in a sandboxed Worker (no extension APIs, no network)",
     })
     .finally(() => (creatingDoc = null));
   await creatingDoc;

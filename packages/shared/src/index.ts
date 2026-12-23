@@ -17,12 +17,7 @@ export {
   type SecretConfig,
   type Target,
 } from './protocol.js';
-export {
-  ERROR_CODES,
-  ExtAgentError,
-  wireMessage,
-  type ErrorCode,
-} from './errors.js';
+export { ERROR_CODES, ExtAgentError, wireMessage, type ErrorCode } from './errors.js';
 export { ACTION_EVIDENCE, actionEvidence, type ActionEvidence } from './evidence.js';
 export {
   DEFAULT_WAIT_MS,
@@ -56,11 +51,7 @@ export {
   type SavedScenario,
   type ScenarioSummary,
 } from './scenarios.js';
-export {
-  MODIFIER_BITS,
-  parseKeyCombo,
-  type KeyPress,
-} from './keys.js';
+export { MODIFIER_BITS, parseKeyCombo, type KeyPress } from './keys.js';
 export {
   RUN_STATES,
   UNKNOWN_OUTCOME_CODES,
@@ -73,11 +64,5 @@ export {
 } from './runs.js';
 export { isBlockedUrl } from './domains.js';
 export { SCRIPT_LIMITS, SCRIPT_METHODS, type ScriptMethod, type ScriptRunResult } from './script.js';
-export {
-  ATTACH_LIMITS,
-  ATTACH_MODES,
-  attachFileSchema,
-  type AttachFile,
-  type AttachMode,
-} from './attach.js';
+export { ATTACH_LIMITS, ATTACH_MODES, attachFileSchema, type AttachFile, type AttachMode } from './attach.js';
 export { RunTabs } from './run-tab.js';

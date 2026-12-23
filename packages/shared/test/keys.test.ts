@@ -47,8 +47,12 @@ describe('parseKeyCombo (R6)', () => {
     const step = (params: Record<string, unknown>, action = 'press') => ({ name: 's', steps: [{ action, params }] });
     expect(code(() => prepareScenarioForSave(step({ key: 'Enter' })))).toBe('OK');
     expect(code(() => prepareScenarioForSave(step({ key: 'Bogus+x' })))).toBe('INVALID_PARAMS');
-    expect(code(() => prepareScenarioForSave(step({ target: { name: 'Go' }, frameId: 3 }, 'click')))).toBe('INVALID_PARAMS');
-    expect(code(() => prepareScenarioForSave(step({ target: { name: 'Size' }, option: 'L' }, 'select_option')))).toBe('OK');
+    expect(code(() => prepareScenarioForSave(step({ target: { name: 'Go' }, frameId: 3 }, 'click')))).toBe(
+      'INVALID_PARAMS',
+    );
+    expect(code(() => prepareScenarioForSave(step({ target: { name: 'Size' }, option: 'L' }, 'select_option')))).toBe(
+      'OK',
+    );
     expect(code(() => prepareScenarioForSave(step({ option: 'L' }, 'select_option')))).toBe('INVALID_PARAMS');
   });
 });

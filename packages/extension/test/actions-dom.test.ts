@@ -8,8 +8,16 @@ const GUARDS = { blockedSelectors: ['.blocked'], sensitivePatterns: [] };
 
 function stubInteractableDom(): void {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
-    x: 10, y: 10, width: 100, height: 24, top: 10, left: 10, bottom: 34, right: 110, toJSON: () => ({}),
-  } as DOMRect);
+    x: 10,
+    y: 10,
+    width: 100,
+    height: 24,
+    top: 10,
+    left: 10,
+    bottom: 34,
+    right: 110,
+    toJSON: () => ({}),
+  });
   Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true });
 }
 
@@ -47,7 +55,11 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     document.body.innerHTML = '<div id="ed" contenteditable="true"></div>';
     const ed = document.getElementById('ed') as HTMLElement;
     vi.spyOn(document, 'elementFromPoint').mockReturnValue(ed);
-    (document as unknown as { execCommand: (cmd: string, ui?: boolean, val?: string) => boolean }).execCommand = (_cmd, _ui, val) => {
+    (document as unknown as { execCommand: (cmd: string, ui?: boolean, val?: string) => boolean }).execCommand = (
+      _cmd,
+      _ui,
+      val,
+    ) => {
       ed.innerText = val ?? '';
       return true;
     };
@@ -59,9 +71,13 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     document.body.innerHTML = '<div id="box">hi</div><input id="ro" type="text" />';
     const box = document.getElementById('box')!;
     vi.spyOn(document, 'elementFromPoint').mockReturnValue(box);
-    await expect(typeInto({ target: { selector: '#box' } }, 'x', false, GUARDS)).rejects.toThrow(/not an editable field/);
+    await expect(typeInto({ target: { selector: '#box' } }, 'x', false, GUARDS)).rejects.toThrow(
+      /not an editable field/,
+    );
     document.body.insertAdjacentHTML('beforeend', '<input type="checkbox" id="cb">');
-    await expect(typeInto({ target: { selector: '#cb' } }, 'x', false, GUARDS)).rejects.toThrow(/type=checkbox input takes no text/);
+    await expect(typeInto({ target: { selector: '#cb' } }, 'x', false, GUARDS)).rejects.toThrow(
+      /type=checkbox input takes no text/,
+    );
     expect((document.getElementById('cb') as HTMLInputElement).value).toBe('on');
     await expect(selectOption({ target: { selector: '#box' }, option: 'a' }, [])).rejects.toThrow(TypeError);
 
@@ -70,15 +86,20 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     ro.addEventListener('input', () => {
       ro.value = 'completely-different';
     });
-    await expect(typeInto({ target: { selector: '#ro' } }, 'expected', false, GUARDS)).rejects.toThrow(/TYPE_VERIFY_FAILED/);
+    await expect(typeInto({ target: { selector: '#ro' } }, 'expected', false, GUARDS)).rejects.toThrow(
+      /TYPE_VERIFY_FAILED/,
+    );
   });
 
   it('scrolls the nearest container that can move in that direction, else the page', () => {
-    document.body.innerHTML = '<div id="box" style="overflow-x:auto;overflow-y:hidden"><table><tbody><tr><td id="cell">x</td></tr></tbody></table></div>';
+    document.body.innerHTML =
+      '<div id="box" style="overflow-x:auto;overflow-y:hidden"><table><tbody><tr><td id="cell">x</td></tr></tbody></table></div>';
     const box = document.getElementById('box')!;
     Object.defineProperty(box, 'scrollWidth', { value: 600, configurable: true });
     Object.defineProperty(box, 'clientWidth', { value: 300, configurable: true });
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) => ({ overflowX: el === box ? 'auto' : 'visible', overflowY: 'visible' }) as CSSStyleDeclaration);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (el: Element) => ({ overflowX: el === box ? 'auto' : 'visible', overflowY: 'visible' }) as CSSStyleDeclaration,
+    );
     box.scrollBy = ((o: ScrollToOptions) => {
       box.scrollLeft = Math.min(300, box.scrollLeft + (o.left ?? 0));
     }) as typeof box.scrollBy;
@@ -99,7 +120,8 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
 
   it('screenshot masking covers frames on a blocked domain', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    document.body.innerHTML = '<iframe id="bad" src="https://bank.example/x"></iframe><iframe id="ok" src="https://widget.example/y"></iframe>';
+    document.body.innerHTML =
+      '<iframe id="bad" src="https://bank.example/x"></iframe><iframe id="ok" src="https://widget.example/y"></iframe>';
     expect(prepareScreenshot([], ['bank.example'])).toBe(1);
     expect(document.getElementById('bad')!.className).toContain('bea-blur-secret');
     expect(document.getElementById('ok')!.className).not.toContain('bea-blur-secret');

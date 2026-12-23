@@ -1,0 +1,7 @@
+dist/
+release/
+bin/
+coverage/
+pnpm-lock.yaml
+# hand-wrapped docs with one-line decision rows
+*.md
