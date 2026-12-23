@@ -1,0 +1,40 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { findAll } from '../src/content/locate.js';
+
+describe('R15 findAll', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (el: Element) => ({ display: (el as HTMLElement).hidden ? 'none' : 'block', visibility: 'visible' }) as CSSStyleDeclaration,
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const top = Number(this.getAttribute('data-top') ?? 10);
+      return { x: 5, y: top, width: 50, height: 20, top, left: 5, bottom: top + 20, right: 55, toJSON: () => ({}) } as DOMRect;
+    });
+  });
+
+  it('lists every match with ref, rect, visibility; [] when none; names redacted', () => {
+    document.body.innerHTML = `
+      <button>Buy</button>
+      <button data-top="5000">Buy</button>
+      <button hidden>Buy</button>
+      <button>Buy sk-abcdefghijklmnop</button>
+      <button>Sell</button>`;
+    const redact = (s: string) => s.replace(/sk-[a-z]+/g, '[redacted]');
+    const r = findAll({ target: { role: 'button', name: 'buy', exact: false } }, redact);
+    expect(r.total).toBe(4);
+    expect(r.matches.map((m) => [m.visible, m.inViewport])).toEqual([
+      [true, true],
+      [true, false],
+      [false, true],
+      [true, true],
+    ]);
+    expect(r.matches[0]).toMatchObject({ role: 'button', name: 'Buy', rect: { x: 5, y: 10, w: 50, h: 20 } });
+    expect(r.matches[0]!.ref).toMatch(/^e\d+$/);
+    expect(r.matches[3]!.name).toBe('Buy [redacted]');
+    expect(findAll({ target: { role: 'link', name: 'Nope' } }, redact)).toEqual({ total: 0, matches: [] });
+    expect(() => findAll({ target: {} }, redact)).toThrow(/INVALID_PARAMS/);
+  });
+});

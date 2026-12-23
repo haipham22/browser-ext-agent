@@ -47,17 +47,21 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 
 ## Tools exposed to the agent
 
+The server also sends a short, version-matched usage guide as MCP `instructions` when a client connects.
+
 | Tool | What it does |
 |---|---|
 | `browser_navigate` | Open a URL (returns title + url + snapshot) |
-| `browser_snapshot` | Text outline of interactive elements + text, each with a `ref`; paginated |
+| `browser_snapshot` | Text outline of interactive elements + text, each with a `ref`; on-screen part by default (`scope:"full"` = whole page, paginated), `limit` node budget, pass a `ref` to expand one cut branch |
 | `browser_click` / `browser_type` | Act on an element by `ref`; `trusted: true` sends a real mouse event for anti-bot paths |
+| `browser_find` | Every element matching `{role, name}` / `{text}` / `{selector}` with ref, box and visibility — read-only, for ambiguous targets and counting rows |
 | `browser_type` | Typing supports `submit` |
 | `browser_scroll` | Trusted wheel or PageDown/PageUp (`method: "wheel" \| "key"`) |
 | `browser_wait_for` | Wait for text or a selector to appear |
 | `browser_eval` | Run JS in the tab via `chrome.debugger` (CDP fallback needs `playwright-core` + a debug-port Chrome) |
 | `browser_scenario` | Multi-step flow server-side; returns per-step summaries + a JS `extract` — the context saver |
-| `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first |
+| `browser_script` | JavaScript run server-side against a `browser` object (loops, branches, paging); returns `{ok, result, trace}`, journaled like a scenario. Not a sandbox — it is for the agent's own code |
+| `browser_press` | Trusted key or shortcut (`Enter`, `Escape`, `Control+a`…), optionally focusing an element first; click/press take `expect: "navigation" \| "popup"` to wait for (and return) the page or new tab they open |
 | `browser_select_option` / `browser_set_checked` | Native `<select>` options; checkbox / radio / switch to a state — both read back |
 | `browser_handle_dialog` | Arm the answer to the next alert / confirm / prompt / beforeunload before the action that opens it |
 | `browser_attach_files` + `browser_attach_inbox` / `browser_unstage_files` | Attach local files to a file input, or paste / drop them into a chat box — no file picker, no clipboard, works in background tabs. By default each agent session gets a private staging inbox: the agent copies files there and passes the names (no config). With `--attach-dir` the server reads from those folders instead |
@@ -67,6 +71,8 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 | `browser_screenshot` | PNG of the tab (sensitive fields pre-masked); a background tab too when allowed |
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |
 | `browser_console_logs` | Captured console logs / exceptions per tab |
+
+A failed action says whether it could have reached the page: `[evidence: NOT_DISPATCHED]` (safe to retry) or `[evidence: DISPATCHED_UNCONFIRMED]` (look before repeating).
 
 ## Setup
 

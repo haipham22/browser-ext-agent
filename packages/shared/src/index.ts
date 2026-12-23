@@ -23,6 +23,7 @@ export {
   wireMessage,
   type ErrorCode,
 } from './errors.js';
+export { ACTION_EVIDENCE, actionEvidence, type ActionEvidence } from './evidence.js';
 export {
   DEFAULT_WAIT_MS,
   MAX_WAIT_MS,

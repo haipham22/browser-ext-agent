@@ -27,6 +27,9 @@ importers:
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
+      storecheck:
+        specifier: 0.1.0
+        version: 0.1.0
 
   packages/extension:
     dependencies:
@@ -48,7 +51,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.11
-        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2))
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/server:
     dependencies:
@@ -82,7 +85,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.11
-        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2))
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/shared:
     dependencies:
@@ -98,7 +101,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.11
-        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2))
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1))
 
 packages:
 
@@ -659,6 +662,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
   finalhandler@2.1.1:
     resolution: {integrity: sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==}
     engines: {node: '>= 18.0.0'}
@@ -1027,6 +1033,11 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
+  storecheck@0.1.0:
+    resolution: {integrity: sha512-ofHEkTPXzS1XL1XlvAC9BBo6/n+jb+7Lyt8eyNWV4dSbMFFCZvGyC+9fv8nbB32c90DKk5G+qJ7GFgGsEX+yhA==}
+    engines: {node: '>=20.11'}
+    hasBin: true
+
   supports-color@7.2.0:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
     engines: {node: '>=8'}
@@ -1183,10 +1194,18 @@ packages:
       utf-8-validate:
         optional: true
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
   zod-to-json-schema@3.25.2:
     resolution: {integrity: sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==}
     peerDependencies:
       zod: ^3.25.28 || ^4
+
+  zod@3.25.76:
+    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
@@ -1303,7 +1322,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.22)
       ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -1421,7 +1440,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2))
+      vitest: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1))
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -1432,13 +1451,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.0
 
-  '@vitest/mocker@4.1.12(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2))':
+  '@vitest/mocker@4.1.12(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.4.0(@types/node@22.20.7)(esbuild@0.28.2)
+      vite: 8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -1469,8 +1488,8 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.1.0
 
-  ajv-formats@3.0.1(ajv@8.20.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
@@ -1668,6 +1687,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  fflate@0.8.4: {}
 
   finalhandler@2.1.1(supports-color@7.2.0):
     dependencies:
@@ -2027,6 +2048,13 @@ snapshots:
 
   std-env@4.3.0: {}
 
+  storecheck@0.1.0:
+    dependencies:
+      fflate: 0.8.4
+      picocolors: 1.1.1
+      yaml: 2.9.1
+      zod: 3.25.76
+
   supports-color@7.2.0:
     dependencies:
       has-flag: 4.0.0
@@ -2058,7 +2086,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2):
+  vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -2070,11 +2098,12 @@ snapshots:
       esbuild: 0.28.2
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
+      yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)):
+  vitest@4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2))
+      '@vitest/mocker': 4.1.12(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -2091,7 +2120,7 @@ snapshots:
       tinyexec: 1.4.0
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.0
-      vite: 8.4.0(@types/node@22.20.7)(esbuild@0.28.2)
+      vite: 8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 22.20.7
@@ -2115,8 +2144,12 @@ snapshots:
 
   ws@8.23.0: {}
 
+  yaml@2.9.1: {}
+
   zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
       zod: 4.6.7
+
+  zod@3.25.76: {}
 
   zod@4.6.7: {}

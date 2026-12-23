@@ -164,6 +164,11 @@ jobs:
         if: steps.skip.outputs.skip == 'false'
         run: (cd packages/extension/release && zip -rq "$RUNNER_TEMP/browser-ext-agent.zip" . -x '*.map')
 
+      # D67: blocks the upload on eval/Function/remote code and storecheck errors or Red Titanium / Blue Argon findings
+      - name: Store gate
+        if: steps.skip.outputs.skip == 'false'
+        run: node scripts/check-store-bundle.mjs packages/extension/release "$RUNNER_TEMP/browser-ext-agent.zip"
+
       - name: Upload and submit to Chrome Web Store
         if: steps.skip.outputs.skip == 'false'
         env:

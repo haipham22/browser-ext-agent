@@ -11,6 +11,7 @@ import {
   type RunRecord,
 } from '@haipham22/browser-ext-agent-shared';
 import { runSteps } from './scenario-runner.js';
+import { SCRIPT_LIMITS, runScript } from './script-runner.js';
 import type { ToolCtx } from './tool-helpers.js';
 
 export { codeOf, runSteps } from './scenario-runner.js';
@@ -33,6 +34,16 @@ export function registerScenarioTools(server: McpServer, scoped: Scoped): void {
     } },
     async ({ steps, extract, tabId, stopOnError }, extra) =>
       text(await runSteps(scoped(extra), steps, { extract, tabId, stopOnError, signal: extra.signal })),
+  );
+
+  server.registerTool(
+    'browser_script',
+    { description: `Run JavaScript SERVER-SIDE that drives the browser — for flows a step list cannot express (loops, branches, retry-until, paging through results). The body runs as an async function: use await and return; the returned value (JSON, cut at ${SCRIPT_LIMITS.maxResultChars} chars) is the payload. Globals: log(...) and browser with navigate(p) click(p) type(p) press(p) selectOption(p) setChecked(p) scroll(p) waitFor(p) newTab(p) selectTab(p) frames() find(p) tabs() sleep(ms), snapshot(p) -> outline text, eval(expression) -> value — p = the same params as the matching browser_* tool (e.g. browser.click({target:{role:"button", name:"Next"}})). No require/process/fs/network. Returns {ok, state, result|error, trace:["click ok 530ms", "click FAIL 6ms: <error>"], runId}. A failed browser call throws inside the script (catch it to branch). Nothing is retried for you: state "interrupted" = a call's outcome is unknown — inspect the page before running again. timeoutMs default ${SCRIPT_LIMITS.defaultTimeoutMs}, max ${SCRIPT_LIMITS.maxTimeoutMs}; after it (or an abort) every further browser call is refused.`, inputSchema: {
+      code: z.string().min(1).max(50_000),
+      tabId: z.number().int().optional(),
+      timeoutMs: z.number().int().min(1000).max(SCRIPT_LIMITS.maxTimeoutMs).optional(),
+    } },
+    async ({ code, tabId, timeoutMs }, extra) => text(await runScript(scoped(extra), code, { tabId, timeoutMs, signal: extra.signal })),
   );
 
   server.registerTool(

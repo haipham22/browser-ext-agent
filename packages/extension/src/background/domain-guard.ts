@@ -23,6 +23,7 @@ export const DOMAIN_GUARDED_ACTIONS: ReadonlySet<string> = new Set([
   'handle_dialog',
   'frame_list',
   'attach_files',
+  'find',
   'tab_select',
   'tab_close',
 ]);

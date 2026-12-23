@@ -11,7 +11,8 @@
   "description": "Agent controls a real browser via MCP: agent -> MCP -> server -> extension -> page",
   "devDependencies": {
     "@vitest/coverage-v8": "^4.1.12",
-    "esbuild": "^0.28.1"
+    "esbuild": "^0.28.1",
+    "storecheck": "0.1.0"
   },
   "engines": {
     "node": ">=20"

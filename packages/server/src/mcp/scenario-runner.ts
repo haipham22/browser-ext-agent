@@ -36,10 +36,10 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
  * Opens a run in the extension's journal (R9, D44). null = this extension
  * predates the journal: the run still happens, just without checkpoints.
  */
-async function beginRun(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string | null> {
+export async function beginRun(ctx: ToolCtx, actions: string[], o: RunOptions): Promise<string | null> {
   const runId = randomUUID();
   try {
-    await ctx.send('run_begin', { runId, name: o.name ?? null, actions: steps.map((s) => s.action) });
+    await ctx.send('run_begin', { runId, name: o.name ?? null, actions });
     return runId;
   } catch (e) {
     if (codeOf(e) === 'EXTENSION_OUTDATED') return null;
@@ -91,7 +91,7 @@ async function runExtract(ctx: ToolCtx, o: RunOptions): Promise<string | null> {
   }
 }
 
-async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEndState, reason: string | undefined): Promise<void> {
+export async function finishRun(ctx: ToolCtx, runId: string | null, state: RunEndState, reason: string | undefined): Promise<void> {
   if (!runId) return;
   try {
     await ctx.send('run_end', { runId, state, reason });
@@ -110,7 +110,7 @@ function formatRunStatus(state: RunEndState, total: number, lastConfirmed: numbe
 }
 
 export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string> {
-  const runId = await beginRun(ctx, steps, o);
+  const runId = await beginRun(ctx, steps.map((s) => s.action), o);
   const results: Array<{ action: string; ok: boolean; summary: string }> = [];
   let state: RunEndState = 'ok';
   let reason: string | undefined;

@@ -6,6 +6,8 @@
  * detaches. Free of chrome.* so it can be unit-tested.
  */
 
+import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
+
 export interface DebuggerApi {
   attach(tabId: number): Promise<void>;
   detach(tabId: number): Promise<void>;
@@ -14,8 +16,13 @@ export interface DebuggerApi {
 export interface DebuggerPool {
   /** attach (or join the existing attach); call the returned function exactly once when done */
   acquire(tabId: number): Promise<() => void>;
-  /** chrome.debugger.onDetach (user cancelled the banner, tab closed): forget the attach */
-  detached(tabId: number): void;
+  /**
+   * chrome.debugger.onDetach: forget the attach. reason "canceled_by_user" (the user closed the
+   * "is being debugged" banner) also refuses every re-attach on that tab until reset() (R20, D69).
+   */
+  detached(tabId: number, reason?: string): void;
+  /** the user re-enabled the extension (popup toggle): dismissed tabs may attach again */
+  reset(): void;
   holders(tabId: number): number;
 }
 
@@ -28,8 +35,15 @@ export function createDebuggerPool(api: DebuggerApi): DebuggerPool {
   const holds = new Map<number, Hold>();
   // a re-attach must wait for a detach still in flight
   const detaching = new Map<number, Promise<void>>();
+  const dismissed = new Set<number>();
 
   async function acquire(tabId: number): Promise<() => void> {
+    if (dismissed.has(tabId)) {
+      throw new ExtAgentError(
+        'DEBUGGER_DISMISSED',
+        'the user closed the "is being debugged" banner on this tab — not performed; ask the user before trying again (they re-allow it by switching the extension off and on in its popup)',
+      );
+    }
     let h = holds.get(tabId);
     if (!h) {
       const prev = detaching.get(tabId) ?? Promise.resolve();
@@ -65,9 +79,11 @@ export function createDebuggerPool(api: DebuggerApi): DebuggerPool {
 
   return {
     acquire,
-    detached: (tabId) => {
+    detached: (tabId, reason) => {
       holds.delete(tabId);
+      if (reason === 'canceled_by_user') dismissed.add(tabId);
     },
+    reset: () => dismissed.clear(),
     holders: (tabId) => holds.get(tabId)?.count ?? 0,
   };
 }

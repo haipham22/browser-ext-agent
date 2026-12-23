@@ -32,7 +32,8 @@ last_reviewed: "2026-12-21"
 | MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport + StreamableHTTPServerTransport (`--http`, D31), `server.registerTool()` API |
 | Validation | zod | 4.6 | Protocol schema dùng chung server + extension |
 | Extension target | Chrome MV3 | — | D5 |
-| Bundler | esbuild | 0.28 | Bundle server (1 file) + extension 6 entries |
+| Bundler | esbuild | 0.28 | Bundle server (1 file) + extension 6 entries (extension unminified, zod Function sinks inert — D67) |
+| Store gate | storecheck (exact) + scripts/check-store-bundle.mjs | 0.1.0 | CI cws job, before upload (D67) |
 | Test runner | vitest | 4.1 | ESM-native, nhanh |
 | Database | none | — | Server stateless |
 | Deploy | npm publish (server); Chrome Web Store sau (extension) | — | D12 |

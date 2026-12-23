@@ -28,6 +28,7 @@ import { createDialogArms } from './dialog-arm.js';
 import { createOpenDialogs } from './open-dialogs.js';
 import { choosePageTab, createFocusEmulation, type PageTabChoice } from './background-tabs.js';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabBlocked, tabListView } from './domain-guard.js';
+import { EXPECT_KINDS, withExpect, type ExpectDeps, type ExpectKind } from './expect-outcome.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
 declare const __BEA_REVISION__: string;
@@ -87,9 +88,9 @@ const dialogs = createDialogArms({
     return () => debuggerEvents.delete(fn);
   },
 });
-chrome.debugger.onDetach.addListener((src) => {
+chrome.debugger.onDetach.addListener((src, reason) => {
   if (src.tabId == null) return;
-  debuggers.detached(src.tabId);
+  debuggers.detached(src.tabId, reason);
   dialogs.disarm(src.tabId);
 });
 const openDialogs = createOpenDialogs();
@@ -352,7 +353,7 @@ const COMMAND_ROUTES: Record<string, RouteHandler> = {
   run_end: (_cmd, p) => handleRunEnd(p),
   run_list: async () => runs.list(),
   eval_js: async (_cmd, p, signal) => evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal),
-  press: (cmd, p, signal) => press(cmd.id, p, signal),
+  press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
   handle_dialog: async (_cmd, p) => armDialog(p),
   frame_list: async (_cmd, p) => frameList(await getPageTabId(p)),
   click: async (cmd, p, signal) => {
@@ -360,9 +361,9 @@ const COMMAND_ROUTES: Record<string, RouteHandler> = {
       if (p.frameId != null && p.frameId !== 0) {
         throw new PageError('INVALID_PARAMS', 'trusted clicks work in the top frame only — drop trusted or frameId');
       }
-      return trustedClick(p, signal);
+      return expecting(p, signal, () => trustedClick(p, signal));
     }
-    return pageCommand(cmd.id, cmd.action, p, signal);
+    return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal));
   },
   wait_for: async (cmd, p, signal) => {
     const spec = normalizeWaitParams(p); // INVALID_PARAMS before anything waits
@@ -379,6 +380,22 @@ const COMMAND_ROUTES: Record<string, RouteHandler> = {
       signal,
     ),
 };
+
+const expectDeps: ExpectDeps = {
+  get: (id) => chrome.tabs.get(id),
+  onUpdated: chrome.tabs.onUpdated,
+  onCreated: chrome.tabs.onCreated,
+  isBlocked: (url) => isBlockedDomain(url),
+  fail: (code, message) => new PageError(code, message),
+};
+
+/** R13 (D62): arm the expected navigation/popup before the click/press is dispatched. */
+async function expecting(p: Record<string, unknown>, signal: AbortSignal, dispatch: () => Promise<unknown>): Promise<unknown> {
+  const kind = p.expect as ExpectKind | undefined;
+  if (kind !== undefined && !EXPECT_KINDS.includes(kind)) throw new PageError('INVALID_PARAMS', `expect must be one of ${EXPECT_KINDS.join(', ')}`);
+  const tabId = kind ? await getPageTabId(p) : 0;
+  return withExpect(expectDeps, kind, tabId, p.expectTimeoutMs as number | undefined, signal, dispatch);
+}
 
 async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params;
@@ -866,6 +883,7 @@ async function trustedScroll(
 // ---- popup events ----
 chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
   if (msg?.type === 'popup_enabled_changed') {
+    debuggers.reset(); // the user's toggle is the explicit re-allow after a dismissed banner (D69)
     void syncConnection(true);
   }
   if (msg?.type === 'activity_clear') {
