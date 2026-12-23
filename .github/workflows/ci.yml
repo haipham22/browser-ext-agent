@@ -1,0 +1,44 @@
+# Checks only: nothing here publishes, tags or reads a secret (releases live in npm-publish.yml).
+name: ci
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint, format, typecheck, test
+        run: make check
+
+      - name: Build
+        run: pnpm -r build
+
+      - name: Store gate
+        run: |
+          (cd packages/extension/release && zip -rq "$RUNNER_TEMP/browser-ext-agent.zip" . -x '*.map')
+          node scripts/check-store-bundle.mjs packages/extension/release "$RUNNER_TEMP/browser-ext-agent.zip"
