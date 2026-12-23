@@ -1,3 +1,37 @@
+## [0.6.0] (2026-12-23)
+
+**Upgrade notes:** works with the store extension 0.4.2. Items marked † need the next extension release: with 0.4.2 `browser_find` and `browser_script` answer `EXTENSION_OUTDATED` and `expect` is ignored. Tool inputs are now strict: an unknown parameter is refused instead of ignored.
+
+### 🚀 Features
+
+* **script:** `browser_script` † runs the agent's own JavaScript (loops, conditions) in the extension's sandbox page, with no extension APIs and no network (`D63`, `D76`)
+* **find:** `browser_find` † lists every element matching a role, name, text or selector (`D64`)
+* **snapshot:** `browser_snapshot` takes `scope` — what is on screen (default) or the full page † (`D61`)
+* **actions:** `expect: "navigation" | "popup"` † on click, press and type returns the page or popup that opened (`D62`, `D72`)
+* **errors:** a failed action says whether it was dispatched, so the agent knows if a retry is safe (`D65`)
+* **mcp:** usage instructions matching the server version are sent when an agent connects (`D66`)
+* **sessions:** two agents no longer act on each other's tabs † (`D70`, `D103`, `D105`)
+* **inputs:** unknown tool, scenario-step and script-call parameters are refused with the accepted names (`D81`, `D91`)
+* **eval:** `browser_eval` returns at most 20,000 characters and says how to page through the rest (`D90`)
+
+### 🐞 Bug Fixes
+
+* **security:** a server bound to loopback refuses requests whose `Host` is not local, which blocks DNS rebinding (`D89`)
+* **server:** malformed peer frames no longer crash the server, and sessions left behind by agents are reclaimed (`D73`, `D101`)
+* **scenario:** runs stay on the tabs they started on and report an unknown outcome instead of repeating an input (`D86`, `D87`)
+
+### ⚡ Performance Improvements
+
+* **actions:** an action and its snapshot take one round trip †, so parallel calls answer as they finish (`D106`)
+
+### ♻️ Code Refactoring
+
+* **server:** split long files into tested modules; owner failover, tool handlers and logging have unit tests (`D109`, `D111`)
+
+### 👷 CI
+
+* **checks:** ESLint and Prettier in `make check`, and every pull request runs it with the store gate (`D67`, `D88`, `D112`)
+
 ## [0.5.1] (2026-12-21)
 
 ### 🚀 Features
