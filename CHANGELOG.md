@@ -1,4 +1,4 @@
-## [0.7.0] (2026-12-23)
+## [extension 0.5.0] (2026-12-23)
 
 Extension release for the Chrome Web Store. Adds the `offscreen` permission, used only to host the sandbox page of `browser_script`. Use it with server 0.6.0 or newer to get every feature below.
 

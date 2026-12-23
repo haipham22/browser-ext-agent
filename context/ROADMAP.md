@@ -15,7 +15,7 @@ last_reviewed: "2026-12-23"
 
 ## 1. Next extension release
 
-Extension changes since the last store build (0.7.0): none.
+Extension changes since the last store build (0.5.0): none.
 
 ## 2. Backlog
 
