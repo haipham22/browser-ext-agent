@@ -1,0 +1,94 @@
+import { type CommandResult, type PageCancel, type PageCommand } from '../shared/types.js';
+import { waitNavSettle } from './page-navigation.js';
+import { getActiveTabId, getPageTabId, isBlockedDomain } from './page-tabs.js';
+import { PageError, dialogs, openDialogs, swState } from './sw-state.js';
+
+/** Talking to the content script: send a command to one frame (inject on demand), unwrap its result; dialogs and frames. */
+
+/**
+ * Page-level action via the content script. Unwraps the CommandResult: a
+ * failed result THROWS (so the agent and the activity log see the error),
+ * and click/type wait for a navigation they started (D17).
+ */
+export async function pageCommand(
+  cmdId: string,
+  action: string,
+  p: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const tabId = await getPageTabId(p);
+  // a cancelled wait_for must stop inside the page too, not only here
+  const onAbort = (): void => {
+    chrome.tabs.sendMessage(tabId, { type: 'cancel', cmdId } satisfies PageCancel).catch(() => {});
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const started = Date.now();
+    const frameId = typeof p.frameId === 'number' ? p.frameId : 0;
+    const r = (await openDialogs.guard(
+      tabId,
+      sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
+    )) as CommandResult;
+    if (!r.ok) throw new PageError(r.error.code, r.error.message);
+    if (action === 'click' || action === 'type' || action === 'set_checked') await waitNavSettle(tabId, signal);
+    return withHandledDialog(tabId, started, r.result);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/** Send message to content script; if missing, inject and retry once. */
+export async function sendToPage(tabId: number, command: PageCommand, frameId = 0): Promise<unknown> {
+  // the config travels with the command (D49): the page never runs one unconfigured
+  const msg: PageCommand = { ...command, config: swState.secretConfig ?? undefined };
+  // always address ONE frame: once content.js runs in child frames (R6), a
+  // broadcast would be answered by whichever frame replies first
+  try {
+    return await chrome.tabs.sendMessage(tabId, msg, { frameId });
+  } catch {
+    try {
+      await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
+      if (/cannot access|cannot be scripted|cannot script/i.test(m)) throw new PageError('PAGE_NOT_ACCESSIBLE', `${m} (not performed)`);
+      if (/frame/i.test(m)) throw new PageError('FRAME_NOT_FOUND', `frameId ${frameId}: ${m}`);
+      throw e;
+    }
+    return chrome.tabs.sendMessage(tabId, msg, { frameId });
+  }
+}
+
+/** Add the dialog an armed browser_handle_dialog answered while this command ran (R6). */
+export function withHandledDialog(tabId: number, since: number, result: unknown): unknown {
+  const d = dialogs.takeHandled(tabId, since);
+  if (!d) return result;
+  const dialog = { type: d.type, message: d.message, accepted: d.accepted, ...(d.error ? { error: d.error } : {}) };
+  return result && typeof result === 'object' && !Array.isArray(result) ? { ...result, dialog } : { result, dialog };
+}
+
+/** browser_handle_dialog: arm a one-shot answer for the tab's NEXT dialog (R6). */
+export async function armDialog(p: Record<string, unknown>): Promise<unknown> {
+  const tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
+  if (typeof p.accept !== 'boolean') throw new PageError('INVALID_PARAMS', 'pass accept: true|false');
+  if (p.promptText !== undefined && typeof p.promptText !== 'string') throw new PageError('INVALID_PARAMS', 'promptText must be a string');
+  const t = p.timeoutMs ?? 30_000;
+  if (typeof t !== 'number' || !Number.isInteger(t) || t < 1_000 || t > 120_000) {
+    throw new PageError('INVALID_PARAMS', 'timeoutMs must be an integer 1000..120000');
+  }
+  if (p.disarm === true) return { disarmed: dialogs.disarm(tabId) };
+  return dialogs.arm(tabId, { accept: p.accept, promptText: p.promptText }, t);
+}
+
+/** Frames of the tab (R6): frameId 0 = top. Pass frameId to page actions to act inside one. */
+export async function frameList(tabId: number): Promise<unknown> {
+  const res = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => ({ url: location.href, title: document.title, name: window.name }),
+  });
+  return res.map((r) => {
+    const f = (r.result ?? {}) as { url?: string; title?: string; name?: string };
+    const blocked = f.url ? isBlockedDomain(f.url) : false;
+    return { frameId: r.frameId, url: f.url, ...(blocked ? { blocked: true } : { title: f.title, name: f.name || undefined }) };
+  });
+}

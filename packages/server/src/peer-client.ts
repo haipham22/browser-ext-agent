@@ -24,11 +24,11 @@ export function ownerDialHost(bindHost: string): string {
 export function peerUrl(bindHost: string, port: number, token?: string, version?: string, http?: boolean): string {
   // a peer carries the token like the extension — the owner refuses it otherwise (D13);
   // version+http advertise the handshake an owner may yield the port on (D60)
-  const auth = token ? `&token=${encodeURIComponent(token)}` : '';
-  const handshake = [version ? `version=${encodeURIComponent(version)}` : '', http === undefined ? '' : `http=${http ? 1 : 0}`]
-    .filter(Boolean)
-    .join('&');
-  return `ws://${ownerDialHost(bindHost)}:${port}/?role=peer${auth}${handshake ? `&${handshake}` : ''}`;
+  const parts = ['role=peer'];
+  if (token) parts.push(`token=${encodeURIComponent(token)}`);
+  if (version) parts.push(`version=${encodeURIComponent(version)}`);
+  if (http !== undefined) parts.push(`http=${http ? 1 : 0}`);
+  return `ws://${ownerDialHost(bindHost)}:${port}/?${parts.join('&')}`;
 }
 
 /**

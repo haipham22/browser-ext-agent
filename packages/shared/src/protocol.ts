@@ -133,7 +133,10 @@ export const targetSchema = z
   })
   .strict()
   .refine(
-    (t) => (t.selector ? !t.role && !t.name && !t.text : !!(t.role || t.name || t.text)),
+    (t) => {
+      const semantic = !!(t.role || t.name || t.text);
+      return t.selector ? !semantic : semantic;
+    },
     { message: 'target needs either selector, or at least one of role/name/text (not both kinds)' },
   );
 export type Target = z.infer<typeof targetSchema>;

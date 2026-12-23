@@ -126,8 +126,14 @@ function openLogInTab(reason: string): void {
 
 el('open-log').addEventListener('click', () => {
   try {
-    if (!chrome.sidePanel?.open) { openLogInTab('chrome.sidePanel API missing in this browser'); return; }
-    if (windowId == null) { openLogInTab('current window not resolved yet'); return; }
+    if (!chrome.sidePanel?.open) {
+      openLogInTab('chrome.sidePanel API missing in this browser');
+      return;
+    }
+    if (windowId == null) {
+      openLogInTab('current window not resolved yet');
+      return;
+    }
     chrome.sidePanel.open({ windowId }).then(
       () => window.close(),
       (e: unknown) => openLogInTab(e instanceof Error ? e.message : String(e)),
