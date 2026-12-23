@@ -1,3 +1,29 @@
+## [0.7.0] (2026-12-23)
+
+Extension release for the Chrome Web Store. Adds the `offscreen` permission, used only to host the sandbox page of `browser_script`. Use it with server 0.6.0 or newer to get every feature below.
+
+### 🚀 Features
+
+* **script:** run the agent's own script in a sandbox page with no extension APIs and no network (`D76`)
+* **find:** list every element matching a role, name, text or selector, and say which ones are covered (`D64`, `D97`)
+* **snapshot:** show what is on screen first, with markers for what was left out, including inside scrolling boxes (`D61`, `D77`, `D98`, `D104`)
+* **actions:** wait for the page or popup an action opens (`D62`, `D72`)
+* **sessions:** each agent session keeps its own tabs and does not steal focus from another (`D70`, `D103`)
+* **console:** capture messages from page load while the extension is enabled (`D96`)
+* **touch:** clicks send the full press sequence, and taps on touch pages (`D107`)
+
+### 🐞 Bug Fixes
+
+* **security:** more secrets hidden in screenshots, snapshots, saved flows and the side panel, including inside shadow roots (`D80`, `D99`, `D108`)
+* **debugger:** a dismissed "being debugged" banner is respected instead of coming back (`D69`)
+* **navigation:** a page that does not load is reported as an error (`D85`)
+* **actions:** an input is never sent twice, and stays on the tab it was meant for (`D86`, `D94`, `D95`)
+* **popup:** a changed server address applies at once, and a rejected token no longer flashes "connected" (`D85`, `D93`)
+
+### ⚡ Performance Improvements
+
+* **actions:** shorter wait after a click, and the snapshot comes back with the action (`D92`, `D106`)
+
 ## [0.6.0] (2026-12-23)
 
 **Upgrade notes:** works with the store extension 0.4.2. Items marked † need the next extension release: with 0.4.2 `browser_find` and `browser_script` answer `EXTENSION_OUTDATED` and `expect` is ignored. Tool inputs are now strict: an unknown parameter is refused instead of ignored.
