@@ -4,6 +4,7 @@ import {
   createConnection,
   CLOSE_REPLACED,
   CLOSE_BAD_TOKEN,
+  CONNECTED_CONFIRM_MS,
   type ConnStatus,
   type SocketLike,
 } from '../src/background/connection.js';
@@ -37,7 +38,9 @@ class FakeSocket implements SocketLike {
 function setup(enabled = true) {
   const sockets: FakeSocket[] = [];
   const statuses: ConnStatus[] = [];
+  // reconnect timers; the R41 "connected" confirm timers are kept apart
   const timers: (() => void)[] = [];
+  const confirms: (() => void)[] = [];
   const warn = vi.fn();
   const conn = createConnection({
     createSocket: (url) => {
@@ -51,15 +54,18 @@ function setup(enabled = true) {
     onMessage: () => {},
     onStatus: (s) => statuses.push(s),
     log: { info: () => {}, warn },
-    setTimer: (fn) => {
-      timers.push(fn);
-      return timers.length;
+    setTimer: (fn, ms) => {
+      (ms === CONNECTED_CONFIRM_MS ? confirms : timers).push(fn);
+      return fn;
     },
-    clearTimer: () => {
-      timers.length = 0;
+    clearTimer: (t) => {
+      for (const list of [timers, confirms]) {
+        const i = list.indexOf(t as () => void);
+        if (i >= 0) list.splice(i, 1);
+      }
     },
   });
-  return { conn, sockets, statuses, timers, warn };
+  return { conn, sockets, statuses, timers, confirms, warn };
 }
 
 describe('capabilities hello (R7)', () => {
@@ -83,8 +89,31 @@ describe('capabilities hello (R7)', () => {
     });
     await conn.connect();
     sockets[0]!.open();
+    sockets[0]!.onmessage?.({ data: '{}' }); // a first server frame confirms at once (R41)
     expect(sockets[0]!.sent).toEqual(['{"type":"capabilities"}']);
     expect(sentAtConnected).toBe(1);
+  });
+});
+
+describe('R41 connected only once the server kept the socket', () => {
+  it('a bad-token close right after open never reports connected', async () => {
+    const { conn, sockets, statuses, confirms } = setup();
+    await conn.connect();
+    sockets[0]!.open();
+    sockets[0]!.serverClose(CLOSE_BAD_TOKEN);
+    expect(confirms).toHaveLength(0);
+    expect(statuses).not.toContain('connected');
+    expect(statuses.at(-1)).toBe('unauthorized');
+  });
+
+  it('connected after the confirm delay or the first frame, once', async () => {
+    const { conn, sockets, statuses, confirms } = setup();
+    await conn.connect();
+    sockets[0]!.open();
+    expect(statuses).not.toContain('connected');
+    confirms.shift()!();
+    sockets[0]!.onmessage?.({ data: '{}' });
+    expect(statuses.filter((s) => s === 'connected')).toHaveLength(1);
   });
 });
 

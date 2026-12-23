@@ -13,7 +13,8 @@ import { CancelledError, createCommandQueue } from './command-queue.js';
 import { compilePatterns, redactText } from '../content/redact.js';
 import { getActiveTabId } from './page-tabs.js';
 import { PageError, debuggers, dialogs, openDialogs, swState, tabOwners } from './sw-state.js';
-import { routeWithFocus } from './command-routes.js';
+import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
+import { syncEarlyCapture } from './early-capture.js';
 import { rememberSecretTyped, runs, scenarios } from './sw-stores.js';
 import { type LocalResponse, createScriptHost } from './script-host.js';
 import { OFFSCREEN_PATH, type ScriptEvent } from '../../sandbox/messages.js';
@@ -60,6 +61,22 @@ async function laneFor(cmd: Command): Promise<string | null> {
   } catch {
     return null; // no active tab — the command itself reports NOT_ACTIVATED
   }
+}
+
+/**
+ * R37/R46: an input action without a tabId runs on the tab that was active when it ARRIVED (its lane), not
+ * whichever is active once its turn comes — a switch in between is refused (TAB_NOT_ACTIVE), never acted on.
+ */
+function pinnedTab(cmd: Command, lane: string | null): number | undefined {
+  if (!lane || cmd.params?.tabId != null || !FOCUS_ACTIONS.has(cmd.action)) return undefined;
+  return Number(lane.slice('tab:'.length));
+}
+
+/** The result names the tab it acted on, so the server snapshots that tab and the agent knows which one it was. */
+function withTabId(result: unknown, tabId: number | undefined): unknown {
+  if (tabId === undefined || !result || typeof result !== 'object' || Array.isArray(result) || 'tabId' in result)
+    return result;
+  return { ...result, tabId };
 }
 
 async function getEnabled(): Promise<boolean> {
@@ -182,14 +199,19 @@ async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
   let journaled = false;
   try {
     const lane = await laneFor(cmd);
-    const result = await queue.run(cmd.id, lane, async (signal) => {
-      if (cmd.run) {
-        // R9: intent is on disk before the step touches the page
-        await runs.intent(cmd.run);
-        journaled = true;
-      }
-      return cmd.action === 'script_run' ? scriptHost.run(cmd, signal) : routeWithFocus(cmd, signal);
-    });
+    const pin = pinnedTab(cmd, lane);
+    const routed = pin === undefined ? cmd : { ...cmd, params: { ...cmd.params, tabId: pin } };
+    const result = withTabId(
+      await queue.run(cmd.id, lane, async (signal) => {
+        if (cmd.run) {
+          // R9: intent is on disk before the step touches the page
+          await runs.intent(cmd.run);
+          journaled = true;
+        }
+        return cmd.action === 'script_run' ? scriptHost.run(cmd, signal) : routeWithFocus(routed, signal);
+      }),
+      pin,
+    );
     // the step already acted on the page: a journal write failure must not turn it into an error
     if (journaled) await runs.result(cmd.run!, true).catch((err) => console.error(JOURNAL_LOG, err));
     response = { id: cmd.id, ok: true, result };
@@ -227,7 +249,22 @@ async function handleServerMessage(raw: string): Promise<void> {
     return;
   }
   if (await handleInternalFrame(cmd)) return;
-  conn.send(JSON.stringify(await execute(cmd)));
+  const answer = execute(cmd);
+  if (cmd.action === 'script_run') {
+    scriptAnswers.add(answer);
+    void answer.finally(() => scriptAnswers.delete(answer));
+  }
+  conn.send(JSON.stringify(await answer));
+}
+
+/** script_run commands whose answer is not sent yet: a switch-off lets them answer before the socket closes (R44) */
+const scriptAnswers = new Set<Promise<unknown>>();
+
+async function answerScriptsBeforeClose(): Promise<void> {
+  if (scriptAnswers.size === 0) return;
+  scriptHost.stopAll('EXTENSION_NOT_ENABLED: the user switched the extension off while the script ran');
+  // the answers are sent by handleServerMessage, which awaited them first
+  await Promise.race([Promise.allSettled([...scriptAnswers]), new Promise((r) => setTimeout(r, 2000))]);
 }
 
 // ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
@@ -305,7 +342,10 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
  * restart the kick-each-other loop. The popup toggle (userGesture=true) does.
  */
 async function syncConnection(userGesture: boolean): Promise<void> {
-  if (!(await getEnabled())) {
+  const enabled = await getEnabled();
+  syncEarlyCapture(enabled).catch((e: unknown) => console.error('[bea] early console capture:', e));
+  if (!enabled) {
+    await answerScriptsBeforeClose();
     conn.disconnect(CLOSE_DISABLED, 'disabled by user');
     return;
   }

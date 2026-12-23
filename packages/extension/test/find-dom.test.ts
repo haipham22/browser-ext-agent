@@ -39,7 +39,16 @@ describe('R15 findAll', () => {
     expect(r.matches[0]).toMatchObject({ role: 'button', name: 'Buy', rect: { x: 5, y: 10, w: 50, h: 20 } });
     expect(r.matches[0]!.ref).toMatch(/^e\d+$/);
     expect(r.matches[2]!.name).toBe('Buy [redacted]');
+    expect(r.matches.every((m) => !m.covered)).toBe(true);
     expect(findAll({ target: { role: 'link', name: 'Nope' } }, redact)).toEqual({ total: 0, matches: [] });
     expect(() => findAll({ target: {} }, redact)).toThrow(/INVALID_PARAMS/);
+  });
+
+  it('R44: a match under an overlay is covered (still in the viewport)', () => {
+    document.body.innerHTML = '<button>Pay</button><div id="modal">Cookie wall</div>';
+    const modal = document.getElementById('modal')!;
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(modal);
+    const [m] = findAll({ target: { role: 'button', name: 'Pay' } }, (s) => s).matches;
+    expect(m).toMatchObject({ inViewport: true, covered: true });
   });
 });

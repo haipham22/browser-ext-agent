@@ -7,6 +7,7 @@ import {
   type RunTag,
   type ScriptRunResult,
   UNKNOWN_OUTCOME_CODES,
+  assertKnownParams,
   runTagSchema,
 } from '@haipham22/browser-ext-agent-shared';
 import { OFFSCREEN_TARGET, type ToOffscreen } from '../../sandbox/messages.js';
@@ -137,6 +138,11 @@ function callParams(
   const params: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
   // the script acts as its MCP session, never as another one (R19 tab ownership, D70)
   delete params.session;
+  try {
+    assertKnownParams(action, params, `browser.${name}`);
+  } catch (e) {
+    return errMessage(e);
+  }
   if (run.ctx.session) params.session = run.ctx.session;
   if (params.tabId === undefined) {
     try {
@@ -271,7 +277,15 @@ export function createScriptHost(deps: ScriptHostDeps) {
     }
   }
 
-  return { run, onEvent, active: () => runs.size };
+  /** R44: the user switched the extension off — every running script ends now and answers with its trace. */
+  function stopAll(error: string): void {
+    for (const r of runs.values()) {
+      if (r.inflight.size > 0) r.unknownOutcome ??= error;
+      r.settle({ ok: false, error });
+    }
+  }
+
+  return { run, onEvent, stopAll, active: () => runs.size };
 }
 
 export type ScriptHost = ReturnType<typeof createScriptHost>;

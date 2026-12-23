@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ExtAgentError, targetSchema } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, SCRIPT_LIMITS, targetSchema } from '@haipham22/browser-ext-agent-shared';
 import { cdpEval } from '../cdp.js';
 import { log } from '../log.js';
 import { registerAttachTools } from './attach-tools.js';
@@ -28,10 +28,26 @@ export type { SendCommand, ToolCtx } from './tool-helpers.js';
  */
 const CDP_FALLBACK_CODES: ReadonlySet<string> = new Set(['EXTENSION_NOT_CONNECTED', 'EXTENSION_OUTDATED']);
 
+const EVAL_MAX_CHARS = SCRIPT_LIMITS.maxResultChars;
+
+/** R40: a huge value (3 MB seen) must not land in the agent's context whole; it pages by slicing. */
+export function capEvalValue(v: string): string {
+  if (v.length <= EVAL_MAX_CHARS) return v;
+  return `${v.slice(0, EVAL_MAX_CHARS)}… (cut at ${EVAL_MAX_CHARS} of ${v.length} chars — return less, or page it: (expr).slice(${EVAL_MAX_CHARS}, ${2 * EVAL_MAX_CHARS}))`;
+}
+
 export async function evalTool(
   ctx: ToolCtx,
   args: { tabId?: number; expression: string; urlPart?: string },
   cdp: typeof cdpEval = cdpEval,
+): Promise<string> {
+  return capEvalValue(await evalRaw(ctx, args, cdp));
+}
+
+async function evalRaw(
+  ctx: ToolCtx,
+  args: { tabId?: number; expression: string; urlPart?: string },
+  cdp: typeof cdpEval,
 ): Promise<string> {
   const { tabId, expression, urlPart } = args;
   try {
@@ -172,7 +188,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     'browser_eval',
     {
       description:
-        'Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a "debugging this tab" banner flashes). Fallback (only when the extension is not connected or too old): Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222); blockedDomains apply on both paths. Use for DOM probes and anything the snapshot outline cannot answer.',
+        'Run a JS expression in a real tab and get the value. Preferred path: chrome.debugger via the extension (tabId, no Chrome flags — a "debugging this tab" banner flashes). Fallback (only when the extension is not connected or too old): Playwright CDP (urlPart + CDP_URL, needs --remote-debugging-port=9222); blockedDomains apply on both paths. Use for DOM probes and anything the snapshot outline cannot answer. Values over 20000 chars are cut (the note says how to page).',
       inputSchema: {
         tabId: z.number().int().optional(),
         expression: z.string(),

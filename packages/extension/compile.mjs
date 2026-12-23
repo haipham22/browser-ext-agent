@@ -57,6 +57,7 @@ const common = {
 const entries = [
   { in: 'src/background/service-worker.ts', out: 'service-worker' },
   { in: 'src/content/main.ts', out: 'content', format: 'iife' },
+  { in: 'src/content/capture-early.ts', out: 'capture-early', format: 'iife' },
   { in: 'src/content/console-main.ts', out: 'console-main', format: 'iife' },
   { in: 'src/content/dialog-main.ts', out: 'dialog-main', format: 'iife' },
   { in: 'popup/popup.ts', out: 'popup' },

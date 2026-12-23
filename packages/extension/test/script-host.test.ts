@@ -84,9 +84,12 @@ describe('R14 browser_script host (D76)', () => {
     t.host.onEvent('S1', { type: 'call', id: 2, name: 'click', params: 'not json' });
     t.host.onEvent('S1', { type: 'call', id: 3, name: 'click', params: '[1]' });
     t.host.onEvent('S1', { type: 'call', id: 4, name: 'constructor', params: '{}' });
+    t.host.onEvent('S1', { type: 'call', id: 5, name: 'scroll', params: '{"direction":"down","amuont":3}' });
     await tick();
     expect(t.executed).toHaveLength(0);
-    expect(t.replies().map((r) => r.ok)).toEqual([false, false, false, false]);
+    expect(t.replies().map((r) => r.ok)).toEqual([false, false, false, false, false]);
+    // R47: a typo is named, not ignored
+    expect(String(t.replies()[4]!.error)).toContain('browser.scroll: unknown param "amuont" for scroll');
     t.host.onEvent('S1', { type: 'done', ok: true, result: 'null' });
     await p;
   });
@@ -136,6 +139,22 @@ describe('R14 browser_script host (D76)', () => {
     await tick();
     ac.abort();
     expect(await p).toMatchObject({ ok: false, error: expect.stringMatching(/^COMMAND_CANCELLED/) as unknown });
+  });
+
+  it('R44: a switch-off ends every running script with the calls it finished', async () => {
+    const t = setup();
+    const p = t.host.run(cmd({ code: 'x' }), live());
+    await tick();
+    t.host.onEvent('S1', { type: 'call', id: 1, name: 'click', params: '{"target":{"text":"Go"}}' });
+    await tick();
+    await tick();
+    t.host.stopAll('EXTENSION_NOT_ENABLED: switched off');
+    expect(await p).toMatchObject({
+      ok: false,
+      error: 'EXTENSION_NOT_ENABLED: switched off',
+      calls: 1,
+      trace: [expect.stringMatching(/^click ok/) as unknown],
+    });
   });
 
   it('rejects missing or oversized code before opening anything', async () => {

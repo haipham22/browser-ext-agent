@@ -177,8 +177,8 @@ function popTo(stack: number[], entries: SnapshotEntry[], depth: number): void {
 /** Keep entries in the viewport plus their ancestors; count what was left out. */
 export function viewportFilter(entries: SnapshotEntry[]): {
   kept: SnapshotEntry[];
-  above: number;
-  below: number;
+  above: Element[];
+  below: Element[];
   covered: number;
   side: Element[];
 } {
@@ -192,17 +192,17 @@ export function viewportFilter(entries: SnapshotEntry[]): {
     }
     stack.push(i);
   }
-  let above = 0;
-  let below = 0;
+  const above: Element[] = [];
+  const below: Element[] = [];
   let covered = 0;
   const side: Element[] = [];
   const kept: SnapshotEntry[] = [];
   for (const [i, e] of entries.entries()) {
     if (keep[i]) kept.push(e);
-    else if (e.pos === 'above') above++;
+    else if (e.pos === 'above') above.push(e.el);
     else if (e.pos === 'covered') covered++;
     else if (e.pos === 'side') side.push(e.el);
-    else if (e.pos !== 'off') below++;
+    else if (e.pos !== 'off') below.push(e.el);
   }
   return { kept, above, below, covered, side };
 }

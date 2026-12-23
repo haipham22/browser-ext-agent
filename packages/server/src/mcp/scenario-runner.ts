@@ -5,6 +5,7 @@ import {
   ExtAgentError,
   RunTabs,
   UNKNOWN_OUTCOME_CODES,
+  assertKnownParams,
   lastConfirmedStep,
   type ErrorCode,
   type RunEndState,
@@ -141,6 +142,8 @@ function failedStep(e: unknown, step: number, aborted: boolean): { state: RunEnd
 }
 
 export async function runSteps(ctx: ToolCtx, steps: ScenarioStep[], o: RunOptions): Promise<string> {
+  // up front: a typo in step 5 must not leave steps 1-4 done (R47)
+  for (const [i, s] of steps.entries()) assertKnownParams(s.action, s.params, `step ${i + 1}`);
   const { runId, activeTabId } = await beginRun(
     ctx,
     steps.map((s) => s.action),
