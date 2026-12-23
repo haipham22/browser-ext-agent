@@ -8,7 +8,7 @@ import { registerElementTools } from './element-tools.js';
 import { registerFormTools } from './form-tools.js';
 import { registerTabTools } from './tab-tools.js';
 import { codeOf, registerScenarioTools } from './scenario-tools.js';
-import { scoped, sendAction, snapshotFooter, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
+import { scoped, sendAction, snapshotFooter, strictTools, withSnapshot, type SnapshotResult, type ToolCtx } from './tool-helpers.js';
 
 export type { SendCommand, ToolCtx } from './tool-helpers.js';
 
@@ -43,6 +43,7 @@ export async function evalTool(
 }
 
 export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
+  strictTools(server);
   server.registerTool(
     'browser_navigate',
     { description: 'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.', inputSchema: { url: z.url(), tabId: z.number().int().optional() } },
@@ -55,7 +56,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_snapshot',
-    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers (and "⊘ N covered by an overlay" for on-screen lines under an open drawer/modal — close it first) — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
+    { description: 'Text outline of the page: interactive elements + meaningful text, each with a ref like [ref=e12]. Use refs for click/type — or a target that survives re-snapshots: {role, name} copied from a line (`[ref=e3] button "Save"` -> {role:"button", name:"Save"}). Default scope:"viewport" prints only what is on screen (plus its containers) with "↑ N omitted above" / "↓ N omitted below" markers (and "⊘ N covered by another element" for on-screen lines under an open drawer/modal — close it — or a sticky header — scroll) — scroll, or pass scope:"full" for the whole page (paginated: pass offset from the footer). limit = node budget (default 200), cut breadth-first: a line ending "(truncated, N more)" can be expanded alone by passing its ref (or a target) here. Open shadow DOM is included; iframes show as a line — browser_frames gives their frameId, then pass frameId here (and to click/type/...) to see and act inside.', inputSchema: {
       tabId: z.number().int().optional(),
       scope: z.enum(['viewport', 'full']).optional(),
       limit: z.number().int().min(1).max(2000).optional(),

@@ -63,6 +63,14 @@ function formatFrameLine(f: HTMLIFrameElement, tag: string, depth: number, block
   return `${'  '.repeat(depth)}- ${tag}${labelPart}${srcPart} (content: browser_frames -> frameId)`;
 }
 
+function rendersShadowOutsideBox(el: Element): boolean {
+  if (!el.shadowRoot) return false;
+  const s = getComputedStyle(el);
+  return s.display !== 'none' && s.visibility === 'visible';
+}
+
+const BUTTON_INPUT_TYPES = new Set(['submit', 'button', 'reset', 'image']);
+
 function directTextOf(el: Element, patterns: RegExp[]): string {
   const raw = el.hasAttribute(ARIA_LABEL)
     ? el.getAttribute(ARIA_LABEL)!
@@ -96,13 +104,25 @@ function formatInteractiveLine(
   if (el instanceof HTMLInputElement) {
     if (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors)) {
       masked = true;
-      line = `- [ref=${ref}] [masked sensitive field] (${tag})`;
+      // role + label are page text, not the secret — keep them so the agent can target the field
+      line = `- [ref=${ref}] ${role}${name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : ''} [masked sensitive field]`;
+    } else if (BUTTON_INPUT_TYPES.has(el.type)) {
+      // a button input's value is its label (already the name), not user data
+    } else if (el.type === 'checkbox' || el.type === 'radio') {
+      // the value of a box is a constant ("on"), its state is what the agent verifies against
+      if (el.checked) line += ' (checked)';
     } else {
       if (el.value) line += ` value=${maskInputValue(el.value)}`;
       if (el.required) line += ' (required)';
     }
   } else if (el instanceof HTMLTextAreaElement && el.value) {
     line += ` value=${maskInputValue(el.value)}`;
+  } else if (el instanceof HTMLSelectElement && !matchesBlockedSelector(el, config.blockedSelectors)) {
+    // the chosen option is page text, not something the user typed — show it so a form can be verified (R33)
+    const chosen = Array.from(el.selectedOptions).map((o) => oneLine(o.label || o.text)).filter(Boolean);
+    if (chosen.length) line += ` (selected: ${chosen.map((c) => `"${c.slice(0, 40)}"`).join(', ')})`;
+  } else if (el.getAttribute('aria-checked') === 'true') {
+    line += ' (checked)';
   }
   return { line: '  '.repeat(depth) + line, suppressChildren: !masked && !!name };
 }
@@ -127,11 +147,27 @@ function formatNonInteractiveLine(
     return `${pad}- ${tag} "${oneLine(text.slice(0, MAX_TEXT))}"`;
   }
   if (TEXT_LEAF_TAGS.has(tag)) {
-    const ownText = text || (el.children.length === 0 ? (el.textContent ?? '') : '');
+    // a paragraph keeps the words of its inline links/code ("methods (e.g., , , etc.)" lost them, R29)
+    // ...but only when it has words of its own: a <p> that just wraps a link printed it twice (dogfood round 2)
+    const prose = tag === 'p' && text.trim() !== '';
+    const ownText = prose ? (el.textContent ?? '') : text || (el.children.length === 0 ? (el.textContent ?? '') : '');
     const t = redactText(oneLine(ownText), patterns);
-    return t ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
+    return hasWords(t) ? `${pad}- "${t.slice(0, MAX_TEXT)}"` : null;
   }
-  return text ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+  return hasWords(text) ? `${pad}- "${oneLine(text.slice(0, MAX_TEXT))}"` : null;
+}
+
+/** "( )", "|", "·" separators are layout, not content (R34) */
+function hasWords(t: string): boolean {
+  return /[\p{L}\p{N}]/u.test(t);
+}
+
+/** A code block is ONE line: MDN printed every token of a sample as its own entry (4904 entries, R29). */
+function formatCodeLine(el: Element, depth: number, patterns: RegExp[]): string | null {
+  const raw = el.textContent ?? '';
+  const lines = raw.split('\n').filter((l) => l.trim()).length;
+  const t = redactText(oneLine(raw), patterns);
+  return t ? `${'  '.repeat(depth)}- code "${t.slice(0, MAX_TEXT)}"${lines > 1 ? ` (${lines} lines)` : ''}` : null;
 }
 
 export type SnapshotScope = 'viewport' | 'full';
@@ -184,13 +220,24 @@ export function buildSnapshot(
     // live regions (role=status) are transient spinners/announcements — noise
     if (el.getAttribute('role') === 'status') return;
     const tag = el.tagName.toLowerCase();
-    if (SKIP_TAGS.has(tag) || !isVisible(el)) return;
+    if (SKIP_TAGS.has(tag)) return;
+    if (!isVisible(el)) {
+      // a 0x0 custom-element host still renders its shadow tree (MDN's search <dialog> in the top layer, dogfood)
+      if (rendersShadowOutsideBox(el)) walkChildren(el, depth, suppressText);
+      return;
+    }
 
     if (tag === 'iframe' || tag === 'frame') {
       // invisible ad/tracking frames (opacity 0, 1-2 px) filled 45% of a mobile viewport outline (dogfood)
       const r = el.getBoundingClientRect();
       if (r.width <= 2 || r.height <= 2 || el.checkVisibility?.({ opacityProperty: true }) === false) return;
       push(el, depth, formatFrameLine(el as HTMLIFrameElement, tag, depth, config.blockedDomains));
+      return;
+    }
+
+    if (tag === 'pre') {
+      const line = formatCodeLine(el, depth, config.sensitivePatterns);
+      if (line) push(el, depth, line);
       return;
     }
 
@@ -218,7 +265,7 @@ export function buildSnapshot(
     const { lines, truncated } = applyBudget(kept, limit);
     if (above) lines.unshift(`↑ ${above} omitted above (scroll up, or scope:"full")`);
     if (below) lines.push(`↓ ${below} omitted below (scroll down, or scope:"full")`);
-    if (covered) lines.push(`⊘ ${covered} covered by an overlay (close it to act there, or scope:"full")`);
+    if (covered) lines.push(`⊘ ${covered} covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"`);
     return {
       outline: lines.join('\n'),
       total: entries.length,
@@ -235,5 +282,17 @@ export function buildSnapshot(
   const total = entries.length;
   const page = entries.slice(offset, offset + limit).map((e) => e.line);
   const nextOffset = offset + limit < total ? offset + limit : null;
+  // a later page starts mid-tree: print the parents of its first entry so it still reads as a tree (R29)
+  if (offset > 0 && entries[offset]) {
+    const parents: string[] = [];
+    let d = entries[offset]!.depth;
+    for (let i = offset - 1; i >= 0 && d > 0; i--) {
+      if (entries[i]!.depth < d) {
+        parents.unshift(entries[i]!.line);
+        d = entries[i]!.depth;
+      }
+    }
+    if (parents.length) page.unshift(`(context — parents of entry ${offset + 1}:)`, ...parents, '(page:)');
+  }
   return { outline: page.join('\n'), total, nextOffset, scope };
 }

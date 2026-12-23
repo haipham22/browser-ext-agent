@@ -45,6 +45,15 @@ last_reviewed: "2026-12-22"
 | R25 | Tool list trimmed: target/expect rules once (browser_click + instructions) | D72 |
 | R26 | Viewport outline leaves out lines covered by an overlay (`⊘ N covered` footer) `[next-ext]` | D77 |
 | R27 | `browser_frames` injects immediately + 10 s cap (no 30 s hang), child-frame URLs without query `[next-ext]` | D77 |
+| R28 | Popup says why the agent's calls fail EXTENSION_OUTDATED (`compat_status` frame) `[next-ext]` | D81 |
+| R29 | Code blocks are one line, paragraphs keep inline-link words, later full pages print their parents, last page marked end `[next-ext]` | D81 |
+| R30 | Strict tool schemas, "required field is missing", failed script/scenario = isError, codes in every error, EXTENSION_NOT_ENABLED on switch-off `[next-ext]` | D81 |
+| R31 | Side panel names rows by MCP tool `[next-ext]` | D81 |
+| R32 | Popup status text coloured by state, amber waiting `[next-ext]` | D81 |
+| R33 | `<select>` selection in snapshots; secret values echoed in result URLs masked `[next-ext]` | D81 |
+| R34 | Icon-only controls named (title / svg title / alt / path), landmarks not named by their text, punctuation lines dropped `[next-ext]` | D81 |
+| R35 | Unknown `browser.<name>` and eval with frameId refused with a clear INVALID_PARAMS `[next-ext]` | D81 |
+| R36 | Cut-off journal step stays "intent" (outcome unknown) `[next-ext]` | D81 |
 
 ## 2. Backlog
 

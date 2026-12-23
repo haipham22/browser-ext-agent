@@ -33,7 +33,7 @@ export function onExtensionChange(event: ExtensionEvent, detail?: string): void 
     case 'connected':
       return log.info('extension connected');
     case 'disconnected':
-      return log.info('extension disconnected');
+      return log.info(detail ? `extension disconnected (${detail})` : 'extension disconnected');
     case 'replaced':
       return log.warn('extension replaced by a new connection');
     case 'contention':

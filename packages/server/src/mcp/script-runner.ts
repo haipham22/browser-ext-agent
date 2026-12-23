@@ -53,11 +53,12 @@ export async function runScript(ctx: ToolCtx, code: string, o: ScriptOptions): P
     ok: r.ok,
     state,
     ...(r.ok ? { result: r.result ?? null } : { error: r.error }),
-    ...(state === 'interrupted' ? { note: 'a browser call may have acted on the page — inspect it before running again; nothing is replayed' } : {}),
+    ...(state === 'interrupted' && r.calls > 0 ? { note: 'a browser call may have acted on the page — inspect it before running again; nothing is replayed' } : {}),
+    ...(r.ok && r.result == null && !/\breturn\b/.test(code) ? { hint: 'the script returned nothing — end it with return <value> to get data back' } : {}),
     trace: r.trace,
     ...(r.traceDropped ? { traceDropped: r.traceDropped } : {}),
     ...(r.logs?.length ? { logs: r.logs } : {}),
     ...(r.logsDropped ? { logsDropped: r.logsDropped } : {}),
-    runId: runId ?? 'not journaled (extension predates R9)',
+    runId: runId ?? 'not journaled (the extension has no run journal for this call)',
   });
 }

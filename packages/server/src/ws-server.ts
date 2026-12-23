@@ -58,7 +58,9 @@ const defaultServerSide: ServerCapabilities = () => ({
 });
 
 // server-internal frames: never blocked by the compatibility check
-const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel', 'session_end']);
+const INTERNAL_ACTIONS = new Set(['apply_config', 'cancel', 'session_end', 'compat_status']);
+/** the extension closes with this code when the user switches it off in the popup (R30) */
+const CLOSE_DISABLED = 4003;
 
 /** Replacements within this window that count as two clients fighting. */
 const CONTENTION_WINDOW_MS = 10_000;
@@ -66,6 +68,10 @@ const CONTENTION_THRESHOLD = 3;
 
 export class WsServer {
   private socket: WebSocket | null = null;
+  /** close code of the last extension socket — 4003 = switched off by the user */
+  private lastExtensionClose: number | null = null;
+  /** last incompatibility told to the extension, so the popup is not spammed */
+  private compatSent: string | null = null;
   private readonly pending: PendingCommands;
   private readonly peers = new Set<WebSocket>();
   private readonly wss: WebSocketServer;
@@ -173,11 +179,18 @@ export class WsServer {
     fail: (e: Error) => void,
   ): void {
     if (!this.isExtensionConnected) {
-      fail(new Error('EXTENSION_NOT_CONNECTED: not sent (not performed)'));
+      fail(
+        new Error(
+          this.lastExtensionClose === CLOSE_DISABLED
+            ? 'EXTENSION_NOT_ENABLED: the user switched the extension off in its popup — ask them to switch it on (not performed)'
+            : 'EXTENSION_NOT_CONNECTED: not sent (not performed)',
+        ),
+      );
       return;
     }
     const issue = this.compatIssue(command.action);
     if (issue) {
+      this.tellCompat(issue);
       fail(new Error(`EXTENSION_OUTDATED: ${issue}`)); // never reaches the page
       return;
     }
@@ -191,9 +204,17 @@ export class WsServer {
     return connectionIssue(this.caps, this.serverSide()) ?? actionIssue(this.caps, action);
   }
 
+  /** R28: the popup shows "outdated" with the reason while tool calls fail EXTENSION_OUTDATED. */
+  private tellCompat(issue: string): void {
+    if (!this.isExtensionConnected || this.compatSent === issue) return;
+    this.compatSent = issue;
+    this.socket!.send(JSON.stringify({ id: `compat-${Date.now()}`, action: 'compat_status', params: { issue } }));
+  }
+
   private onCapabilities(caps: Capabilities): void {
     this.caps = caps;
     const issue = connectionIssue(caps, this.serverSide());
+    if (issue) this.tellCompat(issue);
     this.onExtensionChange(
       issue ? 'outdated' : 'capabilities',
       issue ?? `protocol=${caps.protocolVersion} rev=${caps.implementationRevision}`,
@@ -265,6 +286,8 @@ export class WsServer {
       this.onExtensionChange('connected');
     }
     this.caps = null; // new socket: forget the previous build's capabilities
+    this.compatSent = null;
+    this.lastExtensionClose = null;
 
     if (this.currentConfig) {
       ws.send(
@@ -293,11 +316,12 @@ export class WsServer {
       this.pending.settle(r.data);
     });
 
-    ws.on('close', () => {
+    ws.on('close', (code) => {
       if (this.socket === ws) {
         this.socket = null;
+        this.lastExtensionClose = code;
         this.rejectPending('EXTENSION_NOT_CONNECTED');
-        this.onExtensionChange('disconnected');
+        this.onExtensionChange('disconnected', code === CLOSE_DISABLED ? 'switched off by the user' : `close code ${code}`);
       }
     });
 

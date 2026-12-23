@@ -67,7 +67,8 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('- nav "Primary"');
     expect(res.outline).toContain('form "Login"');
     expect(res.outline).toContain('textbox "Email" value=••• (required)');
-    expect(res.outline).toContain('[masked sensitive field] (input)');
+    expect(res.outline).toContain('textbox "Password" [masked sensitive field]');
+    expect(res.outline).toContain('textbox "OTP" [masked sensitive field]');
     expect(res.outline).toContain('textbox "Notes" value=•••');
     expect(res.outline).toContain('button "Sign in"');
     expect(res.outline).toContain('- "Paragraph body"');
@@ -143,6 +144,104 @@ describe('buildSnapshot (DOM)', () => {
     expect(ref).toMatch(/^e\d+$/);
   });
 
+  it('a 0x0 custom-element host still prints its shadow tree (open dialog in the top layer)', () => {
+    document.body.innerHTML = '<search-modal data-zero="1"></search-modal><div data-zero="1"><button>Hidden child</button></div>';
+    const host = document.querySelector('search-modal')!;
+    host.attachShadow({ mode: 'open' }).innerHTML = '<dialog open><input aria-label="Search" role="combobox"></dialog>';
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('combobox "Search"');
+    expect(out).not.toContain('Hidden child');
+  });
+
+  it('R33/R34/R29: selection shown, icon controls named, landmarks not named by their text, separators dropped, code in one line', () => {
+    document.body.innerHTML = `
+      <select aria-label="Country"><option>Vietnam</option><option selected>USA</option></select>
+      <a href="vote?id=1&how=up"><div title="upvote"></div></a>
+      <button><svg><title>Close dialog</title></svg></button>
+      <a href="/users/alice/settings"></a>
+      <header role="banner"><a href="/">Home</a> <a href="/in">Sign in</a></header>
+      <span>( )</span><span>by |</span>
+      <p>Several methods (e.g., <a href="#a"><code>map()</code></a>, <code>filter()</code>) exist.</p>
+      <pre><code>const a = 1;\nconst b = 2;\nprint(a + b);</code></pre>`;
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('combobox "Country" (selected: "USA")');
+    expect(out).toContain('link "upvote"');
+    expect(out).toContain('button "Close dialog"');
+    expect(out).toContain('link "→ settings"');
+    expect(out).toMatch(/banner\n/);
+    expect(out).not.toContain('Home Sign in');
+    expect(out).not.toContain('"( )"');
+    expect(out).toContain('"Several methods (e.g., map(), filter()) exist."');
+    expect(out).toContain('- code "const a = 1; const b = 2; print(a + b);" (3 lines)');
+    expect(out).not.toContain('"print(a + b);"');
+  });
+
+  it('a paragraph that only wraps a link prints the link once', () => {
+    document.body.innerHTML = '<p><a href="#i1">Issue 1</a></p>';
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toMatch(/^- \[ref=e\d+\] link "Issue 1"$/);
+  });
+
+  it('R29: a later full-scope page starts with the parents of its first entry', () => {
+    document.body.innerHTML = '<main><ul>' + Array.from({ length: 6 }, (_, i) => `<li>Row ${i}</li>`).join('') + '</ul></main>';
+    const page = buildSnapshot(cfg, { scope: 'full', offset: 4, limit: 2 }).outline.split('\n');
+    expect(page[0]).toBe('(context — parents of entry 5:)');
+    expect(page).toContain('- main');
+    expect(page).toContain('  - ul');
+    expect(page.indexOf('(page:)')).toBeGreaterThan(0);
+  });
+
+  it('a button input prints its label once, without a masked value', () => {
+    document.body.innerHTML = '<input type="submit" value="add comment">';
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('button "add comment"');
+    expect(out).not.toContain('value=');
+  });
+
+  it('checkbox, radio and ARIA switches print their checked state, not their constant value', () => {
+    document.body.innerHTML = `
+      <label><input type="checkbox" checked> Agree</label><label><input type="checkbox"> News</label>
+      <label><input type="radio" name="r" checked> Card</label><div role="switch" aria-checked="true" aria-label="Dark"></div>`;
+    const out = buildSnapshot(cfg).outline;
+    expect(out).toContain('checkbox "Agree" (checked)');
+    expect(out).toMatch(/checkbox "News"\n/);
+    expect(out).toContain('radio "Card" (checked)');
+    expect(out).toContain('switch "Dark" (checked)');
+    expect(out).not.toContain('value=');
+  });
+
+  it('R26: a sliver cut by the viewport edge counts as off-screen, not covered', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const top = this.id === 'edge' ? -16 : 100;
+      return { x: 0, y: top, width: 100, height: 18, top, left: 0, bottom: top + 18, right: 100, toJSON: () => ({}) } as DOMRect;
+    });
+    document.body.innerHTML = '<a id="edge" href="#a">Edge row</a><a id="next" href="#b">Next row</a>';
+    const next = document.getElementById('next')!;
+    const origFromPoint = document.elementFromPoint;
+    document.elementFromPoint = (() => next) as typeof document.elementFromPoint;
+    const res = buildSnapshot(cfg);
+    document.elementFromPoint = origFromPoint;
+    expect(res.omittedCovered).toBe(0);
+    expect(res.omittedAbove).toBe(1);
+    expect(res.outline).not.toContain('Edge row');
+  });
+
+  it('R26: a 1x1 sr-only label under an overlay is covered too (it does not keep its parent listed)', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const tiny = this.classList.contains('sr');
+      return { x: 50, y: 50, width: tiny ? 1 : 60, height: tiny ? 1 : 20, top: 50, left: 50, bottom: tiny ? 51 : 70, right: tiny ? 51 : 110, toJSON: () => ({}) } as DOMRect;
+    });
+    document.body.innerHTML = '<h2>Popular <span class="sr">Loading</span></h2><aside id="drawer"><a href="#x">Menu item</a></aside>';
+    const drawerLink = document.querySelector('#drawer a')!;
+    const origFromPoint = document.elementFromPoint;
+    document.elementFromPoint = (() => drawerLink) as typeof document.elementFromPoint;
+    const res = buildSnapshot(cfg);
+    document.elementFromPoint = origFromPoint;
+    expect(res.outline).toContain('link "Menu item"');
+    expect(res.outline).not.toContain('Popular');
+    expect(res.outline).not.toContain('Loading');
+  });
+
   it('R26: viewport scope leaves out lines covered by an overlay and counts them', () => {
     document.body.innerHTML = `
       <main><a href="/a">Under drawer</a><button id="own">Own icon <span id="icon">i</span></button></main>
@@ -166,7 +265,7 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('button "Close menu"');
     expect(res.outline).toContain('button "Own icon');
     expect(res.omittedCovered).toBe(1);
-    expect(res.outline.split('\n').at(-1)).toBe('⊘ 1 covered by an overlay (close it to act there, or scope:"full")');
+    expect(res.outline.split('\n').at(-1)).toBe('⊘ 1 covered by another element (overlay: close it; sticky header: scroll) — or scope:"full"');
     expect(full.outline).toContain('Under drawer');
   });
 });

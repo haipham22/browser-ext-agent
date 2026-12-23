@@ -10,6 +10,7 @@ describe('choosePageTab (R5)', () => {
 
   it('background tab is refused while the popup toggle is off (D25 default)', () => {
     expect(choosePageTab(9, 5, false, true)).toMatchObject({ code: 'TAB_NOT_ACTIVE' });
+    expect(choosePageTab(999999, 5, false, false)).toMatchObject({ code: 'TAB_NOT_FOUND' });
   });
 
   it('background tab allowed when the toggle is on and the tab exists', () => {

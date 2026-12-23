@@ -14,6 +14,18 @@ const filter = $<HTMLInputElement>('filter');
 const expanded = new Set<string>();
 let entries: ActivityEntry[] = [];
 
+/** The log shows what the agent called (R31): wire actions are named after their MCP tool. */
+const TOOL_NAME: Record<string, string> = {
+  eval_js: 'browser_eval',
+  frame_list: 'browser_frames',
+  scenario_get: 'browser_scenario_run',
+  script_run: 'browser_script',
+  run_begin: 'run start',
+  run_end: 'run end',
+  run_list: 'browser_scenario_runs',
+};
+const toolName = (action: string): string => TOOL_NAME[action] ?? `browser_${action}`;
+
 const STATUS_ICON: Record<ActivityEntry['status'], string> = { running: '⏳', ok: '✓', error: '✗', info: '' };
 
 function hhmmss(ts: number): string {
@@ -29,7 +41,7 @@ function el(tag: string, cls?: string, text?: string): HTMLElement {
 
 function matches(e: ActivityEntry, q: string): boolean {
   if (!q) return true;
-  return `${e.action} ${e.target} ${e.error ?? ''}`.toLowerCase().includes(q);
+  return `${e.action} ${toolName(e.action)} ${e.target} ${e.error ?? ''}`.toLowerCase().includes(q);
 }
 
 function renderEntry(e: ActivityEntry): HTMLElement {
@@ -39,21 +51,33 @@ function renderEntry(e: ActivityEntry): HTMLElement {
   row.append(
     el('span', 'time', hhmmss(e.ts)),
     el('span', 'st', STATUS_ICON[e.status]),
-    el('span', 'action', e.action),
+    el('span', 'action', toolName(e.action)),
     el('span', 'target', e.target),
     el('span', 'ms', e.ms != null ? `${e.ms} ms` : ''),
   );
   li.append(row);
   li.title = e.target;
+  li.dataset.id = e.id;
+  li.tabIndex = 0;
+  li.setAttribute('role', 'button');
+  li.setAttribute('aria-expanded', String(expanded.has(e.id)));
   if (expanded.has(e.id)) {
     if (e.params && Object.keys(e.params).length) li.append(el('pre', '', JSON.stringify(e.params, null, 2)));
     if (e.summary) li.append(el('pre', '', e.summary));
     if (e.error) li.append(el('pre', 'err', e.error));
   }
-  li.addEventListener('click', () => {
+  const toggle = (): void => {
     if (expanded.has(e.id)) expanded.delete(e.id);
     else expanded.add(e.id);
     render();
+    // render() rebuilds the list: put keyboard focus back on the same row
+    list.querySelector<HTMLElement>(`li[data-id="${CSS.escape(e.id)}"]`)?.focus();
+  };
+  li.addEventListener('click', toggle);
+  li.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    ev.preventDefault();
+    toggle();
   });
   return li;
 }
@@ -67,7 +91,8 @@ function render(): void {
   ($<HTMLButtonElement>('clear')).disabled = entries.length === 0;
   const emptyEl = $('empty');
   emptyEl.textContent = q && entries.length > 0 ? 'No matching entries.' : 'No agent commands yet.';
-  emptyEl.style.display = shown.length ? 'none' : '';
+  // connection rows alone are not agent activity: keep the empty hint visible
+  emptyEl.style.display = shown.some((e) => e.kind === 'command') ? 'none' : '';
 }
 
 /** Saved scenarios (R8, D42): read from storage.local; delete goes through the SW store. */

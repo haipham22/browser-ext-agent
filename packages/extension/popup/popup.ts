@@ -21,7 +21,7 @@ function validateWsUrl(raw: string): { ok: true; url: string } | { ok: false; er
   return { ok: true, url: trimmed };
 }
 
-function render(enabled: boolean, connStatus: string | undefined): void {
+function render(enabled: boolean, connStatus: string | undefined, compatIssue?: string): void {
   (el('enabled') as HTMLInputElement).checked = enabled;
   const status = el('status');
   const on = enabled && connStatus === 'connected';
@@ -38,19 +38,25 @@ function render(enabled: boolean, connStatus: string | undefined): void {
   } else if (connStatus === 'unauthorized') {
     dotCls = 'err';
     text = 'server rejected the token. Update it above or toggle off/on.';
+  } else if (connStatus === 'outdated') {
+    dotCls = 'err';
+    text = `connected, but the agent's calls fail: ${compatIssue ?? 'extension and server versions differ'}`;
   } else {
+    dotCls = 'wait';
     text = 'enabled, waiting for server';
   }
   status.innerHTML = `<span class="dot ${dotCls}"></span>`;
   status.append(text);
+  // the state shows in the text colour too, not only in the 8 px dot (R32)
+  status.dataset.state = enabled ? dotCls : 'off';
 }
 
 async function refresh(): Promise<void> {
   const [s, l] = await Promise.all([
-    chrome.storage.session.get(STORAGE_KEYS.CONN_STATUS),
+    chrome.storage.session.get([STORAGE_KEYS.CONN_STATUS, STORAGE_KEYS.COMPAT_ISSUE]),
     chrome.storage.local.get(STORAGE_KEYS.ENABLED),
   ]);
-  render(l[STORAGE_KEYS.ENABLED] === true, s[STORAGE_KEYS.CONN_STATUS] as string | undefined);
+  render(l[STORAGE_KEYS.ENABLED] === true, s[STORAGE_KEYS.CONN_STATUS] as string | undefined, s[STORAGE_KEYS.COMPAT_ISSUE] as string | undefined);
 }
 
 async function init(): Promise<void> {
@@ -74,6 +80,7 @@ async function init(): Promise<void> {
 
   const save = async (reconnectIfEnabled = false): Promise<boolean> => {
     const check = validateWsUrl(urlInput.value);
+    urlInput.setAttribute('aria-invalid', String(!check.ok));
     if (!check.ok) {
       urlErr.textContent = check.error;
       return false;

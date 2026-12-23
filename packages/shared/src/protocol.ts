@@ -45,6 +45,8 @@ export const COMMAND_ACTIONS = [
   'session_end',
   // server -> extension: stop command params.id (timeout / MCP abort, R4); never answered
   'cancel',
+  // server -> extension: tool calls fail EXTENSION_OUTDATED (params.issue) — the popup says so instead of "connected" (R28); never answered
+  'compat_status',
 ] as const;
 
 export type CommandAction = (typeof COMMAND_ACTIONS)[number];

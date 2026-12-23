@@ -14,10 +14,10 @@ export const ERROR_CODES = {
   WAIT_TIMEOUT: 'wait_for condition was not reached before timeoutMs — the message says what was last observed',
   COMMAND_CANCELLED:
     'command was cancelled (server timeout or agent abort) — input already dispatched is NOT undone; inspect the page before repeating it',
-  TAB_NOT_FOUND: 'target tab no longer exists',
+  TAB_NOT_FOUND: 'that tab does not exist (closed, or a wrong tabId)',
   TAB_NOT_ACTIVE:
     'command targets a non-active tab — run tab_select first (or the user turns on "Also act in background tabs" in the extension popup)',
-  REF_STALE: 'element ref is stale after navigation — take a new snapshot',
+  REF_STALE: 'element ref is stale (the page changed or the element was removed) — take a new snapshot',
   ELEMENT_NOT_FOUND:
     'element not found for the given ref/target — an unknown/stale ref needs a new snapshot; for a target, browser_find (exact:false) lists close matches and browser_snapshot scope:"full" shows off-screen ones',
   AMBIGUOUS_TARGET:
@@ -44,7 +44,7 @@ export const ERROR_CODES = {
   RUN_INTERRUPTED:
     'this scenario run was already marked interrupted (connection lost / extension restarted) — its remaining steps are not executed; inspect the page and browser_scenario_runs before running again',
   SCENARIO_SECRET_VALUE:
-    'a typed value would be stored in clear but the field holds secrets (D8) — make that step\'s text a {{param}} placeholder',
+    'a typed value would be stored in clear but the field holds secrets — make that step\'s text a {{param}} placeholder',
   DOMAIN_BLOCKED:
     'domain is blocked by secret config — remove it from blockedDomains to proceed',
   INVALID_URL: 'url must be http(s)',
@@ -69,7 +69,9 @@ export class ExtAgentError extends Error {
     public readonly code: ErrorCode,
     public readonly detail?: string,
   ) {
-    super(detail ? `${ERROR_CODES[code]} (${detail})` : ERROR_CODES[code]);
+    // the code is always in the text (R30): server-side refusals used to show none, page ones "CODE: …"
+    const d = detail ? (detail.startsWith(`${code}:`) ? detail : `${code}: ${detail}`) : code;
+    super(`${ERROR_CODES[code]} (${d})`);
     this.name = 'ExtAgentError';
   }
 }

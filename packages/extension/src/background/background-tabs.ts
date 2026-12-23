@@ -25,13 +25,14 @@ export function choosePageTab(
   if (typeof requested !== 'number' || !Number.isInteger(requested)) {
     return { code: 'TAB_NOT_FOUND', message: `tabId must be an integer (got ${JSON.stringify(requested)})` };
   }
+  // an id that names no tab is TAB_NOT_FOUND whatever the toggle says — "run tab_select" would be a dead end (dogfood)
+  if (!tabExists) return { code: 'TAB_NOT_FOUND', message: `no tab ${requested} — browser_tab_list shows the open tabs` };
   if (!allowBackground) {
     return {
       code: 'TAB_NOT_ACTIVE',
       message: `tab ${requested} is not the active tab — run tab_select first (background tabs are off in the extension popup)`,
     };
   }
-  if (!tabExists) return { code: 'TAB_NOT_FOUND', message: `tab ${requested} does not exist` };
   return { tabId: requested, background: true };
 }
 

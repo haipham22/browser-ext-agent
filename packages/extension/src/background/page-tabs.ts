@@ -15,7 +15,7 @@ export async function resolvePageTab(p: Record<string, unknown>): Promise<PageTa
   const requested = p.tabId;
   const background = requested != null && requested !== activeId;
   const allowed = background && (await getAllowBackground());
-  const exists = allowed && typeof requested === 'number' ? await chrome.tabs.get(requested).then(() => true, () => false) : false;
+  const exists = background && typeof requested === 'number' ? await chrome.tabs.get(requested).then(() => true, () => false) : false;
   const choice = choosePageTab(requested, activeId, allowed, exists);
   if ('code' in choice) throw new PageError(choice.code, choice.message);
   return choice;

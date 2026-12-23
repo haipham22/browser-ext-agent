@@ -1,6 +1,6 @@
 import { COMMAND_ACTIONS, type Command, ExtAgentError, capabilitiesFrame, secretConfigSchema, wireMessage } from '@haipham22/browser-ext-agent-shared';
 import { type DialogNotice, STORAGE_KEYS } from '../shared/types.js';
-import { type ConnStatus, type SocketLike, createConnection } from './connection.js';
+import { CLOSE_DISABLED, type ConnStatus, type SocketLike, createConnection } from './connection.js';
 import { createActivityLog, shouldLog } from './activity-log.js';
 import { CancelledError, createCommandQueue } from './command-queue.js';
 import { compilePatterns, redactText } from '../content/redact.js';
@@ -149,6 +149,12 @@ async function handleInternalFrame(cmd: Command): Promise<boolean> {
       // server gave up (timeout / agent abort): skip if queued, stop waits if running
       queue.cancel(typeof cmd.params?.id === 'string' ? cmd.params.id : '');
       return true;
+    case 'compat_status':
+      // R28: connected, but every tool call fails EXTENSION_OUTDATED — the popup shows why
+      if (/^compat-/.test(String(cmd.id)) && typeof cmd.params?.issue === 'string') {
+        await chrome.storage.session.set({ [STORAGE_KEYS.CONN_STATUS]: 'outdated', [STORAGE_KEYS.COMPAT_ISSUE]: cmd.params.issue.slice(0, 300) });
+      }
+      return true;
     default:
       return false;
   }
@@ -264,7 +270,7 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
  */
 async function syncConnection(userGesture: boolean): Promise<void> {
   if (!(await getEnabled())) {
-    conn.disconnect();
+    conn.disconnect(CLOSE_DISABLED, 'disabled by user');
     return;
   }
   if (!userGesture) {

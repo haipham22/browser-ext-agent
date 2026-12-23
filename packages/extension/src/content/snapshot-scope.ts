@@ -9,6 +9,8 @@ import { registerRef } from './refs.js';
  */
 
 /** where the element's box sits relative to the viewport; 'none' = no box (display:contents), 'covered' = on screen under an overlay */
+const MIN_PROBE_PX = 4;
+
 export type ViewPos = 'in' | 'above' | 'below' | 'none' | 'off' | 'covered';
 
 export interface SnapshotEntry {
@@ -51,7 +53,15 @@ export function makeViewPos(opts: { occlusion?: boolean } = {}): (el: Element) =
       left = Math.max(left, c.left);
       right = Math.min(right, c.right);
     }
-    if (bottom > top && right > left) return opts.occlusion && isCovered(el, (left + right) / 2, (top + bottom) / 2) ? 'covered' : 'in';
+    if (bottom > top && right > left) {
+      // a sliver CUT by the viewport/clip edge overlaps its neighbour's inline box — not an overlay (D78);
+      // a tiny box shown whole (sr-only 1x1 text) is still probed, or it keeps covered ancestors listed (dogfood)
+      const cut = r.height - (bottom - top) > 0.5 || r.width - (right - left) > 0.5;
+      const sliver = cut && (bottom - top < MIN_PROBE_PX || right - left < MIN_PROBE_PX);
+      // a few px left on screen is not something to act on: count it with the off-screen side it belongs to
+      if (sliver) return r.top < top ? 'above' : 'below';
+      return opts.occlusion && isCovered(el, (left + right) / 2, (top + bottom) / 2) ? 'covered' : 'in';
+    }
     // nothing scrolls up to a box above the page top (off-screen ad slots at y=-10000): not "omitted above" (dogfood)
     if (r.bottom <= 0 && window.scrollY === 0 && clipTop === 0) return 'off';
     return r.bottom <= clipTop ? 'above' : 'below';
