@@ -115,3 +115,61 @@ created: "2026-12-27"
 
 | Round | Check | Result | Proof |
 |---|---|---|---|
+| 1 | C5 | FAIL | BUG-r1-301 |
+| 1 | C42 | BLOCKED | Everything else passes (evidence/C42/r1), but the right token with a lower-case scheme (`bearer <token>`) is accepted with 200 where the row says 401/403. RFC 9110 makes the scheme case-insensitive, so the row needs a ruling: is this the expected answer or a bug |
+| 1 | C43 | PASS | evidence/C43/r1 |
+| 1 | C44 | PASS | evidence/C44/r1 |
+| 1 | C45 | PASS | evidence/C45/r1 |
+| 1 | C46 | FAIL | BUG-r1-302 |
+| 1 | C47 | PASS | evidence/C47/r1 |
+| 1 | C48 | FAIL | BUG-r1-303 |
+| 1 | C49 | FAIL | BUG-r1-304 |
+| 1 | C50 | FAIL | BUG-r1-305 |
+| 1 | C42 | BLOCKED | D117 |
+| 1 | C1 | PASS | evidence/C1/r1 |
+| 1 | C2 | PASS | evidence/C2/r1 |
+| 1 | C3 | FAIL | BUG-r1-101 |
+| 1 | C4 | PASS | evidence/C4/r1 |
+| 1 | C6 | FAIL | BUG-r1-102 |
+| 1 | C7 | PASS | evidence/C7/r1 |
+| 1 | C8 | FAIL | BUG-r1-103 |
+| 1 | C32 | PASS | evidence/C32/r1 |
+| 1 | C51 | PASS | evidence/C51/r1 |
+| 1 | C52 | PASS | evidence/C52/r1 |
+| 1 | C53 | PASS | evidence/C53/r1 |
+| 1 | C54 | FAIL | BUG-r1-104 |
+| 1 | C36 | FAIL | BUG-r1-501, BUG-r1-502, BUG-r1-503 |
+| 1 | C37 | FAIL | BUG-r1-504, BUG-r1-505, BUG-r1-506 |
+| 1 | C38 | FAIL | BUG-r1-507 |
+| 1 | C39 | FAIL | BUG-r1-508 |
+| 1 | C40 | FAIL | BUG-r1-509 |
+| 1 | C41 | FAIL | BUG-r1-510, BUG-r1-511, BUG-r1-512, BUG-r1-513 |
+| 1 | C9 | PASS | evidence/C9/r1 |
+| 1 | C10 | PASS | evidence/C10/r1 |
+| 1 | C11 | PASS | evidence/C11/r1 |
+| 1 | C12 | PASS | evidence/C12/r1 |
+| 1 | C13 | PASS | evidence/C13/r1 |
+| 1 | C14 | PASS | evidence/C14/r1 |
+| 1 | C15 | PASS | evidence/C15/r1 |
+| 1 | C16 | PASS | evidence/C16/r1 |
+| 1 | C17 | FAIL | BUG-r1-201, BUG-r1-202, BUG-r1-203 |
+| 1 | C18 | PASS | evidence/C18/r1 |
+| 1 | C19 | PASS | evidence/C19/r1 |
+| 1 | C20 | PASS | evidence/C20/r1 |
+| 1 | C21 | PASS | evidence/C21/r1 |
+| 1 | C22 | PASS | evidence/C22/r1 |
+| 1 | C23 | FAIL | BUG-r1-204 |
+| 1 | C24 | PASS | evidence/C24/r1 |
+| 1 | C55 | PASS | evidence/C55/r1 |
+| 1 | C25 | PASS | evidence/C25/r1 |
+| 1 | C26 | FAIL | BUG-r1-401 |
+| 1 | C27 | FAIL | BUG-r1-402, BUG-r1-403 |
+| 1 | C28 | PASS | evidence/C28/r1 |
+| 1 | C29 | FAIL | BUG-r1-404 |
+| 1 | C30 | FAIL | BUG-r1-405, BUG-r1-406 |
+| 1 | C31 | PASS | evidence/C31/r1 |
+| 1 | C33 | PASS | evidence/C33/r1 |
+| 1 | C34 | FAIL | BUG-r1-407 |
+| 1 | C35 | FAIL | BUG-r1-408, BUG-r1-409 |
+| 1 | C1 | PASS | evidence/C1/r1 |
+| 1 | C31 | PASS | evidence/C31/r1 |
