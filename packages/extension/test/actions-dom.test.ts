@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { watchPasswordFields } from '../src/content/password-watch.js';
 import { isSensitiveInput } from '../src/content/redact.js';
 import { finishScreenshot, prepareScreenshot, scrollContainer, typeInto } from '../src/content/actions.js';
 import { selectOption } from '../src/content/controls.js';
@@ -172,6 +173,35 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     expect(el('inline').getAttribute('style')?.replace(/;$/, '')).toBe(before);
   });
 
+  it('puts back transition values the shorthand replaced', () => {
+    document.body.innerHTML = '<p id="t" style="transition-duration: 2s">sk-abcdefghij12345</p>';
+    const el = document.getElementById('t')!;
+    prepareScreenshot([], [], [/sk-[a-z0-9]{10,}/g]);
+    finishScreenshot();
+    expect(el.getAttribute('style')?.replace(/;$/, '')).toBe('transition-duration: 2s');
+  });
+
+  it('masks option labels, blocked <object> pages and dialogs inside a hidden element', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    document.body.innerHTML = `<select id="s"><option label="sk-abcdefghij12345">a</option></select>
+      <object id="o" data="https://bank.example/x"></object>
+      <div id="private"><dialog id="d">x</dialog></div>`;
+    prepareScreenshot(['#private'], ['bank.example'], [/sk-[a-z0-9]{10,}/g]);
+    for (const id of ['s', 'o', 'private', 'd'])
+      expect([id, document.getElementById(id)!.style.opacity]).toEqual([id, '0']);
+    finishScreenshot();
+  });
+
+  it('remembers a password field shown as text before the agent looked', async () => {
+    watchPasswordFields();
+    document.body.innerHTML = '<input id="f" type="password" name="f1">';
+    const f = document.getElementById('f') as HTMLInputElement;
+    f.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    f.type = 'text';
+    await new Promise((r) => setTimeout(r));
+    expect(isSensitiveInput(f)).toBe(true);
+  });
+
   it('hideFrames hides every frame', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     document.body.innerHTML = '<iframe id="pay" src="https://pay.example/"></iframe>';
@@ -192,6 +222,9 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
       '<input id="user_pwd">',
       '<input name="otpCode">',
       '<input name="cvv">',
+      '<input name="newpassword2">',
+      '<input id="security_code">',
+      '<input name="access_token">',
       '<input aria-label="Mã xác thực / verification code">',
     ])
       expect([html, isSensitiveInput(field(html))]).toEqual([html, true]);

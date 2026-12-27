@@ -13,6 +13,9 @@
 export const WORKER_SOURCE = String.raw`'use strict';
 (() => {
   const post = self.postMessage.bind(self);
+  // both reach Chrome's main process without the limits of log(): a loop over either froze the browser
+  delete Object.getPrototypeOf(self).postMessage;
+  for (const k of Object.keys(self.console || {})) self.console[k] = () => {};
   const pending = new Map();
   let seq = 0;
   let started = false;

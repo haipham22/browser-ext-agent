@@ -1,6 +1,7 @@
+import { isBlockedFrame } from '@haipham22/browser-ext-agent-shared';
 import { type CommandResult, type PageCancel, type PageCommand } from '../shared/types.js';
 import { ERROR_PAGE, withInputOutcome } from './page-navigation.js';
-import { getActiveTabId, getPageTabId, isBlockedDomain } from './page-tabs.js';
+import { blockedDomains, getActiveTabId, getPageTabId } from './page-tabs.js';
 import { PageError, dialogs, openDialogs, redactSecrets, swState } from './sw-state.js';
 import { shownUrl } from './sw-stores.js';
 
@@ -62,9 +63,13 @@ export async function pageCommand(
 }
 
 /** Run content.js in a frame that has none yet; says why when nothing can run there. */
-async function injectContent(tabId: number, frameId: number): Promise<void> {
+async function injectContent(tabId: number, frameId: number, injectImmediately: boolean): Promise<void> {
   try {
-    await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
+    await chrome.scripting.executeScript({
+      files: ['content.js'],
+      target: { tabId, frameIds: [frameId] },
+      injectImmediately,
+    });
   } catch (e) {
     const m = messageOf(e);
     // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
@@ -103,7 +108,8 @@ export async function sendToPage(tabId: number, command: PageCommand, frameId = 
       );
     }
   }
-  await injectContent(tabId, frameId);
+  // a frame that never finishes loading is still painted: its mask cannot wait for document_idle
+  await injectContent(tabId, frameId, /_screenshot$/.test(command.action));
   try {
     return await send();
   } catch (error_) {
@@ -160,7 +166,8 @@ export async function frameList(tabId: number): Promise<unknown> {
       } catch {
         frameTitle = undefined; // cross-origin parent
       }
-      return { url: location.href, title: document.title, name: window.name, frameTitle };
+      const where = [location.href, self.origin, ...Array.from(location.ancestorOrigins)];
+      return { where, title: document.title, name: window.name, frameTitle };
     },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -178,15 +185,15 @@ export async function frameList(tabId: number): Promise<unknown> {
   });
   const res = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));
   return res.map((r) => {
-    const f = (r.result ?? {}) as { url?: string; title?: string; name?: string; frameTitle?: string };
-    const blocked = f.url ? isBlockedDomain(f.url) : false;
+    const f = (r.result ?? {}) as { where?: string[]; title?: string; name?: string; frameTitle?: string };
+    const blocked = isBlockedFrame(f.where ?? [], blockedDomains());
     // like tab_list: a blocked frame shows only that it exists (A3)
     return {
       frameId: r.frameId,
       ...(blocked
         ? { blocked: true }
         : {
-            url: frameUrl(f.url, r.frameId),
+            url: frameUrl(f.where?.[0], r.frameId),
             title: f.title,
             name: f.name || undefined,
             frameTitle: f.frameTitle || undefined,

@@ -46,10 +46,19 @@ describe('R33 secret values echoed in URLs', () => {
     expect(await redactSecretUrl('http://x.test/reset/MyTypedPw-777/done', hs, hash)).not.toContain('MyTypedPw');
     expect(await redactSecretUrl('http://x.test/a#pw=MyTypedPw-777', hs, hash)).not.toContain('MyTypedPw');
     const redact = (u: string) => u.replace(/sk-[A-Za-z0-9]{20,}/g, '[REDACTED]');
-    expect(await redactSecretUrl('http://x.test/?token=sk-QQQQQQQQQQQQQQQQQQQQQQQQ', [], hash, redact)).toBe(
-      'http://x.test/?token=[REDACTED]',
+    expect(await redactSecretUrl('http://x.test/?t=sk-QQQQQQQQQQQQQQQQQQQQQQQQ', [], hash, redact)).toBe(
+      'http://x.test/?t=[REDACTED]',
     );
     expect(await redactSecretUrl('http://x.test/plain?q=1', hs, hash, redact)).toBe('http://x.test/plain?q=1');
+  });
+
+  it('a token hidden by URL encoding, and a secret-named fragment value, are masked', async () => {
+    const redact = (u: string) => u.replaceAll(/sk-[A-Za-z0-9]{20,}/g, '[REDACTED]');
+    const token = `%73k-${'Q'.repeat(24)}`;
+    for (const u of [`http://x.test/?t=${token}`, `http://x.test/${token}/a`, `http://x.test/#t=${token}`])
+      expect(await redactSecretUrl(u, [], hash, redact)).not.toContain('QQQ');
+    expect(await redactSecretUrl('http://x.test/#access_token=abc123', [], hash)).not.toContain('abc123');
+    expect(await redactSecretUrl('http://x.test/?pageToken=abc123', [], hash)).toContain('abc123');
   });
 
   it('sensitivePatterns reach every string of an answer: titles, dialogs, options, frame names', async () => {

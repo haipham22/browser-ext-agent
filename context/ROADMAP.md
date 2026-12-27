@@ -2,7 +2,7 @@
 type: roadmap
 tier: T0
 status: ACTIVE
-last_reviewed: "2026-12-27"
+last_reviewed: "2026-12-28"
 ---
 
 # ROADMAP — browser-ext-agent
@@ -15,7 +15,7 @@ last_reviewed: "2026-12-27"
 
 ## 1. Next extension release
 
-Extension changes since the last store build (0.5.0): D115, D116, D120–D125. Ship them with the next bump of
+Extension changes since the last store build (0.5.0): D115, D116, D120–D127, D129. Ship them with the next bump of
 `packages/extension/public/manifest.json`, then reset this line to "none".
 
 ## 2. Backlog

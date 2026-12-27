@@ -50,6 +50,8 @@ const SENSITIVE_FIELD_TERMS = [
   String.raw`m[aã]\s*x[aá]c`,
   'cvv',
   'cvc',
+  String.raw`\bcvn\b`,
+  String.raw`security[\s_-]?code`,
   String.raw`card\s*number`,
   String.raw`s[oố]\s*th[eẻ]`,
   String.raw`\bpin\b`,
@@ -98,6 +100,7 @@ function placeholdersIn(v: unknown, out: Set<string>): void {
 }
 
 const hasPlaceholder = (s: string): boolean => new RegExp(PLACEHOLDER.source).test(s);
+const withoutPlaceholders = (s: string): string => s.replaceAll(PLACEHOLDER, '').trim();
 
 /** One-line text describing the element a step addresses — for the sensitive-name check. */
 function targetText(p: Record<string, unknown>): string {
@@ -124,15 +127,32 @@ const TARGET_REQUIRED_ACTIONS: ReadonlySet<string> = new Set([
   'attach_files',
 ]);
 
-/** 13-19 digits that pass the Luhn check, spaces and dashes allowed: a payment card number. */
+const LUHN = (digits: string): boolean =>
+  [...digits].reverse().reduce((acc, d, i) => {
+    const n = Number(d) * (i % 2 ? 2 : 1);
+    return acc + (n > 9 ? n - 9 : n);
+  }, 0) %
+    10 ===
+  0;
+
+/**
+ * 13-19 digits that pass the Luhn check, in one piece or in groups: a payment card number. Every run of
+ * neighbouring groups is tried, or an expiry date or CVV typed behind the number would hide it.
+ */
 export function holdsCardNumber(text: string): boolean {
-  return (text.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some((m) => {
-    const digits = m.replaceAll(/\D/g, '');
-    const sum = [...digits].reverse().reduce((acc, d, i) => {
-      const n = Number(d) * (i % 2 ? 2 : 1);
-      return acc + (n > 9 ? n - 9 : n);
-    }, 0);
-    return sum % 10 === 0;
+  return (text.match(/\d+(?:[\s.-]{1,3}\d+)*/g) ?? []).some((run) => {
+    const groups = run.split(/\D+/);
+    return groups.some((first, i) => {
+      // no card number starts with another digit, or with a group this short (phone numbers do)
+      if (!/^[2-6]/.test(first) || first.length < 4) return false;
+      let digits = '';
+      for (const g of groups.slice(i)) {
+        digits += g;
+        if (digits.length > 19) return false;
+        if (digits.length >= 13 && LUHN(digits)) return true;
+      }
+      return false;
+    });
   });
 }
 
@@ -141,7 +161,8 @@ function checkFieldLiteral(at: string, params: Record<string, unknown>, text: st
   if (!text) return;
   if (holdsCardNumber(text))
     throw new ExtAgentError('SCENARIO_SECRET_VALUE', `${at}: the text holds a card number — make it a {{param}}`);
-  if (hasPlaceholder(text)) return;
+  // `hunter2{{x}}` still stores a literal
+  if (!withoutPlaceholders(text)) return;
   const target = targetText(params);
   if (SENSITIVE_FIELD.test(target))
     throw new ExtAgentError(
@@ -174,6 +195,38 @@ function checkAttachStep(at: string, params: Record<string, unknown>): void {
 
 function checkEvalStep(at: string, params: Record<string, unknown>): void {
   if (typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
+  checkCode(at, params.expression);
+}
+
+/** `el.value = '…'` fills a field as a type step does */
+const VALUE_LITERAL = /(?:\.|\[\s*["'`])value(?:["'`]\s*\])?\s*=(?!=)\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g;
+
+function checkCode(at: string, code: string): void {
+  if (holdsCardNumber(code))
+    throw new ExtAgentError('SCENARIO_SECRET_VALUE', `${at}: the code holds a card number — make it a {{param}}`);
+  for (const [, , literal] of code.matchAll(VALUE_LITERAL))
+    if (withoutPlaceholders(literal!))
+      throw new ExtAgentError(
+        'SCENARIO_SECRET_VALUE',
+        `${at}: the code writes a literal into a field, which may be a secret one — make it a {{param}}`,
+      );
+}
+
+const ONE_CHARACTER_KEY = /^(shift\+)?\S$/iu;
+const MAX_KEYS_IN_A_ROW = 3;
+
+/** A password or a code pressed key by key is stored as plainly as a typed one. */
+function checkPressedText(steps: ScenarioStep[]): void {
+  let run: string[] = [];
+  for (const [i, s] of steps.entries()) {
+    const key = s.action === 'press' ? String(s.params.key) : '';
+    run = ONE_CHARACTER_KEY.test(key) ? [...run, key] : [];
+    if (run.length > MAX_KEYS_IN_A_ROW && new Set(run).size > 1)
+      throw new ExtAgentError(
+        'SCENARIO_SECRET_VALUE',
+        `step ${i + 1} (press): ${run.length} characters pressed in a row may be a secret — use one type step, or a {{param}}`,
+      );
+  }
 }
 
 function checkWaitStep(at: string, params: Record<string, unknown>): void {
@@ -233,6 +286,8 @@ export function prepareScenarioForSave(input: unknown): SavedScenario {
   for (const [i, st] of s.steps.entries()) assertKnownParams(st.action, st.params, `step ${i + 1}`);
   const used = new Set<string>();
   placeholdersIn(steps, used);
+  checkPressedText(steps);
+  if (s.extract) checkCode('extract', s.extract);
   if (s.extract) placeholdersIn(s.extract, used);
   for (const k of Object.keys(s.params)) {
     if (!PARAM_NAME.test(k)) throw invalid(`param name "${k}" must match ${PARAM_NAME.source}`);

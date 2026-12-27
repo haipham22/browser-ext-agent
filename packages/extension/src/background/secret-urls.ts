@@ -44,7 +44,7 @@ async function maskPath(u: URL, isSecret: IsSecret): Promise<boolean> {
 async function maskFragment(u: URL, isSecret: IsSecret): Promise<boolean> {
   if (u.hash.length <= 1) return false;
   for (const [k, v] of new URLSearchParams(u.hash.slice(1))) {
-    if ((await isSecret(v)) || (v === '' && (await isSecret(k)))) {
+    if ((v && namesSecret(k)) || (await isSecret(v)) || (v === '' && (await isSecret(k)))) {
       u.hash = MASK;
       return true;
     }
@@ -62,21 +62,25 @@ export async function redactSecretUrl(
   hash: Hash,
   redact: Redact = same,
 ): Promise<string> {
+  // before the URL is taken apart: writing it back may re-encode what a pattern matches
+  const raw = redact(url);
   let u: URL;
   try {
-    u = new URL(url);
+    u = new URL(raw);
   } catch {
-    return redact(url);
+    return raw;
   }
   let changed = false;
   if (u.password) {
     u.password = MASK;
     changed = true;
   }
-  const isSecret: IsSecret = async (v) => v !== '' && hashes.length > 0 && hashes.includes(await hash(v));
+  // v is decoded: `%73k-…` hides a token from its pattern
+  const isSecret: IsSecret = async (v) =>
+    v !== '' && (redact(v) !== v || (hashes.length > 0 && hashes.includes(await hash(v))));
   const parts = [await maskQuery(u, isSecret), await maskPath(u, isSecret), await maskFragment(u, isSecret)];
   changed ||= parts.some(Boolean);
-  return redact(changed ? u.toString() : url);
+  return changed ? u.toString() : raw;
 }
 
 /**

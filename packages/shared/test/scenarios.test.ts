@@ -133,7 +133,25 @@ describe('literals that may be secrets (D8)', () => {
     expect(save({ target: { role: 'textbox', name: 'Password' }, text: 'x' })).toThrow(/secret field/);
   });
 
+  it('is not fooled by a CVV behind the card number, a placeholder beside the secret, code or single keys', () => {
+    const note = { role: 'textbox', name: 'Note' };
+    expect(save({ target: note, text: '4111 1111 1111 1111 123' })).toThrow(/card/);
+    expect(save({ target: { selector: '#mk' }, text: 'hunter2{{x}}' })).toThrow(/CSS selector/);
+    expect(save({ target: { role: 'textbox', name: 'Security code' }, text: '123' })).toThrow(/secret field/);
+    expect(save({ expression: "document.querySelector('#p').value = 'hunter2'" }, 'eval_js')).toThrow(
+      /writes a literal/,
+    );
+    const press = (keys: string[]) => () =>
+      prepareScenarioForSave({ name: 'x', steps: keys.map((key) => ({ action: 'press', params: { key } })) });
+    expect(press([...'pass'])).toThrow(/pressed in a row/);
+    expect(press(['j', 'j', 'j', 'j', 'j'])).not.toThrow();
+    expect(press(['g', 'i', 'Enter', 'a', 'b'])).not.toThrow();
+  });
+
   it('keeps what is no secret', () => {
+    expect(save({ target: { role: 'textbox', name: 'Phones' }, text: '0912 345 678 0987 654 321' })).not.toThrow();
+    expect(save({ expression: "document.querySelector('#p').value === 'x'" }, 'eval_js')).not.toThrow();
+    expect(save({ expression: "document.querySelector('#p').value = '{{pw}}'" }, 'eval_js')).not.toThrow();
     expect(save({ target: { selector: '#mk' }, text: '{{pw}}' })).not.toThrow();
     expect(save({ target: { role: 'textbox', name: 'Passenger name' }, text: 'An' })).not.toThrow();
     // 16 digits that fail the Luhn check: an order number

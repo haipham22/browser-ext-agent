@@ -30,9 +30,9 @@ describe('R27 frame list', () => {
   it('injects immediately and trims child-frame URLs (query, length), keeps the top URL whole', async () => {
     const longPath = `https://ads.example.net/${'x'.repeat(300)}`;
     executeScript.mockResolvedValue([
-      { frameId: 0, result: { url: 'https://site.example/page?q=1', title: 'Top', name: '' } },
-      { frameId: 4, result: { url: 'https://ads.example.net/slot?gdpr=1&cb=123#x', title: '', name: 'ad' } },
-      { frameId: 5, result: { url: `${longPath}?t=1`, title: '', name: '' } },
+      { frameId: 0, result: { where: ['https://site.example/page?q=1'], title: 'Top', name: '' } },
+      { frameId: 4, result: { where: ['https://ads.example.net/slot?gdpr=1&cb=123#x'], title: '', name: 'ad' } },
+      { frameId: 5, result: { where: [`${longPath}?t=1`], title: '', name: '' } },
     ]);
     const res = (await frameList(1)) as { frameId: number; url: string }[];
     expect(executeScript.mock.calls[0]![0]).toMatchObject({

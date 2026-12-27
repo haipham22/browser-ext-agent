@@ -62,7 +62,8 @@ export {
   type RunStepRecord,
   type RunStepState,
 } from './runs.js';
-export { isBlockedOrigin, isBlockedUrl, parseDomainRule } from './domains.js';
+export { hasNoAddress, isBlockedFrame, isBlockedOrigin, isBlockedUrl, parseDomainRule } from './domains.js';
+export { MAX_PATTERN_LENGTH, patternIssue } from './patterns.js';
 export { SCRIPT_LIMITS, SCRIPT_METHODS, type ScriptMethod, type ScriptRunResult } from './script.js';
 export { ATTACH_LIMITS, ATTACH_MODES, attachFileSchema, type AttachFile, type AttachMode } from './attach.js';
 export { RunTabs } from './run-tab.js';

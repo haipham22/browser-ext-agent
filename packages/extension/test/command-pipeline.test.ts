@@ -79,6 +79,21 @@ beforeEach(() => {
 });
 
 describe('command pipeline', () => {
+  it('a value typed into a secret field stays out of the log when a later answer or error repeats it', async () => {
+    const t = setup((cmd) => {
+      if (cmd.action === 'type') return Promise.resolve({ typed: 'e1', sensitive: true });
+      return cmd.params?.fail ? Promise.reject(new Error('got Hunter2!')) : Promise.resolve({ value: 'Hunter2!' });
+    });
+    const send = (action: Command['action'], params: Params) =>
+      t.pipeline.handleServerMessage(msg({ action, params: { tabId: 3, ...params } }));
+    await send('type', { ref: 'e1', text: 'Hunter2!' });
+    await send('eval_js', { expression: 'p.value' });
+    await send('eval_js', { expression: 'p.value', fail: true });
+    expect(JSON.stringify(t.log)).not.toContain('Hunter2');
+    // the agent itself still gets the answer (README: browser_eval is unmasked)
+    expect(t.sent[1]).toMatchObject({ result: { value: 'Hunter2!' } });
+  });
+
   it('routes a command on its tab and answers it, logged in the side panel', async () => {
     const t = setup();
     await t.pipeline.handleServerMessage(msg({ action: 'click', params: { tabId: 3, ref: 'e1' } }));

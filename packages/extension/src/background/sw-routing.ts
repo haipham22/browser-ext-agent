@@ -142,6 +142,12 @@ export function outcomeOf(cmd: Command, result: unknown): { ok: true; result: un
   return { ok: true, result };
 }
 
+/** An answer can hold what was typed (a field's value read back by a script): the stored row must not. */
+export async function outcomeForLog(outcome: ReturnType<typeof outcomeOf>): Promise<ReturnType<typeof outcomeOf>> {
+  const shown = await cleanDeep(outcome, async (s, key) => (key === 'dataUrl' ? s : maskTypedSecrets(s)));
+  return shown as ReturnType<typeof outcomeOf>;
+}
+
 export async function rememberIfSecretTyped(cmd: Command, result: unknown): Promise<void> {
   const sensitive = (result as { sensitive?: boolean } | undefined)?.sensitive === true;
   if (cmd.action === 'type' && sensitive && typeof cmd.params?.text === 'string')

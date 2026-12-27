@@ -27,7 +27,9 @@ export async function maskTyped(text: string, records: readonly string[], hash: 
   if (!records.length || !text) return text;
   if (records.map(hashOf).includes(await hash(text))) return TYPED_MASK;
   let out = text;
-  for (const record of records) {
+  // longest first: a short value inside a longer one would leave the rest of it readable
+  const lengthOf = (record: string): number => Number(record.split(':')[1]);
+  for (const record of records.toSorted((a, b) => lengthOf(b) - lengthOf(a))) {
     const [want, len, sum] = record.split(':');
     const n = Number(len);
     if (!(n >= MIN_INSIDE)) continue;

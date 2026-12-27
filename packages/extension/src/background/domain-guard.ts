@@ -1,4 +1,4 @@
-import { ExtAgentError, isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, hasNoAddress, isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 
 /**
  * blockedDomains enforcement in the SW (A3, D49), free of chrome.* for tests.
@@ -53,7 +53,7 @@ export function assertTabAllowed(tab: TabInfo, blockedDomains: readonly string[]
 export function tabListView(tabs: TabInfo[], blockedDomains: readonly string[]): Array<Record<string, unknown>> {
   const blocked = new Set(tabs.filter((t) => tabBlocked(t, blockedDomains)).map((t) => t.id));
   return tabs.map((t) => {
-    const blank = blockedDomains.length > 0 && !!t.url?.startsWith('about:');
+    const blank = blockedDomains.length > 0 && hasNoAddress(t.url);
     if (blocked.has(t.id) || (blank && blocked.has(t.openerTabId)))
       return { id: t.id, active: t.active, blocked: true };
     // a page wrote this title and its site is not known here (the opener may be gone): the address alone is shown

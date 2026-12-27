@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 
-import { parseDomainRule, secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
+import {
+  parseDomainRule,
+  patternIssue,
+  secretConfigSchema,
+  type SecretConfig,
+} from '@haipham22/browser-ext-agent-shared';
 
 export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   blockedDomains: [],
@@ -22,11 +27,19 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
 export function loadSecretConfig(path?: string): SecretConfig {
   if (!path) return DEFAULT_SECRET_CONFIG;
   try {
-    const user = secretConfigSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
-    const unusable = user.blockedDomains.filter((d) => d.trim() && !parseDomainRule(d));
+    // strict here only: a misspelt `blockedDomain` started without the blocks, while a newer peer may add keys
+    const user = secretConfigSchema.strict().parse(JSON.parse(readFileSync(path, 'utf8')));
+    const rules = user.blockedDomains.filter((d) => d.trim()).map((raw) => ({ raw, rule: parseDomainRule(raw) }));
+    const unusable = rules.filter((r) => !r.rule).map((r) => r.raw);
     if (unusable.length) throw new Error(`blockedDomains: not a host name: ${unusable.join(', ')}`);
+    for (const p of user.sensitivePatterns) {
+      const issue = patternIssue(p);
+      if (issue) throw new Error(`sensitivePatterns: ${p.slice(0, 60)}: ${issue}`);
+    }
+    // the plain host: an extension before 0.6 compares the entry as it is written
+    const hosts = rules.map(({ rule }) => rule!.host + (rule!.port ? `:${rule!.port}` : ''));
     return {
-      blockedDomains: [...DEFAULT_SECRET_CONFIG.blockedDomains, ...user.blockedDomains],
+      blockedDomains: [...DEFAULT_SECRET_CONFIG.blockedDomains, ...hosts],
       blockedSelectors: [...DEFAULT_SECRET_CONFIG.blockedSelectors, ...user.blockedSelectors],
       sensitivePatterns: [...DEFAULT_SECRET_CONFIG.sensitivePatterns, ...user.sensitivePatterns],
     };

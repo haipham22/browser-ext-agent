@@ -7,7 +7,7 @@
  * bundle (npx-from-git) must boot without it — the CDP fallback is opt-in.
  */
 
-import { ExtAgentError, isBlockedOrigin, isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, hasNoAddress, isBlockedOrigin, isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
 
 type PWBrowser = import('playwright-core').Browser;
 let browser: PWBrowser | null = null;
@@ -44,7 +44,7 @@ async function assertOriginAllowed(
   page: import('playwright-core').Page,
   blockedDomains: readonly string[],
 ): Promise<void> {
-  if (!blockedDomains.length || !page.url().startsWith('about:')) return;
+  if (!blockedDomains.length || !hasNoAddress(page.url())) return;
   const cdp = await page.context().newCDPSession(page);
   const { frameTree } = await cdp.send('Page.getFrameTree').finally(() => cdp.detach());
   if (isBlockedOrigin(frameTree.frame.securityOrigin, blockedDomains))

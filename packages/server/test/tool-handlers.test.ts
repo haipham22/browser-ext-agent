@@ -153,5 +153,13 @@ describe('startup and proxy logging', () => {
     expect(() => loadSecretConfig(join(dir, 'missing.json'))).toThrow(/cannot be used/);
     writeFileSync(bad, JSON.stringify({ blockedDomains: ['ok.example', 'shop.*.example'] }));
     expect(() => loadSecretConfig(bad)).toThrow(/not a host name: shop\.\*\.example/);
+    // a misspelt key or a broken regex used to start without the protection
+    writeFileSync(bad, JSON.stringify({ blockedDomain: ['bank.example'] }));
+    expect(() => loadSecretConfig(bad)).toThrow(/blockedDomain/);
+    writeFileSync(bad, JSON.stringify({ sensitivePatterns: ['(('] }));
+    expect(() => loadSecretConfig(bad)).toThrow(/invalid regex/);
+    // an extension before 0.6 needs the plain host
+    writeFileSync(good, JSON.stringify({ blockedDomains: ['*.shop.example', 'https://pay.example:8443/', ''] }));
+    expect(loadSecretConfig(good).blockedDomains).toEqual(['shop.example', 'pay.example:8443']);
   });
 });

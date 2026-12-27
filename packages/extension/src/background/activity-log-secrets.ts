@@ -11,7 +11,17 @@ type Params = Record<string, unknown>;
 /** `text: '…'` in a script or expression is typed text, unless it names a target */
 const CODE_FIELD_LITERAL =
   /(?<!\btarget\s*:\s*\{[^{}]*)(\b(?:text|value|promptText)["']?\s*[:=]\s*)(["'`])(?:\\.|(?!\2)[^\\])*\2/g;
-export const maskCode = (code: string): string => code.replace(CODE_FIELD_LITERAL, `$1$2${TYPED_MASK}$2`);
+/** comments are matched too, so that an apostrophe in one does not open a string */
+const COMMENT_OR_STRING = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\.|(?!\1)[^\\\n])*\1|(`)(?:\\.|[^\\`])*`/g;
+export function maskCode(code: string): string {
+  // a value pressed key by key can stand in any string of the code
+  if (/\bpress\b/.test(code))
+    return code.replace(COMMENT_OR_STRING, (m, quote?: string, tick?: string) => {
+      const q = quote ?? tick;
+      return q ? q + TYPED_MASK + q : m;
+    });
+  return code.replace(CODE_FIELD_LITERAL, `$1$2${TYPED_MASK}$2`);
+}
 
 const ONE_CHARACTER = /^(shift\+)?\S$/iu;
 

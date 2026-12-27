@@ -1,4 +1,4 @@
-import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
+import { isBlockedFrame } from '@haipham22/browser-ext-agent-shared';
 import { type PageTabChoice } from './background-tabs.js';
 import { blockedDomains } from './page-tabs.js';
 import { sendToPage } from './page-messaging.js';
@@ -18,26 +18,56 @@ export async function screenshot(choice: PageTabChoice): Promise<unknown> {
   const { tabId } = choice;
   const tab = await chrome.tabs.get(tabId);
   const frames = await childFrames(tabId);
-  const blocked = (frames ?? []).filter((f) => isBlockedUrl(f.url, blockedDomains())).map((f) => f.id);
+  const blockedIn = (list: typeof frames): number[] =>
+    (list ?? []).filter((f) => isBlockedFrame(f.where, blockedDomains())).map((f) => f.id);
+  const blocked = blockedIn(frames);
   const open = (frames ?? []).map((f) => f.id).filter((id) => !blocked.includes(id));
+  const masking = open.map((id) => {
+    const work = prepareFrame(tabId, id);
+    return { id, work, answer: within(FRAME_MASK_MS, work) };
+  });
+  const silent: typeof masking = [];
   try {
-    const top = await prepareFrame(tabId, 0);
+    // the frames first: a slow one must not keep the page itself masked meanwhile
     await setFramesHidden(tabId, blocked, true);
-    const answers = await Promise.all(open.map((id) => within(FRAME_MASK_MS, prepareFrame(tabId, id))));
+    for (const frame of masking) if (!(await frame.answer)) silent.push(frame);
     // a frame that did not confirm its mask may show a card field: hide the frames altogether
-    if (!frames || answers.includes(undefined)) await prepareFrame(tabId, 0, { hideFrames: true });
+    const top = await prepareFrame(tabId, 0, { hideFrames: !frames || silent.length > 0 });
     const cssWidth = typeof top.cssWidth === 'number' ? top.cssWidth : 0;
+    await assertStillShown(tab, choice);
     const raw = choice.background ? await captureBackground(tabId) : await captureVisible(tab.windowId);
+    await assertStillShown(tab, choice);
+    const hidden = (frames ?? []).filter((f) => blocked.includes(f.id)).map(at);
+    if (((await childFrames(tabId)) ?? []).some((f) => blockedIn([f]).length && !hidden.includes(at(f))))
+      throw pageChanged();
     return { dataUrl: await toCssPixels(raw, cssWidth) };
   } finally {
     await setFramesHidden(tabId, blocked, false);
-    // a frame that went away took its mask with it
-    await Promise.all(
-      [0, ...open].map((id) =>
-        within(FRAME_MASK_MS, sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} }, id)),
-      ),
-    );
+    // a silent frame is unmasked whenever it gets to its mask; nobody waits for it
+    for (const { id, work } of silent) void work.catch(() => undefined).then(() => unmaskFrame(tabId, id));
+    const answered = masking.filter((frame) => !silent.includes(frame)).map((frame) => frame.id);
+    await Promise.all([0, ...answered].map((id) => unmaskFrame(tabId, id)));
   }
+}
+
+/** a frame that went away took its mask with it */
+const unmaskFrame = (tabId: number, frameId: number): Promise<unknown> =>
+  within(FRAME_MASK_MS, sendToPage(tabId, { type: 'command', action: 'finish_screenshot', params: {} }, frameId));
+
+const at = (f: { id: number; where: string[] }): string => `${f.id} ${f.where[0]}`;
+
+const pageChanged = (): PageError =>
+  new PageError('COMMAND_CANCELLED', 'the page moved during the screenshot (not taken) — repeat it');
+
+/** The picture must show the page that was masked: another tab or page has no mask and may be blocked. */
+async function assertStillShown(tab: chrome.tabs.Tab, choice: PageTabChoice): Promise<void> {
+  const now = await chrome.tabs.get(choice.tabId);
+  if (!choice.background && !now.active)
+    throw new PageError(
+      'TAB_NOT_ACTIVE',
+      `tab ${choice.tabId} went to the background during the screenshot (not taken)`,
+    );
+  if (now.url !== tab.url || (now.pendingUrl && now.pendingUrl !== now.url)) throw pageChanged();
 }
 
 /** A busy or loading frame must not hold the screenshot. */
@@ -70,16 +100,16 @@ async function prepareFrame(
  * blocked inside a srcdoc frame, showed in the PNG. Every frame reports its location; blocked ones hide themselves,
  * the others mask their own secrets (a payment form's card fields sit in a frame). undefined = not known.
  */
-async function childFrames(tabId: number): Promise<Array<{ id: number; url: string }> | undefined> {
+async function childFrames(tabId: number): Promise<Array<{ id: number; where: string[] }> | undefined> {
   const where = await within(
     FRAME_MASK_MS,
     chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
       injectImmediately: true,
-      func: () => location.href,
+      func: () => [location.href, self.origin, ...Array.from(location.ancestorOrigins)],
     }),
   );
-  return where?.filter((r) => r.frameId !== 0).map((r) => ({ id: r.frameId, url: String(r.result) }));
+  return where?.filter((r) => r.frameId !== 0).map((r) => ({ id: r.frameId, where: r.result ?? [] }));
 }
 
 async function setFramesHidden(tabId: number, frameIds: number[], hidden: boolean): Promise<void> {

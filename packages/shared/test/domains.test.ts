@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { isBlockedOrigin, isBlockedUrl, parseDomainRule } from '../src/domains.js';
+import { isBlockedFrame, isBlockedOrigin, isBlockedUrl, parseDomainRule } from '../src/domains.js';
 
 describe('isBlockedUrl', () => {
   it('matches the domain and its subdomains, case-insensitive', () => {
@@ -64,6 +64,27 @@ describe('isBlockedUrl', () => {
     expect(blocked('2001:db8::7', 'http://[2001:db8::7]/')).toBe(true);
     expect(blocked('site.test', 'https://othersite.test/')).toBe(false);
     for (const bad of ['*', 'a.*.test', 'two words', 'https://']) expect(parseDomainRule(bad)).toBeNull();
+  });
+
+  it('refuses an entry that would block something else: a range, a list, a regex, a short address, a typo', () => {
+    const bad = ['10.0.0.0/8', 'fe80::/10', '192.168.1', 'a.test,b.test', 'https:/a.test', String.raw`a\.test`];
+    for (const entry of bad) expect([entry, parseDomainRule(entry)]).toEqual([entry, null]);
+    expect(parseDomainRule('https://a.test/8')).toEqual({ host: 'a.test', port: '' });
+  });
+
+  it('a blob: page belongs to its site; an IPv4 address may come written as IPv6', () => {
+    expect(isBlockedUrl('blob:http://bank.example/1-2', ['bank.example'])).toBe(true);
+    expect(isBlockedUrl('blob:http://ok.example/1-2', ['bank.example'])).toBe(false);
+    expect(isBlockedUrl('http://[::ffff:192.168.1.5]/', ['192.168.1.5'])).toBe(true);
+    expect(isBlockedUrl('http://[::ffff:127.0.0.1]/', ['localhost'])).toBe(true);
+  });
+
+  it('a frame without an address of its own is judged by the pages it stands in', () => {
+    const blocked = (...where: string[]) => isBlockedFrame(where, ['bank.example']);
+    expect(blocked('about:srcdoc', 'https://bank.example', 'https://bank.example', 'https://ok.example')).toBe(true);
+    expect(blocked('about:srcdoc', 'null', 'https://bank.example', 'https://ok.example')).toBe(true);
+    expect(blocked('about:srcdoc', 'https://ok.example', 'https://ok.example')).toBe(false);
+    expect(blocked('https://ads.example/', 'https://ads.example', 'https://bank.example')).toBe(false);
   });
 
   it('judges the origin CDP reports for a window without an address of its own', () => {

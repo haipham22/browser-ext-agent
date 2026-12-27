@@ -1,4 +1,4 @@
-import { ExtAgentError, isBlockedUrl, wireMessage, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
+import { ExtAgentError, isBlockedFrame, wireMessage, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import type { CommandResult } from '../shared/types.js';
 import { buildSnapshot, type SnapshotScope } from './snapshot.js';
 import { findAll, resolveElement } from './locate.js';
@@ -42,7 +42,8 @@ export function handleAction(
   // A3: this frame itself (a blocked iframe addressed by frameId, or a page that redirected
   // after the SW checked the tab) never answers
   // finish_screenshot must always unmask, even if the page moved meanwhile
-  if (action !== 'finish_screenshot' && isBlockedUrl(location.href, config.blockedDomains)) {
+  const where = [location.href, globalThis.origin, ...Array.from(location.ancestorOrigins ?? [])];
+  if (action !== 'finish_screenshot' && isBlockedFrame(where, config.blockedDomains)) {
     throw new ExtAgentError('DOMAIN_BLOCKED', 'this frame is on a blocked domain');
   }
   const patterns = compilePatterns(config);

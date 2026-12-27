@@ -70,10 +70,13 @@ describe('domain guard (A3)', () => {
         { id: 2, url: 'https://bank.example/acct', active: true },
         { id: 3, url: 'about:blank', title: 'Receipt', active: false, openerTabId: 2 },
         { id: 4, url: 'about:blank', title: 'Receipt', active: false },
+        // window.open of an address that never answered, then written into
+        { id: 5, url: '', title: 'Receipt', active: false },
       ],
       BLOCKED,
     );
     expect(view[1]).toEqual({ id: 3, active: false, blocked: true });
     expect(view[2]).toEqual({ id: 4, active: false, url: 'about:blank' });
+    expect(view[3]).toEqual({ id: 5, active: false, url: '' });
   });
 });

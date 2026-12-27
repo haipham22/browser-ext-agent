@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -112,13 +112,11 @@ export async function withSnapshot(
   return { content: [{ type: 'text', text: lines.join('\n') }] };
 }
 
-/** stdio gives no session id: its one agent is this process. */
-const STDIO_SESSION = randomUUID();
-
 /** Per-call ctx: every command of one tool call carries that call's abort signal (R4) + session id. */
 export function scoped(base: ToolCtx, extra: { signal: AbortSignal; sessionId?: string }): ToolCtx {
   // every session tags its commands so the extension can keep one session's tab out of another's hands (R19, D70)
-  const session = sessionTag(extra.sessionId ?? STDIO_SESSION);
+  // stdio has no session id: whoever owns the port tags its commands (owner-failover, ws-peer-socket)
+  const session = extra.sessionId === undefined ? undefined : sessionTag(extra.sessionId);
   return {
     ...base,
     sessionId: extra.sessionId,

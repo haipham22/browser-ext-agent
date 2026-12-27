@@ -77,6 +77,12 @@ describe('owner / proxy failover (D23, D59, D60)', () => {
     expect(wss[0]!.setSecretConfig).toHaveBeenCalledWith(DEFAULT_SECRET_CONFIG);
     await expect(failover.send('tab_list')).resolves.toMatchObject({ result: 'ws:tab_list' });
     expect(peers).toHaveLength(0);
+    // the stdio agent is a session of its own; an HTTP one keeps its tag
+    const sessionOf = (n: number) =>
+      (wss[0]!.dispatch.mock.calls[n]![0] as { params?: { session?: unknown } }).params?.session;
+    expect(sessionOf(0)).toMatch(/^[0-9a-f]{12}$/);
+    await failover.send('tab_list', { session: 'http1' });
+    expect(sessionOf(1)).toBe('http1');
     failover.endSession('s1');
     expect(wss[0]!.endSession).toHaveBeenCalledWith('s1');
     failover.close();

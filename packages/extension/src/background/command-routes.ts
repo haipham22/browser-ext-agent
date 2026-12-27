@@ -1,4 +1,4 @@
-import { type Command, isBlockedOrigin, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
+import { type Command, hasNoAddress, isBlockedOrigin, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabListView } from './domain-guard.js';
 import { expecting } from './expect-route.js';
 import { claimBefore, claimOpened } from './tab-claims.js';
@@ -84,7 +84,9 @@ export async function guardTab(action: string, p: Record<string, unknown>): Prom
   } else tabId = await getPageTabId(p);
   const tab = await chrome.tabs.get(tabId);
   assertTabAllowed(tab, swState.secretConfig.blockedDomains);
-  if (tab.url?.startsWith('about:')) await assertOriginAllowed(tabId, swState.secretConfig.blockedDomains);
+  // closing or leaving such a window must work even while the debugger, which answers this, is refused
+  if (!TAB_LEVEL_ACTIONS.has(action) && hasNoAddress(tab.url))
+    await assertOriginAllowed(tabId, swState.secretConfig.blockedDomains);
 }
 
 /** Route 1 command to chrome.* or content script. Returns result (unwrapped). */
@@ -155,7 +157,15 @@ const evalTopFrame: RouteHandler = async (_cmd, p, signal) => {
   // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
   if (p.frameId != null && p.frameId !== 0)
     throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
-  return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
+  const tabId = await getPageTabId(p);
+  try {
+    return await evalJs(tabId, typeof p.expression === 'string' ? p.expression : '', signal);
+  } finally {
+    // the page may have moved onto a blocked site between the guard and the evaluation: value and error are dropped
+    await guardTab('eval_js', { tabId }).catch((e: unknown) => {
+      if ((e as { code?: string }).code === 'DOMAIN_BLOCKED') throw e;
+    });
+  }
 };
 
 const handleDialog: RouteHandler = async (_cmd, p) => armDialog(p);
@@ -245,7 +255,8 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   const p = session ? await claimBefore(cmd.action, cmd.params, session) : cmd.params;
   const handler = COMMAND_ROUTES[cmd.action];
   const raw = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
-  const result = session ? claimOpened(cmd.action, p, raw, session) : raw;
+  // aborted: the server that asked may be gone, and nobody would release the tab
+  const result = session && !signal.aborted ? claimOpened(cmd.action, p, raw, session) : raw;
   if (RAW_RESULT_ACTIONS.has(cmd.action)) return result;
   const shown = await redactResult(result, await secretHashes(), sha256Hex, redactSecrets);
   // browser_eval returns what the page's JS returned, unmasked (README); a dialog it opened is still redacted

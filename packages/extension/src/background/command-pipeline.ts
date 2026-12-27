@@ -10,6 +10,7 @@ import {
   forActivityLog,
   handleApplyConfig,
   laneFor,
+  outcomeForLog,
   outcomeOf,
   pinnedTab,
   rememberIfSecretTyped,
@@ -106,12 +107,13 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
       if (journaled) await runs.result(cmd.run!, outcome.ok).catch((err) => console.error(JOURNAL_LOG, err));
       response = { id: cmd.id, ok: true, result };
       await rememberIfSecretTyped(cmd, result);
-      if (logId) activity.finish(logId, outcome, await shownAfterwards(cmd));
+      if (logId) activity.finish(logId, await outcomeForLog(outcome), await shownAfterwards(cmd));
     } catch (e) {
       await rememberIfSecretTyped(cmd, e);
       const error = toCommandError(e);
       response = { id: cmd.id, ok: false, error };
-      if (logId) activity.finish(logId, { ok: false, error: error.message }, await shownAfterwards(cmd));
+      if (logId)
+        activity.finish(logId, await outcomeForLog({ ok: false, error: error.message }), await shownAfterwards(cmd));
       if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error(JOURNAL_LOG, err));
     }
     return response;

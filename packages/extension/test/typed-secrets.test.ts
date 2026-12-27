@@ -15,6 +15,8 @@ describe('values typed into secret fields', () => {
     expect(await maskTyped('Hunter2!', known, hash)).toBe('•••');
     expect(await maskTyped("a 'Hunter2!' b Hunter2!Hunter2! c", known, hash)).toBe("a '•••' b •••••• c");
     expect(await maskTyped('nothing here', known, hash)).toBe('nothing here');
+    const nested = [await record('abcd'), await record('abcdefgh')];
+    expect(await maskTyped('x abcdefgh y', nested, hash)).toBe('x ••• y');
     // one digit of a code counts only as the whole text
     expect(await maskTyped('room 7', [await record('7')], hash)).toBe('room 7');
     expect(await maskTyped('7', [await record('7')], hash)).toBe('•••');

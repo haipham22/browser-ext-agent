@@ -122,6 +122,15 @@ describe('command routes', () => {
     expect(await route('eval_js', { expression: '1' })).toEqual({ value: 'evaluated' });
   });
 
+  it('eval gives nothing back when the page moved onto a blocked site meanwhile', async () => {
+    const send = vi.spyOn(fakeChrome.debugger, 'sendCommand').mockImplementationOnce(() => {
+      tabs = [{ id: 1, windowId: 1, active: true, url: 'https://bank.example/' }];
+      return Promise.resolve({ result: { value: 'balance' } } as never);
+    });
+    await expect(route('eval_js', { expression: 'x' })).rejects.toMatchObject({ code: 'DOMAIN_BLOCKED' });
+    send.mockRestore();
+  });
+
   it('wait_for url never names the address of a blocked page', async () => {
     const waiting = route('wait_for', { state: 'url', url: 'secret-path', timeoutMs: 1000 });
     tabs = [{ id: 1, windowId: 1, active: true, url: 'https://bank.example/secret-path' }];

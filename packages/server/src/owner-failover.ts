@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { WsServer } from './ws-server.js';
 import { makeSendCommand, type SendOptions } from './bridge.js';
 import {
@@ -32,6 +34,9 @@ export type SendFn = (
   opts?: SendOptions,
 ) => Promise<{ result?: unknown }>;
 
+/** stdio gives no session id: its one agent is this process. */
+const STDIO_SESSION = randomBytes(6).toString('hex');
+
 export interface OwnerFailoverDeps {
   cfg: { host: string; port: number; extToken?: string; http: boolean };
   secretConfig: SecretConfig;
@@ -61,7 +66,10 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
       setTimeout(() => void becomeProxy(), HANDOVER_TO_PROXY_DELAY_MS);
     });
     transport.ws.setSecretConfig(secretConfig);
-    transport.send = makeSendCommand(transport.ws) as unknown as SendFn;
+    const send = makeSendCommand(transport.ws) as unknown as SendFn;
+    // only as the owner: behind another server its peer socket is the session, and that owner releases its tabs
+    transport.send = (action, params, opts) =>
+      send(action, { ...params, session: params?.session ?? STDIO_SESSION }, opts);
   }
 
   const noOwner: SendFn = () =>

@@ -21,7 +21,9 @@ const MAX_TEXT_PROBE = 5000;
 
 type Root = Document | ShadowRoot;
 
-type Styled = HTMLElement | SVGElement;
+/** HTML, SVG and MathML elements alike */
+type Styled = Element & ElementCSSInlineStyle;
+const isStyled = (el: Element): el is Styled => 'style' in el;
 /** masked element -> the inline values to put back */
 const masked = new Map<Styled, Array<[prop: string, value: string, priority: string]>>();
 
@@ -110,15 +112,23 @@ function rendersSecretExtra(el: Element, patterns: RegExp[]): boolean {
   return (
     hits(el.getAttribute('placeholder')) ||
     hits(el.getAttribute('alt')) ||
+    // an <option> / <optgroup> shows its label instead of its text
+    hits(el.getAttribute('label')) ||
     (getComputedStyle(el).display === 'list-item' && hits(generated(el, '::marker')))
   );
 }
 
 function setInline(el: Element, styles: Record<string, string>): void {
-  if (!(el instanceof HTMLElement || el instanceof SVGElement) || masked.has(el)) return;
+  if (!isStyled(el) || masked.has(el)) return;
+  // setting `transition` drops the page's own `transition-*` values, and the shorthand alone may read back empty
+  const longhands = Array.from(el.style).filter((p) => Object.keys(styles).some((m) => p.startsWith(`${m}-`)));
   masked.set(
     el,
-    Object.keys(styles).map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]),
+    [...Object.keys(styles), ...longhands].map((p) => [
+      p,
+      el.style.getPropertyValue(p),
+      el.style.getPropertyPriority(p),
+    ]),
   );
   for (const [p, v] of Object.entries(styles)) el.style.setProperty(p, v, 'important');
 }
@@ -126,16 +136,33 @@ function setInline(el: Element, styles: Record<string, string>): void {
 function hide(el: Element): void {
   // a closed <select> paints its chosen option
   const box = el.closest('select') ?? el;
-  if (getComputedStyle(box).display !== 'contents') return setInline(box, MASK_STYLE);
+  if (getComputedStyle(box).display !== 'contents') {
+    setInline(box, MASK_STYLE);
+    return hideTopLayer(box);
+  }
   // no box of its own: opacity does nothing there, and the nearest box may be the whole page
   setInline(box, NO_BOX_STYLE);
   for (const child of box.children) hide(child);
+}
+
+/** Popovers, dialogs and full-screen elements are painted outside their parents, whose opacity does not reach them. */
+function hideTopLayer(el: Element): void {
+  for (const root of [el, shadowOf(el)]) {
+    for (const inner of root?.querySelectorAll('*') ?? []) {
+      if (inner.matches('dialog, [popover], :fullscreen')) setInline(inner, MASK_STYLE);
+      if (shadowOf(inner)) hideTopLayer(inner);
+    }
+  }
 }
 
 export interface MaskOptions {
   /** hide every frame: the SW could not mask the inside of one of them */
   hideFrames?: boolean;
 }
+
+const FRAMES = 'iframe, frame, object, embed';
+const frameUrl = (f: Element): string =>
+  (f instanceof HTMLObjectElement ? f.data : (f as HTMLIFrameElement | HTMLEmbedElement).src) ?? '';
 
 function secretsIn(
   root: Root,
@@ -151,9 +178,10 @@ function secretsIn(
     ...(patterns.length ? smallestMatching(root, patterns) : []),
     ...(patterns.length ? els.filter((el) => rendersSecretExtra(el, patterns)) : []),
     // a frame on a blocked domain renders into this page's pixels: snapshots hide it, so must the capture (dogfood)
-    ...Array.from(root.querySelectorAll<HTMLIFrameElement>('iframe, frame')).filter(
-      (f) => opts.hideFrames || (!!f.src && isBlockedUrl(f.src, blockedDomains)),
-    ),
+    ...Array.from(root.querySelectorAll(FRAMES)).filter((f) => {
+      const url = frameUrl(f);
+      return opts.hideFrames || (url !== '' && isBlockedUrl(url, blockedDomains));
+    }),
   ];
 }
 
