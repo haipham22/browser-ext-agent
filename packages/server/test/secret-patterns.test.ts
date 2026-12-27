@@ -13,8 +13,11 @@ it('the default patterns are usable by the extension', () => {
 
 it('keys are hidden', () => {
   for (const key of [`sk-${run}`, `sk-proj-${run}-_x`, `sk-ant-api03-${run}-${run}`, `sk-or-v1-${run}`])
-    for (const text of [key, `a ${key} b`, `key=${key}`, `x-${key}`]) expect(hidden(text), text).toBe(true);
-  expect(hidden(`AK${'IA'}IOSFODNN7EXAMPLE`)).toBe(true);
+    for (const text of [key, `a ${key} b`, `key=${key}`, `x-${key}`, `%c${key} color:red`, `Khoá${key}`])
+      expect(hidden(text), text).toBe(true);
+  const aws = `AK${'IA'}Q3ZK7M2XW9P4LT5B`;
+  for (const text of [aws, `${aws}body{font:16px}`, `Khoá${aws}Sao chép`, `ID${aws}`, `AK${'IA'}IOSFODNN7EXAMPLE`])
+    expect(hidden(text), text).toBe(true);
 });
 
 it('ordinary hyphenated names are not', () => {
