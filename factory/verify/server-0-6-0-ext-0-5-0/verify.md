@@ -173,3 +173,13 @@ created: "2026-12-27"
 | 1 | C35 | FAIL | BUG-r1-408, BUG-r1-409 |
 | 1 | C1 | PASS | evidence/C1/r1 |
 | 1 | C31 | PASS | evidence/C31/r1 |
+| 1 | C10 | BLOCKED | row wording: text over maxlength is refused before typing with INVALID_PARAMS / NOT_DISPATCHED, the row asks for TYPE_VERIFY_FAILED; nothing typed or submitted, see evidence/C10/r1/NOTE.txt |
+| 1 | C11 | FAIL | BUG-r1-207 |
+| 1 | C20 | FAIL | BUG-r1-206 |
+| 1 | C21 | FAIL | BUG-r1-209 |
+| 1 | C10 | BLOCKED | D118 |
+| 1 | C56 | FAIL | BUG-r1-601 |
+| 1 | C57 | FAIL | BUG-r1-602, BUG-r1-603, BUG-r1-604, BUG-r1-101, BUG-r1-306, BUG-r1-404 |
+| 1 | C58 | FAIL | BUG-r1-605, BUG-r1-302, BUG-r1-405, BUG-r1-501, BUG-r1-504, BUG-r1-508 |
+| 1 | C59 | PASS | evidence/C59/r1 |
+| 1 | C60 | PASS | evidence/C60/r1 |
