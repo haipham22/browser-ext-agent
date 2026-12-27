@@ -1,6 +1,7 @@
 import { targetSchema, type Target } from '@haipham22/browser-ext-agent-shared';
 
 import { accessibleName, ariaRole, isInteractive, isVisible, oneLine } from './a11y.js';
+import { redactClip } from './redact.js';
 import { registerRef, resolveRef } from './refs.js';
 import { makeViewPos } from './snapshot-scope.js';
 
@@ -63,7 +64,7 @@ function describeTarget(t: Target): string {
 }
 
 function candidateLine(el: Element): string {
-  const name = accessibleName(el).slice(0, 40);
+  const name = redactClip(accessibleName(el), 40);
   const suffix = name ? ` "${name}"` : '';
   return `[ref=${registerRef(el)}] ${ariaRole(el)}${suffix}`;
 }

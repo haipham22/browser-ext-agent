@@ -12,6 +12,8 @@ export const CAPTURE_ATTR = 'data-bea-capture';
 export const LOG_DATASET_KEY = 'beaLog';
 export const LOG_EVENT = 'bea-log';
 export const MAX_LOG_TEXT = 500;
+/** kept so the text is redacted before it is cut to MAX_LOG_TEXT: a token cut first keeps a readable half */
+export const MAX_LOG_CARRY = 4000;
 
 /** R55: a cut entry says so */
 export const clipLog = (s: string): string => (s.length > MAX_LOG_TEXT ? `${s.slice(0, MAX_LOG_TEXT - 1)}…` : s);
@@ -39,7 +41,7 @@ export function parsePageLogFrame(raw: string | undefined, now: number): LogEntr
   const { level, text } = d as { level?: unknown; text?: unknown };
   if (typeof level !== 'string' || !(LOG_LEVELS as readonly string[]).includes(level)) return null;
   if (typeof text !== 'string') return null;
-  return { ts: now, level: level as LogLevel, text: clipLog(text), source: 'page' };
+  return { ts: now, level: level as LogLevel, text: text.slice(0, MAX_LOG_CARRY), source: 'page' };
 }
 
 /** console_logs leaves the page like a snapshot does: through the user's sensitivePatterns (A5). */

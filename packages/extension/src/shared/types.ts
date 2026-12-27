@@ -78,7 +78,8 @@ export interface DialogNotice {
   message: string;
 }
 
-export type CommandResult = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
+export type CommandResult =
+  { ok: true; result: unknown } | { ok: false; error: { code: string; message: string; sensitive?: boolean } };
 
 export interface SecretConfigMessage {
   type: 'config_updated';

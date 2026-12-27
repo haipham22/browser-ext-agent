@@ -1,7 +1,8 @@
 import { type CommandResult, type PageCancel, type PageCommand } from '../shared/types.js';
 import { ERROR_PAGE, withInputOutcome } from './page-navigation.js';
 import { getActiveTabId, getPageTabId, isBlockedDomain } from './page-tabs.js';
-import { PageError, dialogs, openDialogs, swState } from './sw-state.js';
+import { PageError, dialogs, openDialogs, redactSecrets, swState } from './sw-state.js';
+import { shownUrl } from './sw-stores.js';
 
 /** Talking to the content script: send a command to one frame (inject on demand), unwrap its result; dialogs and frames. */
 
@@ -48,7 +49,7 @@ export async function pageCommand(
         tabId,
         sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
       )) as CommandResult;
-      if (!r.ok) throw new PageError(r.error.code, r.error.message);
+      if (!r.ok) throw new PageError(r.error.code, r.error.message, r.error.sensitive);
       return r.result;
     };
     // typing without submit never navigates: no settle wait (R42)
@@ -73,7 +74,10 @@ async function injectContent(tabId: number, frameId: number): Promise<void> {
         (t) => t.url || t.pendingUrl || '?',
         () => '?',
       );
-      throw new PageError('PAGE_NOT_ACCESSIBLE', `the extension cannot script ${url.slice(0, 120)} (not performed)`);
+      throw new PageError(
+        'PAGE_NOT_ACCESSIBLE',
+        `the extension cannot script ${(await shownUrl(url)).slice(0, 120)} (not performed)`,
+      );
     }
     if (ERROR_PAGE.test(m))
       throw new PageError('NAVIGATION_FAILED', `tab ${tabId} has no page to act on (not performed)`);
@@ -139,7 +143,7 @@ const MAX_FRAME_URL = 150;
 /** Child-frame URLs of ad/tracking slots carry kilobytes of query; the page and the path identify a frame. */
 function frameUrl(url: string | undefined, frameId: number): string | undefined {
   if (!url || frameId === 0) return url;
-  const bare = url.split(/[?#]/)[0]!;
+  const bare = redactSecrets(url.split(/[?#]/)[0]!);
   return bare.length > MAX_FRAME_URL ? `${bare.slice(0, MAX_FRAME_URL)}…` : bare;
 }
 

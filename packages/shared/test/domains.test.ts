@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { isBlockedUrl } from '../src/domains.js';
+import { isBlockedOrigin, isBlockedUrl, parseDomainRule } from '../src/domains.js';
 
 describe('isBlockedUrl', () => {
   it('matches the domain and its subdomains, case-insensitive', () => {
@@ -52,5 +52,22 @@ describe('isBlockedUrl', () => {
     expect(isBlockedUrl('view-source:https://example.com/', lb)).toBe(false);
     expect(isBlockedUrl('http://localhost:4400/', lb)).toBe(false);
     expect(isBlockedUrl('http://127.0.0.1:9/', ['localhost'])).toBe(true);
+  });
+
+  it('understands an entry the way people write it: accents, *., a full URL, bare IPv6', () => {
+    const blocked = (rule: string, url: string) => isBlockedUrl(url, [rule]);
+    expect(blocked('chặn.vt.test', 'http://a.chặn.vt.test/x')).toBe(true);
+    expect(blocked('*.site.test', 'https://a.site.test/')).toBe(true);
+    expect(blocked('https://site.test/login?x=1', 'http://site.test:8080/')).toBe(true);
+    expect(blocked('https://site.test:444/', 'https://site.test/')).toBe(false);
+    expect(blocked('::1', 'http://[::1]:3000/')).toBe(true);
+    expect(blocked('2001:db8::7', 'http://[2001:db8::7]/')).toBe(true);
+    expect(blocked('site.test', 'https://othersite.test/')).toBe(false);
+    for (const bad of ['*', 'a.*.test', 'two words', 'https://']) expect(parseDomainRule(bad)).toBeNull();
+  });
+
+  it('judges the origin CDP reports for a window without an address of its own', () => {
+    expect(isBlockedOrigin('http://bank.example:8080', ['bank.example'])).toBe(true);
+    for (const o of ['://', 'null', '', 'https://ok.example']) expect(isBlockedOrigin(o, ['bank.example'])).toBe(false);
   });
 });

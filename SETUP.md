@@ -106,7 +106,7 @@ Real-world prompt example: *"Open news.ycombinator.com and list the newest stori
 | Extension missing after Load unpacked | Check step 1 (does `release/manifest.json` exist?); note Google Chrome branded ≥137 blocks the `--load-extension` CLI flag — the UI button ("Load unpacked") is unaffected |
 | Badge OFF despite Enable | Server isn't listening on that port — check the step-3 log |
 | Snapshot footer shows `(... of N entries — next page ...)` | Long page — call `browser_snapshot {offset: <number from the footer>}` |
-| Want to block sensitive domains | Create a JSON config (`blockedDomains`, `blockedSelectors`, `sensitivePatterns`) and start the server with `SECRET_CONFIG_PATH=/path/to/file.json` |
+| Want to block sensitive domains | Create a JSON config (`blockedDomains`, `blockedSelectors`, `sensitivePatterns`) and start the server with `SECRET_CONFIG_PATH=/path/to/file.json`. A missing or broken file stops the server; the reason is in its log |
 
 ## Tests / development
 

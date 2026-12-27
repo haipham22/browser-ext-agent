@@ -40,7 +40,7 @@ const PLACEHOLDER = /\{\{\s*([A-Za-z_]\w{0,39})\s*\}\}/g;
 
 /** Field names that hold secrets — a literal typed into one is never stored. */
 const SENSITIVE_FIELD_TERMS = [
-  'pass(?:word|code|phrase)?',
+  String.raw`pass(?:word|code|phrase|wd)|\bpass\b`,
   String.raw`m[aậ]t\s*kh[aẩ]u`,
   String.raw`\botp\b`,
   String.raw`one[\s-]?time`,
@@ -124,14 +124,41 @@ const TARGET_REQUIRED_ACTIONS: ReadonlySet<string> = new Set([
   'attach_files',
 ]);
 
-function checkTypeStep(at: string, params: Record<string, unknown>): void {
-  if (typeof params.text !== 'string') throw invalid(`${at}: needs text (a literal or a {{param}})`);
-  if (params.text && !hasPlaceholder(params.text) && SENSITIVE_FIELD.test(targetText(params))) {
+/** 13-19 digits that pass the Luhn check, spaces and dashes allowed: a payment card number. */
+export function holdsCardNumber(text: string): boolean {
+  return (text.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some((m) => {
+    const digits = m.replaceAll(/\D/g, '');
+    const sum = [...digits].reverse().reduce((acc, d, i) => {
+      const n = Number(d) * (i % 2 ? 2 : 1);
+      return acc + (n > 9 ? n - 9 : n);
+    }, 0);
+    return sum % 10 === 0;
+  });
+}
+
+/** A literal that ends up in a form field: refused when it may be a secret (D8). */
+function checkFieldLiteral(at: string, params: Record<string, unknown>, text: string): void {
+  if (!text) return;
+  if (holdsCardNumber(text))
+    throw new ExtAgentError('SCENARIO_SECRET_VALUE', `${at}: the text holds a card number — make it a {{param}}`);
+  if (hasPlaceholder(text)) return;
+  const target = targetText(params);
+  if (SENSITIVE_FIELD.test(target))
     throw new ExtAgentError(
       'SCENARIO_SECRET_VALUE',
-      `${at}: target ${targetText(params)} looks like a secret field — make its text a {{param}}`,
+      `${at}: target ${target} looks like a secret field — make its text a {{param}}`,
     );
-  }
+  // a CSS selector does not say what the field is: `#mk` was a password field and its value was stored
+  if ((params.target as { selector?: unknown } | undefined)?.selector !== undefined)
+    throw new ExtAgentError(
+      'SCENARIO_SECRET_VALUE',
+      `${at}: a CSS selector does not tell whether the field is secret — make the text a {{param}}, or address the field by {role, name}`,
+    );
+}
+
+function checkTypeStep(at: string, params: Record<string, unknown>): void {
+  if (typeof params.text !== 'string') throw invalid(`${at}: needs text (a literal or a {{param}})`);
+  checkFieldLiteral(at, params, params.text);
 }
 
 function checkAttachStep(at: string, params: Record<string, unknown>): void {
@@ -149,7 +176,8 @@ function checkEvalStep(at: string, params: Record<string, unknown>): void {
   if (typeof params.expression !== 'string') throw invalid(`${at}: needs expression`);
 }
 
-function checkWaitStep(_at: string, params: Record<string, unknown>): void {
+function checkWaitStep(at: string, params: Record<string, unknown>): void {
+  if (typeof params.value === 'string') checkFieldLiteral(at, params, params.value);
   // a placeholder can stand in for a string, so validate with sample values
   normalizeWaitParams(fillValue(params, () => 'x') as Record<string, unknown>);
 }

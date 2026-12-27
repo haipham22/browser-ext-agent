@@ -1,4 +1,5 @@
 import { type SecretConfig, secretConfigSchema } from '@haipham22/browser-ext-agent-shared';
+import { compilePatterns, redactText } from '../content/redact.js';
 import { STORAGE_KEYS } from '../shared/types.js';
 import { createDebuggerPool } from './debugger-pool.js';
 import { createDialogArms } from './dialog-arm.js';
@@ -39,7 +40,11 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   if (src.tabId != null) for (const fn of debuggerEvents) fn(src.tabId, method, params);
 });
 
+/** the owner's sensitivePatterns, for everything that leaves the browser or is stored */
+export const redactSecrets = (s: string): string => redactText(s, compilePatterns(swState.secretConfig));
+
 export const dialogs = createDialogArms({
+  redact: redactSecrets,
   acquire: (tabId) => debuggers.acquire(tabId),
   send: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
   onEvent: (fn) => {
@@ -54,7 +59,7 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   dialogs.disarm(src.tabId);
 });
 
-export const openDialogs = createOpenDialogs();
+export const openDialogs = createOpenDialogs(redactSecrets);
 
 export const tabOwners = createTabOwners();
 
@@ -87,6 +92,8 @@ export class PageError extends Error {
   constructor(
     public code: string,
     public detail: string,
+    /** the command typed into a secret field before it failed */
+    public sensitive = false,
   ) {
     // content-script messages often already start with the code — don't print it twice
     super(detail.startsWith(code) ? detail : `${code}: ${detail}`);

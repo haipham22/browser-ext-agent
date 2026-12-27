@@ -16,6 +16,8 @@ type FromParent =
 const PARENT_ORIGIN = new URL(location.href).origin;
 const workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));
 const workers = new Map<string, Worker>();
+/** an awaited browser call takes longer than a millisecond: no ordinary script comes near this */
+const MAX_MESSAGES_PER_S = 2_000;
 
 const up = (scriptId: string, msg: unknown): void =>
   window.parent.postMessage({ kind: 'worker', scriptId, msg }, PARENT_ORIGIN);
@@ -24,7 +26,25 @@ function start(scriptId: string, startMsg: Record<string, unknown>): void {
   workers.get(scriptId)?.terminate();
   const w = new Worker(workerUrl);
   workers.set(scriptId, w);
-  w.onmessage = (e: MessageEvent) => up(scriptId, e.data);
+  let windowStart = 0;
+  let inWindow = 0;
+  // every message costs a hop through Chrome's main process: a flood froze the whole browser past the time limit
+  w.onmessage = (e: MessageEvent) => {
+    const t = performance.now();
+    if (t - windowStart > 1000) {
+      windowStart = t;
+      inWindow = 0;
+    }
+    if (++inWindow <= MAX_MESSAGES_PER_S) return up(scriptId, e.data);
+    w.onmessage = null;
+    w.terminate();
+    workers.delete(scriptId);
+    up(scriptId, {
+      type: 'done',
+      ok: false,
+      error: `the script was stopped: more than ${MAX_MESSAGES_PER_S} messages in a second (browser.* calls without await, or postMessage, in a tight loop?)`,
+    });
+  };
   w.onerror = (e: ErrorEvent) => {
     e.preventDefault();
     up(scriptId, { type: 'done', ok: false, error: `script worker error: ${e.message}` });

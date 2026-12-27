@@ -308,4 +308,14 @@ describe('buildSnapshot (DOM)', () => {
     // controls inside stay listed
     expect(res.outline).toContain('button "Copy"');
   });
+
+  it('the default text of a textarea never names the element around it', () => {
+    document.body.innerHTML = `<p>Note <textarea>MINE-1</textarea></p><ul><li><textarea>MINE-2</textarea></li></ul>
+      <h2>Title <textarea>MINE-3</textarea></h2><div role="button">Go <textarea>MINE-4</textarea></div>
+      <span id="l"><textarea>MINE-5</textarea>Send</span><button aria-labelledby="l">x</button>`;
+    const { outline } = buildSnapshot(cfg, { scope: 'full' });
+    expect(outline).not.toContain('MINE');
+    expect(outline).toContain('Note');
+    expect(outline).toContain('button "Send"');
+  });
 });

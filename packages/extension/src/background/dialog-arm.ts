@@ -25,6 +25,8 @@ export interface DialogArmDeps {
   /** subscribe to debugger events of every tab; returns unsubscribe */
   onEvent(fn: (tabId: number, method: string, params: unknown) => void): () => void;
   now?: () => number;
+  /** applied to the dialog's text before it is cut */
+  redact?: (s: string) => string;
 }
 
 interface Arm {
@@ -36,6 +38,7 @@ interface Arm {
 
 export function createDialogArms(deps: DialogArmDeps) {
   const now = deps.now ?? Date.now;
+  const redact = deps.redact ?? ((s: string) => s);
   const arms = new Map<number, Arm>();
   const handled = new Map<number, HandledDialog>();
 
@@ -58,7 +61,7 @@ export function createDialogArms(deps: DialogArmDeps) {
       const record = (error?: string): void => {
         handled.set(tabId, {
           type: d.type ?? 'unknown',
-          message: String(d.message ?? '').slice(0, 200),
+          message: redact(String(d.message ?? '')).slice(0, 200),
           accepted: policy.accept,
           at: now(),
           ...(error ? { error } : {}),

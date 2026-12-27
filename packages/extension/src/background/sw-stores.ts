@@ -3,7 +3,9 @@ import { STORAGE_KEYS } from '../shared/types.js';
 import { createScenarioStore, sha256Hex } from './scenario-store.js';
 import { createRunJournal } from './run-journal.js';
 import { compilePatterns } from '../content/redact.js';
-import { swState } from './sw-state.js';
+import { redactSecretUrl } from './secret-urls.js';
+import { hashOf, maskTyped, typedRecord } from './typed-secrets.js';
+import { redactSecrets, swState } from './sw-state.js';
 import { createScenarioSync } from './scenario-sync.js';
 
 /** Extension-side stores: saved scenarios, the run journal, hashes of values typed into secret fields. */
@@ -27,7 +29,7 @@ export const scenarios = createScenarioStore({
     // never fails the save: a sync problem is shown in the side panel
     await scenarioSync.afterLocalSave(before, all);
   },
-  wasTypedIntoSecret: async (text) => (await secretHashes()).includes(await sha256Hex(text)),
+  holdsTypedSecret: async (text) => (await maskTypedSecrets(text)) !== text,
   sensitivePatterns: () => compilePatterns(swState.secretConfig),
 });
 
@@ -39,17 +41,27 @@ export const runs = createRunJournal({
   save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIO_RUNS]: all }),
 });
 
-export async function secretHashes(): Promise<string[]> {
+async function typedRecords(): Promise<string[]> {
   return (
     ((await chrome.storage.session.get(STORAGE_KEYS.SENSITIVE_TYPED))[STORAGE_KEYS.SENSITIVE_TYPED] as
       string[] | undefined) ?? []
   );
 }
 
+export const secretHashes = async (): Promise<string[]> => (await typedRecords()).map(hashOf);
+
+export const maskTypedSecrets = async (text: string): Promise<string> =>
+  maskTyped(text, await typedRecords(), sha256Hex);
+
+/** a URL as the agent may see it: typed secrets, passwords and sensitivePatterns masked */
+export const shownUrl = async (url: string): Promise<string> =>
+  redactSecretUrl(url, await secretHashes(), sha256Hex, redactSecrets);
+
 /** D8: remember (as a hash) what went into a secret field so it can never be saved in a scenario. */
 export async function rememberSecretTyped(text: string): Promise<void> {
-  const h = await sha256Hex(text);
-  const list = (await secretHashes()).filter((x) => x !== h);
-  list.push(h);
+  if (!text) return;
+  const record = await typedRecord(text, sha256Hex);
+  const list = (await typedRecords()).filter((x) => x !== record);
+  list.push(record);
   await chrome.storage.session.set({ [STORAGE_KEYS.SENSITIVE_TYPED]: list.slice(-MAX_SECRET_HASHES) });
 }

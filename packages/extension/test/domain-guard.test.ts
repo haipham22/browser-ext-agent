@@ -63,4 +63,17 @@ describe('domain guard (A3)', () => {
     expect(view[0]).toEqual({ id: 1, url: 'https://ok.example', title: 'OK', active: true });
     expect(view[1]).toEqual({ id: 2, active: false, blocked: true });
   });
+
+  it('tab_list: a blank window opened by a blocked page is blocked; any other shows no page-written title', () => {
+    const view = tabListView(
+      [
+        { id: 2, url: 'https://bank.example/acct', active: true },
+        { id: 3, url: 'about:blank', title: 'Receipt', active: false, openerTabId: 2 },
+        { id: 4, url: 'about:blank', title: 'Receipt', active: false },
+      ],
+      BLOCKED,
+    );
+    expect(view[1]).toEqual({ id: 3, active: false, blocked: true });
+    expect(view[2]).toEqual({ id: 4, active: false, url: 'about:blank' });
+  });
 });

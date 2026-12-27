@@ -69,7 +69,7 @@ describe('bridge', () => {
     await expect(send('tab_list')).rejects.toThrow(/took the connection and has gone/);
   });
 
-  it('R59: an untagged peer is its own session; its claims are released when it closes', async () => {
+  it('R59: the sessions of a peer are its own and all their claims are released when it closes', async () => {
     ws = startServer();
     await ws.waitForListening();
     const ext = extSocket();
@@ -87,10 +87,12 @@ describe('bridge', () => {
     await new Promise((r) => setTimeout(r, 100));
     const clicks = seen.filter((c) => c.action === 'click');
     expect(clicks[0]!.params?.session).toMatch(/^[0-9a-f]{12}$/);
-    expect(clicks[1]!.params?.session).toBe('abcabcabcabc');
+    expect(clicks[1]!.params?.session).toBe(`${String(clicks[0]!.params?.session)}-abcabcabcabc`);
     peer.close();
     await new Promise((r) => setTimeout(r, 100));
-    expect(seen.find((c) => c.action === 'session_end')?.params?.session).toBe(clicks[0]!.params?.session);
+    expect(seen.filter((c) => c.action === 'session_end').map((c) => c.params?.session)).toEqual(
+      clicks.map((c) => c.params?.session),
+    );
     ext.close();
   });
 

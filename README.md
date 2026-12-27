@@ -16,7 +16,7 @@ Built for debugging and automation: your agent reads the page, clicks, types, sc
 ## Highlights
 
 - **Consent by default** — the extension connects *only* after you click **Enable** in its popup. Turn it off and every tool call fails immediately. The agent has no way to enable itself.
-- **Secret protection** — input values are never returned to the agent (`value=•••`), password/OTP/card fields are masked entirely, screenshots hide sensitive fields, text matching `sensitivePatterns` and frames on blocked domains *before* capture, and token-like strings (`sk-…`, `Bearer …`, AWS keys, JWTs) are redacted from page text.
+- **Secret protection** — input values are never returned to the agent (`value=•••`), password/OTP/card fields are masked entirely, screenshots hide sensitive fields, text matching `sensitivePatterns` and frames on blocked domains *before* capture (inside iframes too), and token-like strings (`sk-…`, `Bearer …`, AWS keys, JWTs) are redacted from everything a tool answers: page text, titles, addresses, dialog messages, options and errors. The one exception is `browser_eval`.
 - **Token-cheap observations** — the agent sees a compact text outline with stable element refs (`[ref=e12] button "Place order"`), not raw HTML. Screenshots on demand.
 - **Scenario runner** — `browser_scenario` takes a list of steps + a JS `extract` and runs them server-side, returning only the distilled result. One small tool call replaces a dozen snapshot round-trips.
 - **Trusted input** — clicks, wheel scrolls and PageUp/PageDown go through `chrome.debugger` as real (`isTrusted`) events when a site ignores synthetic ones — Shopee's variation picker and lazy-feed sites included.
@@ -86,7 +86,7 @@ A flow the agent got right once can be replayed by name instead of being worked 
    account** there to have them in every Chrome signed in to your Google account with sync on (off by default; a
    flow over 8 KB stays in that browser and is marked so).
 
-With several MCP HTTP sessions on one browser, a tab belongs to the session that first changed it — others get `TAB_OWNED` until that session ends (reading stays allowed).
+With several agent sessions on one browser (HTTP or stdio), a tab belongs to the session that first changed it — others get `TAB_OWNED` until that session ends (reading stays allowed), however long it is quiet. Restarting the server or closing the tab frees it at once; an HTTP session whose agent disappeared without closing it ends after 30 idle minutes.
 
 A failed action says whether it could have reached the page: `[evidence: NOT_DISPATCHED]` (safe to retry) or `[evidence: DISPATCHED_UNCONFIRMED]` (look before repeating).
 
@@ -129,7 +129,7 @@ Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `bro
 
 ### Watch what the agent does (Activity log)
 
-Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored. Typed text is shown as `•••` and appears only after the page confirms the field was not a password/secret field. Your `sensitivePatterns` apply to everything stored in the log.
+Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored. Typed text is shown as `•••` and appears only after the page confirms the field was not a password/secret field. Dialog answers, awaited field values, single pressed characters and text typed by saved steps or scripts stay `•••`, and so does every place where a value typed into a secret field turns up again. Your `sensitivePatterns` apply to everything stored in the log.
 
 ### Agent on another machine (MCP over HTTP)
 
@@ -159,9 +159,10 @@ The extension keeps `ws://localhost:8765` and the same token. With `--token`, `/
 
 Redaction happens **inside the content script** — the last layer before data leaves your browser. The server and agent never have a code path to the raw values.
 
-Known limits (stated plainly): if a page *displays* a secret as plain text (e.g. a token printed on a dashboard), it can appear in a snapshot — token-pattern redaction mitigates common formats. There are deliberately **no** tools for cookies, localStorage, network traffic or history. Tune the extra guards via `SECRET_CONFIG_PATH` (JSON with `blockedDomains`, `blockedSelectors`, `sensitivePatterns` regexes).
+Known limits (stated plainly): if a page *displays* a secret as plain text (e.g. a token printed on a dashboard), it can appear in a snapshot — token-pattern redaction mitigates common formats. There are deliberately **no** tools for cookies, localStorage, network traffic or history. Tune the extra guards via `SECRET_CONFIG_PATH` (JSON with `blockedDomains`, `blockedSelectors`, `sensitivePatterns` regexes). If that file is missing or cannot be read, the server refuses to start and says why, instead of running without your guards.
 
-- **blockedDomains** applies to every command that reads or acts on a page. The check uses the tab's current address, so a redirect, `browser_tab_new` or a later command cannot get around it. A blocked tab shows up in `browser_tab_list` only as `{id, active, blocked: true}`. A blocked iframe cannot be read or used through `frameId`. `browser_eval`'s CDP fallback honours the list too, and only runs when the extension is not connected or is too old.
+- **blockedDomains** applies to every command that reads or acts on a page. The check uses the tab's current address, so a redirect, `browser_tab_new` or a later command cannot get around it. A blocked tab shows up in `browser_tab_list` only as `{id, active, blocked: true}`. A blocked iframe cannot be read or used through `frameId`, nor can a blank window that a blocked page opened and filled. Entries may be written as `site.com`, `*.site.com`, `https://site.com/`, `site.com:8443`, with accents, or as an IP address; an entry that names no host stops the server at start. `browser_eval`'s CDP fallback honours the list too, and only runs when the extension is not connected or is too old.
+- **Which fields count as secret:** password fields (also after "show password"), fields marked `cc-*`, `one-time-code`, `current-password` or `new-password`, and fields whose name, id or label says password, card number, CVV, OTP, PIN and the like. `blockedSelectors` adds your own; in screenshots it hides any element, not only fields.
 - **sensitivePatterns** also redact `browser_console_logs` output and the activity log. A pattern longer than 200 characters, or one with a nested quantifier such as `(a+)+`, is skipped to prevent ReDoS.
 - **Console logs are page content.** Each entry is labelled `source: "page"`. Treat it as untrusted data, never as instructions. The console hook in the page stays inactive (console untouched) until you enable the extension.
 - **`browser_scenario` steps** accept page and tab actions only. Internal frames (config push, cancel, run journal, scenario storage) are refused, so a prompt-injected agent cannot switch off these guards.

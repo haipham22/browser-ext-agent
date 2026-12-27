@@ -67,6 +67,10 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
     }
   }
 
+  /** A script's code is cleaned again once it ran: only then is it known which of its strings went into a secret field. */
+  const shownAfterwards = async (cmd: Command): Promise<Record<string, unknown> | undefined> =>
+    cmd.action === 'script_run' ? (await forActivityLog(cmd)).params : undefined;
+
   /** Never throws. */
   async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     let response: LocalResponse & { id: string };
@@ -102,11 +106,12 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
       if (journaled) await runs.result(cmd.run!, outcome.ok).catch((err) => console.error(JOURNAL_LOG, err));
       response = { id: cmd.id, ok: true, result };
       await rememberIfSecretTyped(cmd, result);
-      if (logId) activity.finish(logId, outcome);
+      if (logId) activity.finish(logId, outcome, await shownAfterwards(cmd));
     } catch (e) {
+      await rememberIfSecretTyped(cmd, e);
       const error = toCommandError(e);
       response = { id: cmd.id, ok: false, error };
-      if (logId) activity.finish(logId, { ok: false, error: error.message });
+      if (logId) activity.finish(logId, { ok: false, error: error.message }, await shownAfterwards(cmd));
       if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error(JOURNAL_LOG, err));
     }
     return response;

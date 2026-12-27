@@ -136,7 +136,7 @@ describe('startup and proxy logging', () => {
     expect(out).not.toContain('token=abc');
   });
 
-  it('secret config: defaults, a user file merged, a broken file falls back', () => {
+  it('secret config: defaults, a user file merged; one that cannot be used stops the start', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bea-secret-'));
     expect(loadSecretConfig().sensitivePatterns.length).toBeGreaterThan(0);
     const good = join(dir, 'ok.json');
@@ -149,8 +149,9 @@ describe('startup and proxy logging', () => {
     expect(merged.sensitivePatterns).toContain('x+');
     const bad = join(dir, 'bad.json');
     writeFileSync(bad, '{not json');
-    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    expect(loadSecretConfig(bad).blockedDomains).toEqual([]);
-    err.mockRestore();
+    expect(() => loadSecretConfig(bad)).toThrow(/SECRET_CONFIG_PATH .*bad\.json cannot be used/);
+    expect(() => loadSecretConfig(join(dir, 'missing.json'))).toThrow(/cannot be used/);
+    writeFileSync(bad, JSON.stringify({ blockedDomains: ['ok.example', 'shop.*.example'] }));
+    expect(() => loadSecretConfig(bad)).toThrow(/not a host name: shop\.\*\.example/);
   });
 });

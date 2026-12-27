@@ -2,10 +2,10 @@ import {
   ExtAgentError,
   prepareScenarioForSave,
   summarizeScenario,
-  typedLiterals,
   type SavedScenario,
   type ScenarioSummary,
 } from '@haipham22/browser-ext-agent-shared';
+import { readings } from './typed-secrets.js';
 
 /**
  * Saved scenarios (R8, D42) — the extension is the store of record
@@ -16,8 +16,8 @@ import {
 export interface ScenarioStoreDeps {
   load(): Promise<Record<string, SavedScenario>>;
   save(all: Record<string, SavedScenario>): Promise<unknown>;
-  /** true when this exact text was typed into a sensitive field in this browser session (D8) */
-  wasTypedIntoSecret(text: string): Promise<boolean>;
+  /** true when the text is, or holds, a value typed into a sensitive field in this browser session (D8) */
+  holdsTypedSecret(text: string): Promise<boolean>;
   /** user-configured sensitivePatterns (secret config, D8) */
   sensitivePatterns(): RegExp[];
   now?: () => number;
@@ -38,7 +38,7 @@ const secretAt = (where: string): ExtAgentError =>
 
 /** Every string of a scenario with where it sits (step N, extract, description, param x). */
 function stringsOf(s: SavedScenario): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
+  const out: Array<[string, string]> = [['name', s.name]];
   const walk = (v: unknown, where: string): void => {
     if (typeof v === 'string') out.push([where, v]);
     else if (Array.isArray(v)) for (const x of v) walk(x, where);
@@ -47,22 +47,8 @@ function stringsOf(s: SavedScenario): Array<[string, string]> {
   for (const [i, st] of s.steps.entries()) walk(st.params, `step ${i + 1} (${st.action})`);
   if (s.extract) walk(s.extract, 'extract');
   if (s.description) walk(s.description, 'description');
-  for (const [k, d] of Object.entries(s.params)) walk(d, `param ${k}`);
+  for (const [k, d] of Object.entries(s.params)) walk([k, d], `param ${k}`);
   return out;
-}
-
-/** The string itself, the values inside it when it is a URL, and the quoted literals when it is code. */
-function partsOf(text: string): string[] {
-  const parts = [text];
-  try {
-    const u = new URL(text);
-    parts.push(...u.searchParams.values(), ...u.pathname.split('/').map(decodeURIComponent), u.password);
-    if (u.hash.length > 1) parts.push(...new URLSearchParams(u.hash.slice(1)).values());
-  } catch {
-    // not a URL
-  }
-  for (const m of text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) parts.push(m[2]!);
-  return parts.filter((x) => x.length >= 4);
 }
 
 export function createScenarioStore(deps: ScenarioStoreDeps): ScenarioStore {
@@ -82,18 +68,9 @@ export function createScenarioStore(deps: ScenarioStoreDeps): ScenarioStore {
     });
 
   async function refuseSecrets(s: SavedScenario): Promise<void> {
-    for (const { step, text } of typedLiterals(s.steps)) {
-      if (matchesPattern(text) || (await deps.wasTypedIntoSecret(text))) {
-        throw new ExtAgentError(
-          'SCENARIO_SECRET_VALUE',
-          `step ${step} (type): this value was typed into a secret field or matches a sensitive pattern — make it a {{param}}`,
-        );
-      }
-    }
     // R52: a secret also hides in a URL, an extract / eval expression or a param description, not only in a type step
     for (const [where, text] of stringsOf(s)) {
-      if (matchesPattern(text)) throw secretAt(where);
-      for (const part of partsOf(text)) if (await deps.wasTypedIntoSecret(part)) throw secretAt(where);
+      for (const t of readings(text)) if (matchesPattern(t) || (await deps.holdsTypedSecret(t))) throw secretAt(where);
     }
   }
 

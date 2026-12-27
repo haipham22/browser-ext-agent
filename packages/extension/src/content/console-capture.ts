@@ -9,7 +9,7 @@ import {
   LOG_DATASET_KEY,
   LOG_EVENT,
   LOG_LEVELS,
-  clipLog,
+  MAX_LOG_CARRY,
   parsePageLogFrame,
   type LogEntry,
 } from './console-channel.js';
@@ -56,7 +56,7 @@ function pushOwn(level: LogEntry['level'], args: unknown[]): void {
       }
     })
     .join(' ');
-  push({ ts: Date.now(), level, text: clipLog(text), source: 'extension' });
+  push({ ts: Date.now(), level, text: text.slice(0, MAX_LOG_CARRY), source: 'extension' });
 }
 
 function install(): void {

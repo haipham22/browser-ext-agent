@@ -5,7 +5,6 @@
  * Rules with `:port` (e.g. `127.0.0.1:8080`) match host+port; rules without a
  * port block all ports on that host. Unparsable URLs fail closed.
  */
-const HAS_PORT = /:\d+$/;
 // 0.0.0.0 and [::] reach the same local services as 127.0.0.1
 const LOOPBACK_SPELLINGS = [
   /^(localhost|0\.0\.0\.0|\[::\]|\[::1\])$/,
@@ -30,25 +29,47 @@ function defaultPort(protocol: string): string {
   return '';
 }
 
+/**
+ * One blockedDomains entry the way people write it — `*.site.test`, `https://site.test/`, `chặn.vn`, `::1` — as the
+ * host (punycode, lower case) and port a URL is compared with; null when it names no host.
+ */
+export function parseDomainRule(raw: string): { host: string; port: string } | null {
+  const authority = raw
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/^.*@/, '')
+    .replace(/^(\*?\.)+/, '');
+  const bareIpv6 = !authority.startsWith('[') && authority.split(':').length > 2;
+  const port = bareIpv6 ? '' : (/:(\d+)$/.exec(authority)?.[1] ?? '');
+  const host = port ? authority.slice(0, -port.length - 1) : authority;
+  if (!host || host.includes('*')) return null;
+  try {
+    return { host: canonHost(new URL(`http://${bareIpv6 ? `[${host}]` : host}`).hostname), port };
+  } catch {
+    return null;
+  }
+}
+
 export function isBlockedUrl(url: string | undefined | null, blockedDomains: readonly string[] | undefined): boolean {
   if (!blockedDomains?.length || !url) return false;
   let hostname: string;
-  let hostPort: string;
+  let port: string;
   try {
     const u = new URL(url.replace(/^(\s*view-source:)+/i, ''));
     hostname = canonHost(u.hostname);
-    const port = u.port || defaultPort(u.protocol);
-    hostPort = port ? `${hostname}:${port}` : hostname;
+    port = u.port || defaultPort(u.protocol);
   } catch {
     return true;
   }
   return blockedDomains.some((raw) => {
-    const r = raw.trim().replace(/^\.+/, '');
-    if (!r) return false;
-    const withPort = HAS_PORT.test(r);
-    const cut = r.lastIndexOf(':');
-    const d = withPort ? `${canonHost(r.slice(0, cut))}${r.slice(cut)}` : canonHost(r);
-    const matchTarget = withPort ? hostPort : hostname;
-    return matchTarget === d || matchTarget.endsWith(`.${d}`);
+    const rule = parseDomainRule(raw);
+    if (!rule || (rule.port && rule.port !== port)) return false;
+    return hostname === rule.host || hostname.endsWith(`.${rule.host}`);
   });
+}
+
+/** CDP's securityOrigin of a frame; "://" and "null" (no page behind it) are not blocked. */
+export function isBlockedOrigin(origin: string, blockedDomains: readonly string[] | undefined): boolean {
+  return /^https?:/.test(origin) && isBlockedUrl(origin, blockedDomains);
 }

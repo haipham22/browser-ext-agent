@@ -37,7 +37,12 @@ export interface ActivityLogDeps {
 
 export interface ActivityLog {
   start(cmd: { action: string; params?: Record<string, unknown> }): string;
-  finish(id: string, outcome: { ok: true; result: unknown } | { ok: false; error: string }): void;
+  /** params: what the row may show now that the command is over (a script's code) */
+  finish(
+    id: string,
+    outcome: { ok: true; result: unknown } | { ok: false; error: string },
+    params?: Record<string, unknown>,
+  ): void;
   note(text: string): void;
   clear(): void;
   /** resolves after pending mutations and the save they triggered */
@@ -95,7 +100,7 @@ export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
       });
       return id;
     },
-    finish(id, outcome) {
+    finish(id, outcome, params) {
       const end = now();
       const original = typed.get(id);
       typed.delete(id);
@@ -103,11 +108,12 @@ export function createActivityLog(deps: ActivityLogDeps): ActivityLog {
         const e = entries.find((x) => x.id === id);
         if (!e) return;
         e.ms = end - e.ts;
+        if (params) e.params = summarizeParams(params, redact);
         if (outcome.ok) {
           e.status = 'ok';
-          e.summary = redact(summarizeResult(e.action, outcome.result));
+          e.summary = summarizeResult(e.action, outcome.result, redact);
           if (original && typedTextMayShow(original, outcome.result)) {
-            e.target = redact(targetOf(original));
+            e.target = redact(targetOf(redactDeep(original, redact) as Record<string, unknown>));
             e.params = summarizeParams(original, redact);
           }
         } else {

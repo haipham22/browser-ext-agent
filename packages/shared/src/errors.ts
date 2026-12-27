@@ -32,7 +32,7 @@ export const ERROR_CODES = {
   PAGE_NOT_ACCESSIBLE:
     'the extension cannot read or act on this page (about:, chrome://, data:, the Web Store, other extensions) — not performed; navigate to an http(s) page first',
   TAB_OWNED:
-    'another agent session is driving this tab — not performed; wait, or (with background tabs on) use your own tab; reading it (snapshot / find) still works',
+    'another agent session is driving this tab — not performed; it stays theirs until that session ends, so (with background tabs on) use your own tab; reading it (snapshot / find) still works',
   DEBUGGER_DISMISSED:
     'the user closed the "is being debugged" banner on this tab — trusted input, eval and armed dialogs stay off there until they switch the extension off and on; ask the user, do not work around it',
   FRAME_NOT_FOUND: 'no frame with that frameId in the tab (it navigated or was removed) — call browser_frames again',
@@ -44,7 +44,7 @@ export const ERROR_CODES = {
   RUN_INTERRUPTED:
     'this scenario run was already marked interrupted (connection lost / extension restarted) — its remaining steps are not executed; inspect the page and browser_scenario_runs before running again',
   SCENARIO_SECRET_VALUE:
-    "a typed value would be stored in clear but the field holds secrets — make that step's text a {{param}} placeholder",
+    "a value that is, or may be, a secret would be stored in clear — make that step's text a {{param}} placeholder",
   DOMAIN_BLOCKED:
     'the user blocked this domain in the secret config — do not work around it; ask them if the task needs it',
   INVALID_URL: 'url must be http(s)',

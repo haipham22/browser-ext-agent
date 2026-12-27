@@ -119,3 +119,24 @@ describe('dogfood r4: step params are checked at save time', () => {
     expect(() => prepareScenarioForSave(one({ target: { role: 'textbox', name: 'Name' } }, 'type'))).toThrow(/text/);
   });
 });
+
+describe('literals that may be secrets (D8)', () => {
+  const save =
+    (params: Record<string, unknown>, action = 'type') =>
+    () =>
+      prepareScenarioForSave({ name: 'x', steps: [{ action, params }] });
+
+  it('refuses a literal under a CSS selector, a card number anywhere, a secret-looking name', () => {
+    expect(save({ target: { selector: '#mk' }, text: 'hunter2' })).toThrow(/CSS selector/);
+    expect(save({ target: { selector: '#mk' }, state: 'value', value: 'hunter2' }, 'wait_for')).toThrow(/CSS selector/);
+    expect(save({ target: { role: 'textbox', name: 'Note' }, text: 'pay 4111 1111-1111 1111 {{x}}' })).toThrow(/card/);
+    expect(save({ target: { role: 'textbox', name: 'Password' }, text: 'x' })).toThrow(/secret field/);
+  });
+
+  it('keeps what is no secret', () => {
+    expect(save({ target: { selector: '#mk' }, text: '{{pw}}' })).not.toThrow();
+    expect(save({ target: { role: 'textbox', name: 'Passenger name' }, text: 'An' })).not.toThrow();
+    // 16 digits that fail the Luhn check: an order number
+    expect(save({ target: { role: 'textbox', name: 'Order' }, text: '4111111111111112' })).not.toThrow();
+  });
+});

@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
-import { log } from './log.js';
+import { parseDomainRule, secretConfigSchema, type SecretConfig } from '@haipham22/browser-ext-agent-shared';
 
 export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   blockedDomains: [],
@@ -16,20 +15,24 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   ],
 };
 
-/** Load secret-config.json if present; otherwise use defaults (never crash). */
+/**
+ * The defaults plus the owner's secret-config.json. A named file that cannot be used throws: running on without the
+ * owner's blocks showed a blocked site to the agent, with one WARN line nobody saw.
+ */
 export function loadSecretConfig(path?: string): SecretConfig {
   if (!path) return DEFAULT_SECRET_CONFIG;
   try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    const user = secretConfigSchema.parse(raw);
+    const user = secretConfigSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    const unusable = user.blockedDomains.filter((d) => d.trim() && !parseDomainRule(d));
+    if (unusable.length) throw new Error(`blockedDomains: not a host name: ${unusable.join(', ')}`);
     return {
       blockedDomains: [...DEFAULT_SECRET_CONFIG.blockedDomains, ...user.blockedDomains],
       blockedSelectors: [...DEFAULT_SECRET_CONFIG.blockedSelectors, ...user.blockedSelectors],
       sensitivePatterns: [...DEFAULT_SECRET_CONFIG.sensitivePatterns, ...user.sensitivePatterns],
     };
   } catch (e) {
-    // invalid config -> fall back to defaults and warn clearly instead of failing silently
-    log.warn('secret-config load failed, using defaults', { error: e instanceof Error ? e.message : String(e) });
-    return DEFAULT_SECRET_CONFIG;
+    throw new Error(`SECRET_CONFIG_PATH ${path} cannot be used: ${e instanceof Error ? e.message : String(e)}`, {
+      cause: e,
+    });
   }
 }

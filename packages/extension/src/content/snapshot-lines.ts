@@ -1,6 +1,13 @@
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
-import { accessibleName, ariaRole, oneLine } from './a11y.js';
-import { isSensitiveInput, maskInputValue, matchesBlockedSelector, redactText } from './redact.js';
+import { accessibleName, ariaRole, oneLine, pageText } from './a11y.js';
+import {
+  isFormField,
+  isSensitiveInput,
+  maskInputValue,
+  matchesBlockedSelector,
+  redactClip,
+  redactText,
+} from './redact.js';
 import { registerRef } from './refs.js';
 
 /** One outline line per element kind: text, headings, controls with their state, frames, code blocks (D11, R29, R33). */
@@ -50,8 +57,8 @@ export function formatFrameLine(f: HTMLIFrameElement, tag: string, depth: number
   }
   // a blocked frame's address is not shown either (A3)
   if (src && src !== 'srcdoc' && isBlockedUrl(src, blockedDomains)) src = '[blocked domain]';
-  const labelPart = label ? ` "${label.slice(0, MAX_TEXT)}"` : '';
-  const srcPart = src ? ` src=${src.slice(0, MAX_TEXT)}` : '';
+  const labelPart = label ? ` "${redactClip(label, MAX_TEXT)}"` : '';
+  const srcPart = src ? ` src=${redactClip(src, MAX_TEXT)}` : '';
   return `${'  '.repeat(depth)}- ${tag}${labelPart}${srcPart} (content: browser_frames -> frameId)`;
 }
 
@@ -82,12 +89,12 @@ export const SPLIT_PROBE_CHARS = 2000;
  * a card number in four <b>s — printed its pieces on child lines, the secret readable across them.
  */
 export function splitSecret(el: Element, patterns: RegExp[]): boolean {
-  const t = el.textContent ?? '';
+  const t = pageText(el);
   const matches = (s: string): boolean => s.trim() !== '' && redactText(s, patterns) !== s;
   if (t.length > SPLIT_PROBE_CHARS || !matches(t)) return false;
   for (const n of el.childNodes) {
     if (n.nodeType === Node.TEXT_NODE && matches(n.textContent ?? '')) return false;
-    if (n instanceof Element && matches(n.textContent ?? '')) return false;
+    if (n instanceof Element && matches(pageText(n))) return false;
   }
   return true;
 }
@@ -106,7 +113,7 @@ export function selectedState(el: HTMLSelectElement): string {
   const chosen = Array.from(el.selectedOptions)
     .map((o) => oneLine(o.label || o.text))
     .filter(Boolean);
-  const quoted = chosen.map((c) => `"${c.slice(0, 40)}"`).join(', ');
+  const quoted = chosen.map((c) => `"${redactClip(c, 40)}"`).join(', ');
   return quoted ? ` (selected: ${quoted})` : '';
 }
 
@@ -141,8 +148,7 @@ export function formatInteractiveLine(
   const ref = registerRef(el);
   const name = accessibleName(el);
   const label = name ? ` "${redactText(name, config.sensitivePatterns).slice(0, MAX_TEXT)}"` : '';
-  const masked =
-    el instanceof HTMLInputElement && (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors));
+  const masked = isFormField(el) && (isSensitiveInput(el) || matchesBlockedSelector(el, config.blockedSelectors));
   // role + label are page text, not the secret — a masked field keeps them so the agent can target it
   const state = (masked ? ' [masked sensitive field]' : controlState(el, config.blockedSelectors)) + availability(el);
   return {
@@ -153,7 +159,7 @@ export function formatInteractiveLine(
 
 export function formatStructuralLine(el: Element, tag: string, pad: string): string {
   const label = oneLine(el.getAttribute(ARIA_LABEL) ?? '');
-  const suffix = label ? ` "${label.slice(0, MAX_TEXT)}"` : '';
+  const suffix = label ? ` "${redactClip(label, MAX_TEXT)}"` : '';
   const ref = REF_CONTAINER_TAGS.has(tag) ? `[ref=${registerRef(el)}] ` : '';
   return `${pad}- ${ref}${tag}${suffix}`;
 }
@@ -162,9 +168,9 @@ export function textLeafWords(el: Element, tag: string, text: string): string {
   // a paragraph keeps the words of its inline links/code ("methods (e.g., , , etc.)" lost them, R29)
   // ...but only when it has words of its own: a <p> that just wraps a link printed it twice (dogfood round 2)
   const isProse = tag === 'p' || (tag === 'li' && !el.querySelector('ul, ol, div, p, table, pre'));
-  if (isProse && text.trim() !== '') return el.textContent ?? '';
+  if (isProse && text.trim() !== '') return pageText(el);
   if (text) return text;
-  return el.children.length === 0 ? (el.textContent ?? '') : '';
+  return el.children.length === 0 ? pageText(el) : '';
 }
 
 export function formatNonInteractiveLine(
@@ -178,7 +184,7 @@ export function formatNonInteractiveLine(
   if (STRUCTURAL_TAGS.has(tag)) return formatStructuralLine(el, tag, pad);
   if (TEXT_TAGS.has(tag)) {
     // a heading's words include its inline links/code (MDN "Relationship of <code>flexbox</code> to …", dogfood r2)
-    const h = redactText(oneLine(el.textContent ?? ''), patterns);
+    const h = redactText(oneLine(pageText(el)), patterns);
     return h ? `${pad}- ${tag} "${clip(h)}"` : null;
   }
   if (TEXT_LEAF_TAGS.has(tag)) {
@@ -195,7 +201,7 @@ export function hasWords(t: string): boolean {
 
 /** A code block is ONE line: MDN printed every token of a sample as its own entry (4904 entries, R29). */
 export function formatCodeLine(el: Element, depth: number, patterns: RegExp[]): string | null {
-  const raw = el.textContent ?? '';
+  const raw = pageText(el);
   const lines = raw.split('\n').filter((l) => l.trim()).length;
   const t = redactText(oneLine(raw), patterns);
   if (!t) return null;

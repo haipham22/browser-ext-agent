@@ -55,7 +55,8 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
   // R59: an untagged peer frame (a stdio agent behind a proxy, a raw script) acted on any claimed tab; the socket
   // is now a session of its own, released when it closes
   const peerSession = randomBytes(6).toString('hex');
-  let tagged = false;
+  // every session this socket spoke for: the extension holds their tabs until they are ended
+  const sessions = new Set<string>();
   ws.on('message', (data) => {
     let parsed: unknown;
     try {
@@ -81,9 +82,10 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
       return;
     inflight.add(r.data.id);
     const params = r.data.params;
-    const cmd =
-      typeof params.session === 'string' ? r.data : { ...r.data, params: { ...params, session: peerSession } };
-    tagged ||= cmd !== r.data;
+    // prefixed: a peer can neither act as another socket's session nor bring an ended one back
+    const session = typeof params.session === 'string' ? `${peerSession}-${params.session}` : peerSession;
+    const cmd = { ...r.data, params: { ...params, session } };
+    sessions.add(session);
     owner.dispatch(
       cmd,
       (response) => {
@@ -105,7 +107,7 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
   ws.on('close', () => {
     owner.gone();
     for (const id of inflight) owner.cancel(id);
-    if (tagged) owner.endSession(peerSession);
+    for (const session of sessions) owner.endSession(session);
   });
   // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)
   ws.on('error', () => {

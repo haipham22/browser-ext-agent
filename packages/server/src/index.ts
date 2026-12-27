@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { SecretConfig } from '@haipham22/browser-ext-agent-shared';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { HELP_TEXT, loadConfig } from './config.js';
@@ -7,7 +8,7 @@ import { agentGuide } from './mcp/agent-guide.js';
 import { registerTools } from './mcp/tools.js';
 import { sessionTag } from './mcp/tool-helpers.js';
 import { ensureInbox, inboxDirOf, removeInbox, sweepStaleInboxes } from './file-stage.js';
-import { loadSecretConfig } from './secret-config.js';
+import { DEFAULT_SECRET_CONFIG, loadSecretConfig } from './secret-config.js';
 import { cdpClose } from './cdp.js';
 import { createMcpHttpHandler } from './mcp-http.js';
 import { log } from './log.js';
@@ -18,17 +19,18 @@ import { logToken, onExtensionChange, pkgVersion, showBanner } from './startup-l
 import { localExtensionRevision } from './revision.js';
 
 let cfg: ReturnType<typeof loadConfig>;
+let secretConfig: SecretConfig;
 try {
   cfg = loadConfig();
+  secretConfig = cfg.help ? DEFAULT_SECRET_CONFIG : loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 } catch (e) {
-  log.error('invalid arguments', { error: e instanceof Error ? e.message : String(e) });
+  log.error('invalid configuration', { error: e instanceof Error ? e.message : String(e) });
   process.exit(1);
 }
 if (cfg.help) {
   process.stdout.write(HELP_TEXT);
   process.exit(0);
 }
-const secretConfig = loadSecretConfig(process.env.SECRET_CONFIG_PATH);
 
 /** One McpServer per MCP session: stdio has one, HTTP one per client (D31). */
 function makeMcpServer(): McpServer {

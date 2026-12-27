@@ -95,13 +95,22 @@ export function accessibleName(el: Element): string {
  * aria-hidden parts are left out: an icon font's ligature is no part of the name ("shopping_cart Checkout").
  */
 function flatText(n: Node | null): string {
-  if (!n || n instanceof Comment) return '';
-  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector(`slot, ${ARIA_HIDDEN}`)))
+  if (!n || n instanceof Comment || n instanceof HTMLTextAreaElement) return '';
+  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector(`slot, textarea, ${ARIA_HIDDEN}`)))
     return n.textContent ?? '';
   const assigned = n instanceof HTMLSlotElement ? n.assignedNodes({ flatten: true }) : [];
   return Array.from(assigned.length ? assigned : n.childNodes)
     .filter((c) => !isAriaHidden(c))
     .map(flatText)
+    .join('');
+}
+
+/** textContent without what stands in a <textarea>: its default text is the user's input, never page text. */
+export function pageText(el: Element): string {
+  if (el instanceof HTMLTextAreaElement) return '';
+  if (!el.querySelector('textarea')) return el.textContent ?? '';
+  return Array.from(el.childNodes)
+    .map((n) => (n instanceof Element ? pageText(n) : n.nodeType === Node.TEXT_NODE ? (n.textContent ?? '') : ''))
     .join('');
 }
 

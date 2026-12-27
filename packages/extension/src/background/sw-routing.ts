@@ -3,11 +3,10 @@ import { STORAGE_KEYS } from '../shared/types.js';
 import { CancelledError } from './command-queue.js';
 import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
 import { getActiveTabId } from './page-tabs.js';
-import { PageError, swState } from './sw-state.js';
+import { PageError, redactSecrets, swState } from './sw-state.js';
 import { OFFSCREEN_PATH } from '../../sandbox/messages.js';
-import { sha256Hex } from './scenario-store.js';
-import { redactSecretUrl } from './secret-urls.js';
-import { rememberSecretTyped, secretHashes } from './sw-stores.js';
+import { cleanDeep, maskFieldValues } from './activity-log-secrets.js';
+import { maskTypedSecrets, rememberSecretTyped, shownUrl } from './sw-stores.js';
 
 /** Per-command plumbing of the service worker: which lane / tab a command runs on, its follow-up snapshot, its error shape. */
 
@@ -109,7 +108,8 @@ export function toCommandError(e: unknown): { code: string; message: string } {
   if (e instanceof ExtAgentError) message = wireMessage(e);
   else if (e instanceof Error) message = e.message;
   else message = typeof e === 'string' ? e : JSON.stringify(e);
-  return { code, message };
+  // errors quote page text (candidate names, options, dialog messages): same redaction as the answer itself
+  return { code, message: redactSecrets(message) };
 }
 
 // ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
@@ -127,11 +127,12 @@ export async function openScriptDoc(): Promise<void> {
   await creatingDoc;
 }
 
-/** R52: a URL carrying a value typed into a secret field is masked before the side panel stores it. */
+/** What the side panel stores of a command: no value typed into a secret field, wherever it stands (R52). */
 export async function forActivityLog(cmd: Command): Promise<Command> {
-  const url = cmd.params?.url;
-  if (typeof url !== 'string') return cmd;
-  return { ...cmd, params: { ...cmd.params, url: await redactSecretUrl(url, await secretHashes(), sha256Hex) } };
+  const params = await cleanDeep(maskFieldValues(cmd.action, cmd.params ?? {}), async (s, key) =>
+    maskTypedSecrets(key === 'url' ? await shownUrl(s) : s),
+  );
+  return { ...cmd, params: params as Record<string, unknown> };
 }
 
 /** script_run answers ok:true with {ok:false} inside when the SCRIPT failed: row and journal step read as an error (dogfood r2/r4) */

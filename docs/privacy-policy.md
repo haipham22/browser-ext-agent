@@ -26,7 +26,8 @@ the address of another machine, the data goes there instead. It exists so your
 agent can see and operate the page you are working on.
 
 Values of input fields, and text that looks like a token or key, are masked in
-snapshots; password, one-time-code and card fields are also hidden in screenshots.
+snapshots; password, one-time-code and card fields are also hidden in screenshots,
+inside embedded frames too.
 Masking cannot recognise every secret a page displays, and it does not apply to
 the results of JavaScript your agent runs in the page (`browser_eval`).
 
@@ -64,7 +65,9 @@ the following in Chrome's extension storage on your own device:
   short result summary, which can include short pieces of page text. Cleared when
   the browser closes, or when you press Clear in the side panel.
 - **Session safeguards** — the masking rules sent by your server, and one-way hashes
-  of values typed into secret fields. Cleared when the browser closes.
+  of values typed into secret fields, each with the value's length and a short
+  checksum, used to keep those values out of saved flows and the activity log. Cleared
+  when the browser closes.
 
 Turning the extension off cuts the connection immediately. Removing it deletes
 everything listed above.

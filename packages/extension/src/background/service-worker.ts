@@ -6,7 +6,7 @@ import { createCommandQueue } from './command-queue.js';
 import { createCommandPipeline } from './command-pipeline.js';
 import { compilePatterns, redactText } from '../content/redact.js';
 import { getActiveTabId } from './page-tabs.js';
-import { debuggers, swState } from './sw-state.js';
+import { debuggers, swState, tabOwners } from './sw-state.js';
 import { routeWithFocus } from './command-routes.js';
 import { listenUiMessages } from './sw-messages.js';
 import { getEnabled, openScriptDoc } from './sw-routing.js';
@@ -64,6 +64,8 @@ const conn = createConnection({
       // orphan (e.g. a 25s wait_for of a dead server) does not hold the tab lane, and a step
       // queued by a dead runner never runs later (R9, D44)
       queue.cancelAll();
+      // the sessions lived in that server: a restarted agent gets its tab back at once
+      tabOwners.releaseAll();
       // the runner lives in the server: without the socket no step result can reach it
       void runs.interruptOpen(`connection to the server lost (${status})`).catch((e) => console.error(JOURNAL_LOG, e));
     }

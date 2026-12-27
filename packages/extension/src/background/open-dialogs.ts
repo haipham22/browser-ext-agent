@@ -11,12 +11,12 @@ export interface OpenDialog {
   message: string;
 }
 
-export function createOpenDialogs() {
+export function createOpenDialogs(redact: (s: string) => string = (s) => s) {
   const open = new Map<number, OpenDialog>();
   const waiters = new Map<number, Set<(d: OpenDialog) => void>>();
 
   const error = (d: OpenDialog): ExtAgentError =>
-    new ExtAgentError('DIALOG_OPEN', `${d.kind} "${d.message.slice(0, 120)}" is waiting for the user`);
+    new ExtAgentError('DIALOG_OPEN', `${d.kind} "${redact(d.message).slice(0, 120)}" is waiting for the user`);
 
   return {
     opened(tabId: number, d: OpenDialog): void {

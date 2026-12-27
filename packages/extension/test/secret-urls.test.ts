@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { redactResultUrls, redactSecretUrl } from '../src/background/secret-urls.js';
+import { redactResult, redactSecretUrl } from '../src/background/secret-urls.js';
 
 const hash = (s: string): Promise<string> => Promise.resolve(`h:${s}`);
 
 describe('R33 secret values echoed in URLs', () => {
   it('masks only query values that were typed into a secret field', async () => {
-    const u = 'http://x.test/done.html?email=a%40b.co&pw=Hunter2%21&c=vn';
+    const u = 'http://x.test/done.html?email=a%40b.co&f1=Hunter2%21&c=vn';
     expect(await redactSecretUrl(u, ['h:Hunter2!'], hash)).toBe(
-      'http://x.test/done.html?email=a%40b.co&pw=%E2%80%A2%E2%80%A2%E2%80%A2&c=vn',
+      'http://x.test/done.html?email=a%40b.co&f1=%E2%80%A2%E2%80%A2%E2%80%A2&c=vn',
     );
     expect(await redactSecretUrl(u, ['h:other'], hash)).toBe(u);
     expect(await redactSecretUrl('not a url', ['h:x'], hash)).toBe('not a url');
@@ -21,13 +21,11 @@ describe('R33 secret values echoed in URLs', () => {
 
   it('covers navigate / expect results and tab lists', async () => {
     const hs = ['h:s3cret'];
-    const nav = (await redactResultUrls(
-      { clicked: 'e6', navigation: { url: 'http://x.test/?pw=s3cret' } },
-      hs,
-      hash,
-    )) as { navigation: { url: string } };
+    const nav = (await redactResult({ clicked: 'e6', navigation: { url: 'http://x.test/?pw=s3cret' } }, hs, hash)) as {
+      navigation: { url: string };
+    };
     expect(nav.navigation.url).not.toContain('s3cret');
-    const tabs = (await redactResultUrls(
+    const tabs = (await redactResult(
       [
         { id: 1, url: 'http://x.test/?t=s3cret' },
         { id: 2, blocked: true },
@@ -36,8 +34,9 @@ describe('R33 secret values echoed in URLs', () => {
       hash,
     )) as Array<{ url?: string }>;
     expect(tabs[0]!.url).not.toContain('s3cret');
-    expect(await redactResultUrls({ url: 'http://x.test/?pw=s3cret' }, [], hash)).toEqual({
-      url: 'http://x.test/?pw=s3cret',
+    // a GET form puts a password the browser filled in into the address: known by the field's name
+    expect(await redactResult({ url: 'http://x.test/?user_pwd=s3cret&q=a' }, [], hash)).toEqual({
+      url: 'http://x.test/?user_pwd=%E2%80%A2%E2%80%A2%E2%80%A2&q=a',
     });
   });
 
@@ -51,5 +50,24 @@ describe('R33 secret values echoed in URLs', () => {
       'http://x.test/?token=[REDACTED]',
     );
     expect(await redactSecretUrl('http://x.test/plain?q=1', hs, hash, redact)).toBe('http://x.test/plain?q=1');
+  });
+
+  it('sensitivePatterns reach every string of an answer: titles, dialogs, options, frame names', async () => {
+    const redact = (u: string) => u.replaceAll(/sk-[A-Za-z0-9]{20,}/g, '[REDACTED]');
+    const key = `sk-${'Q'.repeat(24)}`;
+    const out = await redactResult(
+      {
+        title: `Key ${key}`,
+        dialog: { message: key, accepted: true },
+        options: [{ value: key, label: key }],
+        navigation: { url: `http://x.test/${key}`, title: key },
+        tabId: 4,
+      },
+      [],
+      hash,
+      redact,
+    );
+    expect(JSON.stringify(out)).not.toContain('QQQ');
+    expect(out).toMatchObject({ tabId: 4, dialog: { accepted: true } });
   });
 });

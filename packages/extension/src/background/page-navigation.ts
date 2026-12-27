@@ -1,7 +1,8 @@
 import { abortableSleep } from './command-queue.js';
-import { tabBlocked } from './domain-guard.js';
+import { assertTabAllowed, tabBlocked } from './domain-guard.js';
 import { blockedDomains, getPageTabId } from './page-tabs.js';
 import { PageError, openedTabs } from './sw-state.js';
+import { shownUrl } from './sw-stores.js';
 
 /** Navigation: open/load a URL, wait for a tab to finish loading, wait for a URL, settle after a click (D17). */
 
@@ -15,10 +16,10 @@ function assertOpenable(url: string): void {
       'INVALID_URL',
       `"${url.slice(0, 80)}" is not an absolute URL — pass http(s)://… (not performed)`,
     );
-  if (/^\s*(view-source:\s*)*(data|javascript|file|filesystem|chrome-extension):/i.test(url)) {
+  if (!/^\s*(https?:|about:blank\s*$)/i.test(url)) {
     throw new PageError(
       'INVALID_URL',
-      'data:, javascript:, file: and extension URLs are not opened — serve the content over http(s) (not performed)',
+      'only http(s) pages are opened — no data:, javascript:, file:, chrome: or extension URLs (not performed)',
     );
   }
 }
@@ -126,10 +127,16 @@ export function waitTabComplete(id: number, timeoutMs: number, signal: AbortSign
 export async function waitUrl(tabId: number, part: string, timeoutMs: number, signal: AbortSignal): Promise<unknown> {
   const start = Date.now();
   for (;;) {
-    const url = (await chrome.tabs.get(tabId)).url ?? '';
+    const tab = await chrome.tabs.get(tabId);
+    // the page may have moved to a blocked site since the command was checked
+    assertTabAllowed(tab, blockedDomains());
+    const url = tab.url ?? '';
     if (url.includes(part)) return { state: 'url', ms: Date.now() - start, url };
     if (Date.now() - start >= timeoutMs) {
-      throw new PageError('WAIT_TIMEOUT', `url does not contain "${part}" after ${timeoutMs}ms (last: ${url})`);
+      throw new PageError(
+        'WAIT_TIMEOUT',
+        `url does not contain "${part}" after ${timeoutMs}ms (last: ${await shownUrl(url)})`,
+      );
     }
     await abortableSleep(100, signal);
   }

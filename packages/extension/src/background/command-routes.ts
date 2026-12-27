@@ -1,4 +1,4 @@
-import { type Command, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
+import { type Command, isBlockedOrigin, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabListView } from './domain-guard.js';
 import { expecting } from './expect-route.js';
 import { claimBefore, claimOpened } from './tab-claims.js';
@@ -6,12 +6,11 @@ import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
 import { navigate, waitUrl } from './page-navigation.js';
 import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
-import { PageError, configLoaded, focus, swState } from './sw-state.js';
+import { PageError, configLoaded, debuggers, focus, openDialogs, redactSecrets, swState } from './sw-state.js';
 import { evalJs } from './eval-js.js';
 import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
-import { redactResultUrls } from './secret-urls.js';
-import { compilePatterns, redactText } from '../content/redact.js';
+import { redactResult } from './secret-urls.js';
 import { sha256Hex } from './scenario-store.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
@@ -55,6 +54,24 @@ async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
   }
 }
 
+/**
+ * A window a page opened as about:blank and wrote into still says about:blank, but belongs to that page's site.
+ * Asked of the browser: the page can overwrite its own `self.origin`.
+ */
+async function assertOriginAllowed(tabId: number, blocked: readonly string[]): Promise<void> {
+  const release = await debuggers.acquire(tabId);
+  try {
+    const r = (await openDialogs.guard(
+      tabId,
+      chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree') as Promise<unknown>,
+    )) as { frameTree: { frame: { securityOrigin: string } } };
+    if (isBlockedOrigin(r.frameTree.frame.securityOrigin, blocked))
+      throw new PageError('DOMAIN_BLOCKED', `tab ${tabId} was opened by a page on a blocked domain`);
+  } finally {
+    release();
+  }
+}
+
 /** A3: the tab a page-touching command will act on must not be on a blocked domain right now. */
 export async function guardTab(action: string, p: Record<string, unknown>): Promise<void> {
   await configLoaded;
@@ -65,7 +82,9 @@ export async function guardTab(action: string, p: Record<string, unknown>): Prom
   if (action === 'handle_dialog' || action === 'tab_select' || action === 'tab_close') {
     tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
   } else tabId = await getPageTabId(p);
-  assertTabAllowed(await chrome.tabs.get(tabId), swState.secretConfig.blockedDomains);
+  const tab = await chrome.tabs.get(tabId);
+  assertTabAllowed(tab, swState.secretConfig.blockedDomains);
+  if (tab.url?.startsWith('about:')) await assertOriginAllowed(tabId, swState.secretConfig.blockedDomains);
 }
 
 /** Route 1 command to chrome.* or content script. Returns result (unwrapped). */
@@ -95,7 +114,10 @@ export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown>
   );
 }
 
-const tabList: RouteHandler = async () => tabListView(await chrome.tabs.query({}), blockedDomains());
+const tabList: RouteHandler = async () => {
+  await configLoaded;
+  return tabListView(await chrome.tabs.query({}), blockedDomains());
+};
 
 const tabNew: RouteHandler = async (_cmd, p, signal) => {
   const url = p.url as string | undefined;
@@ -200,7 +222,22 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
 
 const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right']);
 
-const URL_RESULT_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'click', 'press', 'type', 'tab_list', 'tab_new']);
+/**
+ * Answers that skip redactResult: an image, page text the content script redacted already (and may be longer than one
+ * redaction takes), and what the agent itself stored — a changed flow would not replay.
+ */
+const RAW_RESULT_ACTIONS: ReadonlySet<string> = new Set([
+  'screenshot',
+  'snapshot',
+  'console_logs',
+  'scenario_save',
+  'scenario_list',
+  'scenario_get',
+  'scenario_delete',
+  'run_begin',
+  'run_end',
+  'run_list',
+]);
 
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   await guardTab(cmd.action, cmd.params);
@@ -209,7 +246,9 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   const handler = COMMAND_ROUTES[cmd.action];
   const raw = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
   const result = session ? claimOpened(cmd.action, p, raw, session) : raw;
-  if (!URL_RESULT_ACTIONS.has(cmd.action)) return result;
-  const patterns = compilePatterns(swState.secretConfig);
-  return redactResultUrls(result, await secretHashes(), sha256Hex, (u) => redactText(u, patterns));
+  if (RAW_RESULT_ACTIONS.has(cmd.action)) return result;
+  const shown = await redactResult(result, await secretHashes(), sha256Hex, redactSecrets);
+  // browser_eval returns what the page's JS returned, unmasked (README); a dialog it opened is still redacted
+  if (cmd.action !== 'eval_js') return shown;
+  return { ...(shown as Record<string, unknown>), value: (result as { value?: unknown }).value };
 }

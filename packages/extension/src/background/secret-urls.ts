@@ -4,6 +4,8 @@
  * values the extension saw typed into secret fields (hashed, D8) are replaced.
  */
 
+import { namesSecret } from '../content/redact.js';
+
 type Hash = (s: string) => Promise<string>;
 
 const MASK = '•••';
@@ -13,19 +15,27 @@ const same: Redact = (s) => s;
 
 type IsSecret = (v: string) => Promise<boolean>;
 
+/** `?pw=…`: a form sent with GET puts a password the browser filled in into the address */
 async function maskQuery(u: URL, isSecret: IsSecret): Promise<boolean> {
   // collect first: set() drops repeated keys, and changing the live params mid-loop would skip the next one
   const keys = new Set<string>();
-  for (const [k, v] of u.searchParams) if (await isSecret(v)) keys.add(k);
+  for (const [k, v] of u.searchParams) if (v && (namesSecret(k) || (await isSecret(v)))) keys.add(k);
   for (const k of keys) u.searchParams.set(k, MASK);
   return keys.size > 0;
 }
 
+/** a page's own path may hold a lone % */
+function decoded(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
 async function maskPath(u: URL, isSecret: IsSecret): Promise<boolean> {
   const segments = u.pathname.split('/');
-  const masked = await Promise.all(
-    segments.map(async (seg) => ((await isSecret(decodeURIComponent(seg))) ? MASK : seg)),
-  );
+  const masked = await Promise.all(segments.map(async (seg) => ((await isSecret(decoded(seg))) ? MASK : seg)));
   if (masked.every((m, i) => m === segments[i])) return false;
   u.pathname = masked.join('/');
   return true;
@@ -63,32 +73,26 @@ export async function redactSecretUrl(
     u.password = MASK;
     changed = true;
   }
-  if (hashes.length) {
-    const isSecret: IsSecret = async (v) => v !== '' && hashes.includes(await hash(v));
-    const parts = [await maskQuery(u, isSecret), await maskPath(u, isSecret), await maskFragment(u, isSecret)];
-    changed ||= parts.some(Boolean);
-  }
+  const isSecret: IsSecret = async (v) => v !== '' && hashes.length > 0 && hashes.includes(await hash(v));
+  const parts = [await maskQuery(u, isSecret), await maskPath(u, isSecret), await maskFragment(u, isSecret)];
+  changed ||= parts.some(Boolean);
   return redact(changed ? u.toString() : url);
 }
 
-async function redactEntry(x: unknown, hashes: readonly string[], hash: Hash, redact: Redact): Promise<unknown> {
-  if (!x || typeof x !== 'object' || Array.isArray(x)) return x;
-  const r = { ...(x as Record<string, unknown>) };
-  if (typeof r.url === 'string') r.url = await redactSecretUrl(r.url, hashes, hash, redact);
-  for (const k of ['navigation', 'popup']) {
-    const sub = r[k] as { url?: unknown } | undefined;
-    if (sub && typeof sub.url === 'string')
-      r[k] = { ...sub, url: await redactSecretUrl(sub.url, hashes, hash, redact) };
-  }
-  return r;
-}
-
-export async function redactResultUrls(
-  result: unknown,
+/**
+ * One command's answer on its way to the agent: every string goes through sensitivePatterns (titles, dialog texts,
+ * options and frame names carried tokens past the page-side redaction), every `url` through redactSecretUrl.
+ */
+export async function redactResult(
+  v: unknown,
   hashes: readonly string[],
   hash: Hash,
   redact: Redact = same,
+  key = '',
 ): Promise<unknown> {
-  if (Array.isArray(result)) return Promise.all(result.map((x) => redactEntry(x, hashes, hash, redact)));
-  return redactEntry(result, hashes, hash, redact);
+  if (typeof v === 'string') return key === 'url' ? redactSecretUrl(v, hashes, hash, redact) : redact(v);
+  if (Array.isArray(v)) return Promise.all(v.map((x) => redactResult(x, hashes, hash, redact)));
+  if (!v || typeof v !== 'object') return v;
+  const entries = Object.entries(v).map(async ([k, x]) => [k, await redactResult(x, hashes, hash, redact, k)] as const);
+  return Object.fromEntries(await Promise.all(entries));
 }

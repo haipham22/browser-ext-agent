@@ -73,6 +73,8 @@ const fakeChrome = {
       cdp.push({ method, params });
       if (params.type === 'mouseWheel') scroll += Number(params.deltaX) + Number(params.deltaY);
       if (params.type === 'rawKeyDown') scroll += params.key === 'PageUp' ? -600 : 600;
+      if (method === 'Page.getFrameTree')
+        return Promise.resolve({ frameTree: { frame: { securityOrigin: blankOrigin } } });
       if (method !== 'Runtime.evaluate') return Promise.resolve({});
       if (String(params.expression).startsWith('JSON.stringify'))
         return Promise.resolve({ result: { value: '{"w":1000,"h":500}' } });
@@ -85,6 +87,9 @@ const fakeChrome = {
 
 // what Chrome answers when the tab shows its own error page, or the HTTP status of a loaded one
 let loaded: { error?: string; status?: number } = {};
+
+/** the origin CDP reports for an about:blank tab */
+let blankOrigin = '://';
 
 let route: (action: string, params?: Params) => Promise<unknown>;
 
@@ -108,6 +113,28 @@ beforeEach(() => {
 });
 
 describe('command routes', () => {
+  it('a window without an address of its own is judged by the site that opened it', async () => {
+    tabs = [{ id: 1, windowId: 1, active: true, url: 'about:blank' }];
+    blankOrigin = 'https://bank.example';
+    for (const action of ['eval_js', 'press', 'screenshot', 'snapshot'])
+      await expect(route(action, { expression: '1', key: 'Enter' })).rejects.toMatchObject({ code: 'DOMAIN_BLOCKED' });
+    blankOrigin = '://';
+    expect(await route('eval_js', { expression: '1' })).toEqual({ value: 'evaluated' });
+  });
+
+  it('wait_for url never names the address of a blocked page', async () => {
+    const waiting = route('wait_for', { state: 'url', url: 'secret-path', timeoutMs: 1000 });
+    tabs = [{ id: 1, windowId: 1, active: true, url: 'https://bank.example/secret-path' }];
+    const err = (await waiting.catch((e: unknown) => e)) as Error;
+    expect(err).toMatchObject({ code: 'DOMAIN_BLOCKED' });
+    expect(err.message).not.toContain('secret-path');
+  });
+
+  it('only web pages are opened', async () => {
+    for (const url of ['chrome://settings', 'view-source:chrome://extensions', 'blob:chrome-extension://x/y'])
+      await expect(route('navigate', { url })).rejects.toMatchObject({ code: 'INVALID_URL' });
+  });
+
   it('opens, selects, lists and closes tabs', async () => {
     expect(await route('tab_new', { url: 'https://c.example/' })).toMatchObject({ id: 9, url: 'https://c.example/' });
     expect(await route('tab_select', { tabId: 2 })).toEqual({ selected: 2 });

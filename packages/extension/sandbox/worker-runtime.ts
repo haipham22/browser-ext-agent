@@ -67,7 +67,7 @@ export const WORKER_SOURCE = String.raw`'use strict';
     return j.length <= max ? j : JSON.stringify(j.slice(0, max) + '… (cut at ' + max + ' chars of JSON)');
   }
 
-  async function run({ code, methods, sleepCap, max }) {
+  async function run({ code, methods, sleepCap, max, maxLogs }) {
     const browser = {};
     for (const name of methods) browser[name] = (p) => call(name, p);
     browser.snapshot = async (p) => {
@@ -83,7 +83,10 @@ export const WORKER_SOURCE = String.raw`'use strict';
     };
     browser.tabs = () => call('tabs', {});
     browser.sleep = (ms) => new Promise((r) => setTimeout(r, Math.min(Math.max(0, Number(ms) || 0), sleepCap)));
+    let logged = 0;
     const log = (...a) => {
+      // past the kept lines nothing is posted: a log in a tight loop flooded Chrome's main process
+      if (++logged > maxLogs) return;
       let line;
       try { line = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); } catch (e) { line = '(log value not serializable)'; }
       post({ type: 'log', line: String(line).slice(0, 500) });
@@ -115,6 +118,7 @@ export const WORKER_SOURCE = String.raw`'use strict';
     } catch (e) {
       out = { type: 'done', ok: false, error: describe(e) };
     }
+    if (logged > maxLogs) out.logsDropped = logged - maxLogs;
     post(out);
   }
 })();

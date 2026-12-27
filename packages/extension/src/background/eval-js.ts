@@ -29,7 +29,7 @@ type Evaluated = {
 export async function evalJs(tabId: number, expression: string, signal: AbortSignal): Promise<unknown> {
   const tab = await chrome.tabs.get(tabId);
   if (tab.url && isBlockedDomain(tab.url)) {
-    throw new PageError('DOMAIN_BLOCKED', tab.url);
+    throw new PageError('DOMAIN_BLOCKED', `tab ${tabId} is on a blocked domain`);
   }
   const target = { tabId };
   const started = Date.now();
