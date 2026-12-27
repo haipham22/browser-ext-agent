@@ -72,6 +72,20 @@ The server also sends a short, version-matched usage guide as MCP `instructions`
 | `browser_tab_list` / `browser_tab_new` / `browser_tab_select` / `browser_tab_close` | Tab management |
 | `browser_console_logs` | Captured console logs / exceptions per tab |
 
+### Saved scenarios
+
+A flow the agent got right once can be replayed by name instead of being worked out again.
+
+1. Ask the agent for the task as usual ("search the docs for X"). After a flow of 3+ actions succeeds, it asks
+   whether to save it and under what name — say yes and give a name. Changing values (the search term, a
+   recipient) become `{{param}}`s; passwords and codes are always params, never stored.
+2. Next time say "run search-docs with query = Y", or ask "what flows do I have saved?". The agent calls
+   `browser_scenario_list` / `browser_scenario_run`; each step targets elements by role and name, so a small page
+   change does not break it, and a step that fails stops the run with the step number.
+3. The side panel lists them under **Saved scenarios** with a Delete button. Tick **Sync with your Chrome
+   account** there to have them in every Chrome signed in to your Google account with sync on (off by default; a
+   flow over 8 KB stays in that browser and is marked so).
+
 With several MCP HTTP sessions on one browser, a tab belongs to the session that first changed it — others get `TAB_OWNED` until that session ends (reading stays allowed).
 
 A failed action says whether it could have reached the page: `[evidence: NOT_DISPATCHED]` (safe to retry) or `[evidence: DISPATCHED_UNCONFIRMED]` (look before repeating).

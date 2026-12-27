@@ -1,7 +1,6 @@
-import type { SavedScenario } from '@haipham22/browser-ext-agent-shared';
-
 import { STORAGE_KEYS, type ActivityEntry } from '../src/shared/types.js';
 import { STATUS_ICON, hhmmss, matches, toolName } from './sidepanel-format.js';
+import { initScenarios } from './sidepanel-scenarios.js';
 
 /**
  * Side panel: live view of every command the agent sent (D32). Reads the
@@ -100,35 +99,6 @@ function render(): void {
   emptyEl.style.display = shown.some((e) => e.kind === 'command') ? 'none' : '';
 }
 
-/** Saved scenarios (R8, D42): read from storage.local; delete goes through the SW store. */
-function renderScenarios(all: Record<string, SavedScenario> | undefined): void {
-  const items = Object.values(all ?? {}).sort((a, b) => a.name.localeCompare(b.name));
-  byId('scen-count').textContent = items.length ? `(${items.length})` : '';
-  byId('scen-empty').style.display = items.length ? 'none' : '';
-  byId<HTMLUListElement>('scen-list').replaceChildren(
-    ...items.map((s) => {
-      const li = el('li', 'scen');
-      const params = Object.keys(s.params);
-      const del = el('button', '', 'Delete');
-      del.title = `Delete scenario "${s.name}"`;
-      del.setAttribute('aria-label', del.title);
-      del.addEventListener('click', () => {
-        if (!confirm(`Delete saved scenario "${s.name}"?`)) return;
-        void chrome.runtime.sendMessage({ type: 'scenario_delete', name: s.name });
-        document.querySelector<HTMLElement>('#scenarios summary')?.focus(); // this button is about to go
-      });
-      const head = el('div', 'scen-head');
-      head.append(el('span', 'name', s.name), del);
-      const paramPart = params.length ? ` · ${params.join(', ')}` : '';
-      li.append(head);
-      if (s.description) li.append(el('span', 'desc', s.description));
-      li.append(el('span', 'meta', `${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}${paramPart}`));
-      li.title = s.description;
-      return li;
-    }),
-  );
-}
-
 function describeConnection(
   enabled: boolean,
   status: unknown,
@@ -184,11 +154,8 @@ async function init(): Promise<void> {
     }
     if (changes[STORAGE_KEYS.CONN_STATUS] || changes[STORAGE_KEYS.COMPAT_ISSUE]) void renderStatus();
   });
-  const saved = await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS);
-  renderScenarios(saved[STORAGE_KEYS.SCENARIOS] as Record<string, SavedScenario> | undefined);
+  await initScenarios();
   chrome.storage.local.onChanged.addListener((changes) => {
-    const sc = changes[STORAGE_KEYS.SCENARIOS];
-    if (sc) renderScenarios(sc.newValue as Record<string, SavedScenario> | undefined);
     if (changes[STORAGE_KEYS.ENABLED]) void renderStatus();
   });
   document.addEventListener('selectionchange', () => {

@@ -4,18 +4,29 @@ import { createScenarioStore, sha256Hex } from './scenario-store.js';
 import { createRunJournal } from './run-journal.js';
 import { compilePatterns } from '../content/redact.js';
 import { swState } from './sw-state.js';
+import { createScenarioSync } from './scenario-sync.js';
 
 /** Extension-side stores: saved scenarios, the run journal, hashes of values typed into secret fields. */
 
 // how many secret-field hashes are kept (session storage)
 export const MAX_SECRET_HASHES = 200;
 
+// D116: optional mirror of the saved scenarios in the Chrome account (chrome.storage.sync)
+export const scenarioSync = createScenarioSync({ local: chrome.storage.local, sync: chrome.storage.sync });
+
+const loadScenarios = async (): Promise<Record<string, SavedScenario>> =>
+  ((await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS] as
+    Record<string, SavedScenario> | undefined) ?? {};
+
 // saved scenarios (R8, D42): storage.local survives browser restarts
 export const scenarios = createScenarioStore({
-  load: async () =>
-    ((await chrome.storage.local.get(STORAGE_KEYS.SCENARIOS))[STORAGE_KEYS.SCENARIOS] as
-      Record<string, SavedScenario> | undefined) ?? {},
-  save: (all) => chrome.storage.local.set({ [STORAGE_KEYS.SCENARIOS]: all }),
+  load: loadScenarios,
+  save: async (all) => {
+    const before = await loadScenarios();
+    await chrome.storage.local.set({ [STORAGE_KEYS.SCENARIOS]: all });
+    // never fails the save: a sync problem is shown in the side panel
+    await scenarioSync.afterLocalSave(before, all);
+  },
   wasTypedIntoSecret: async (text) => (await secretHashes()).includes(await sha256Hex(text)),
   sensitivePatterns: () => compilePatterns(swState.secretConfig),
 });
