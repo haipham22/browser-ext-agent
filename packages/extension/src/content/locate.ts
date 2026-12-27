@@ -1,8 +1,9 @@
 import { targetSchema, type Target } from '@haipham22/browser-ext-agent-shared';
 
 import { accessibleName, ariaRole, isInteractive, isVisible, oneLine } from './a11y.js';
-import { redactClip } from './redact.js';
+import { redactClip, redactText } from './redact.js';
 import { registerRef, resolveRef } from './refs.js';
+import { SPLIT_PROBE_CHARS, splitSecret } from './snapshot-lines.js';
 import { makeViewPos } from './snapshot-scope.js';
 
 /**
@@ -65,6 +66,14 @@ function describeTarget(t: Target): string {
 
 /** A container is no control: its name is page text, read block by block. */
 const shownName = (el: Element): string => accessibleName(el, !isInteractive(el));
+
+/** Part of a secret split over elements: the snapshot prints only the redacted whole (R52). */
+function isSecretPiece(el: Element, patterns: RegExp[]): boolean {
+  if (isInteractive(el)) return false;
+  for (let a = el.parentElement; a && (a.textContent ?? '').length <= SPLIT_PROBE_CHARS; a = a.parentElement)
+    if (splitSecret(a, patterns)) return true;
+  return false;
+}
 
 function candidateLine(el: Element): string {
   const name = redactClip(shownName(el), 40);
@@ -157,10 +166,7 @@ export interface FoundElement {
 }
 
 /** Every match of a target (R15, D64) — `[]` when none; the agent picks, nothing is acted on. */
-export function findAll(
-  p: Record<string, unknown>,
-  redact: (s: string) => string,
-): { total: number; matches: FoundElement[] } {
+export function findAll(p: Record<string, unknown>, patterns: RegExp[]): { total: number; matches: FoundElement[] } {
   const parsed = targetSchema.safeParse(p.target);
   if (!parsed.success) throw new Error(`INVALID_PARAMS: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
   // visible first, by the same test click's pre-check uses — a hidden-first list is useless on link-heavy pages (dogfood)
@@ -182,7 +188,7 @@ export function findAll(
     return {
       ref: registerRef(el),
       role: ariaRole(el),
-      name: redact(shownName(el)).slice(0, 80),
+      name: isSecretPiece(el, patterns) ? '[REDACTED]' : redactText(shownName(el), patterns).slice(0, 80),
       rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
       visible: vis,
       inViewport: pos === 'in' || pos === 'covered',

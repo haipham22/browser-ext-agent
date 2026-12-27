@@ -61,7 +61,7 @@ export function handleAction(
         },
       );
     case 'find':
-      return findAll(p, (t) => redactText(t, patterns));
+      return findAll(p, patterns);
     case 'click':
       return clickElement(p);
     case 'click_coords':

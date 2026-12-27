@@ -29,7 +29,7 @@ beforeEach(() => {
 describe('dogfood round 2', () => {
   it('role "heading" finds h1-h6', () => {
     document.body.innerHTML = '<h1>Fixture shop</h1><h3>Other</h3>';
-    const r = findAll({ target: { role: 'heading', name: 'Fixture shop' } }, (s) => s);
+    const r = findAll({ target: { role: 'heading', name: 'Fixture shop' } }, []);
     expect(r.total).toBe(1);
   });
 

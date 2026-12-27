@@ -13,7 +13,15 @@ it('the default patterns are usable by the extension', () => {
 
 it('keys are hidden', () => {
   for (const key of [`sk-${run}`, `sk-proj-${run}-_x`, `sk-ant-api03-${run}-${run}`, `sk-or-v1-${run}`])
-    for (const text of [key, `a ${key} b`, `key=${key}`, `x-${key}`, `%c${key} color:red`, `Khoá${key}`])
+    for (const text of [
+      key,
+      `a ${key} b`,
+      `key=${key}`,
+      `x-${key}`,
+      `%c${key} color:red`,
+      `Khoá${key}`,
+      key.replace('sk-', 'sk- '),
+    ])
       expect(hidden(text), text).toBe(true);
   const aws = `AK${'IA'}Q3ZK7M2XW9P4LT5B`;
   for (const text of [aws, `${aws}body{font:16px}`, `Khoá${aws}Sao chép`, `ID${aws}`, `AK${'IA'}IOSFODNN7EXAMPLE`])
@@ -32,6 +40,11 @@ it('keys whose dashes leave no long run are hidden too', () => {
 it('ordinary hyphenated names are not', () => {
   for (const text of [
     'desk-Lamp-LED-E27-5W-USB-C-Trang',
+    'desk-SSD-M2NVMe-1TB-Samsung-980',
+    'disk-Samsung-T7Shield-2TB-USB3',
+    'ask-ChatGPT4o-for-recipes-and-more',
+    'risk-Q4FY2026-assessment-final-draft',
+    'a desk- or table-lamp',
     'sk-Telecom-Galaxy-A55-Chinh-Hang-128GB',
     'sk-proj-management-tool-2026',
     'sk-admin-guide-for-new-users-2026',

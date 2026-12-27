@@ -12,11 +12,12 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   blockedSelectors: [],
   sensitivePatterns: [
     // common tokens: OpenAI/Anthropic-style sk-, Bearer, AWS, Google API, JWT
-    // a key has a long unbroken run, a digit in it unless very long; "desk-lamp-..." and "sk-ao-khoac-...-2026" do not
-    'sk-[A-Za-z0-9_-]{0,60}?((?=[A-Za-z_]{0,30}[0-9])[A-Za-z0-9_]{16}|[A-Za-z0-9_]{24})[A-Za-z0-9_-]*',
+    // a key has a long unbroken run, a digit in it unless very long; "desk-lamp-..." and "sk-ao-khoac-...-2026" do not;
+    // the space is what console.log('sk-', rest) prints
+    'sk- ?[A-Za-z0-9_-]{0,60}?((?=[A-Za-z_]{0,30}[0-9])[A-Za-z0-9_]{16}|[A-Za-z0-9_]{24})[A-Za-z0-9_-]*',
     // a key may hold dashes that cut its runs short: a known prefix, or letters and digits mixed as no name has them
     'sk-(?:ant-[a-z]{3,10}[0-9]{2}|or-v1)-[A-Za-z0-9_-]{16,}',
-    'sk-(?=[A-Za-z0-9_-]{0,40}[a-z][A-Z0-9]{1,6}[a-z][A-Z]|[A-Za-z0-9_-]{0,40}[A-Z][a-z]{0,3}[0-9][A-Za-z])[A-Za-z0-9_-]{20,}',
+    '(?<![A-Za-z])sk-(?=[A-Za-z0-9_-]{0,40}[a-z][A-Z0-9]{1,6}[a-z][A-Z]|[A-Za-z0-9_-]{0,40}[A-Z][a-z]{0,3}[0-9][A-Za-z])[A-Za-z0-9_-]{20,}',
     String.raw`Bearer\s+[A-Za-z0-9._-]{15,}`,
     // page text can glue a key to the words around it; inside a capitals-only name (NAKIAMURA...) it needs two digits
     '(?<![A-Z0-9])AKIA[0-9A-Z]{16}|AKIA(?=[A-Z]{0,14}[0-9][A-Z]{0,13}[0-9])[0-9A-Z]{16}',
