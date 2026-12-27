@@ -27,7 +27,6 @@ Security release. Works with the store extension 0.5.0; most of the masking fixe
 
 * **security:** a mistake in the secret config stops the server instead of switching the block list off (`D123`, `D127`)
 * **security:** `blockedDomains` entries are read the way people write them: full URL, `*.`, accents, IPv6 (`D123`)
-* **security:** saved flows holding a card number or another typed secret are refused in more spellings (`D122`, `D126`)
 * **sessions:** stdio agents sharing one server no longer act on each other's tabs, and a tab is not left locked behind an older server (`D124`, `D128`)
 
 ## [extension 0.5.0] (2026-12-23)
