@@ -20,8 +20,21 @@ it('keys are hidden', () => {
     expect(hidden(text), text).toBe(true);
 });
 
+it('keys whose dashes leave no long run are hidden too', () => {
+  for (const rest of [
+    'ant-api03-bJGfvrtuJrpSfL_vFdYNw-E5jZBW3X2xBv',
+    'Kd-x7Rq_pLw-9TzVb-mNc4Yh-sJ2f',
+    'or-v1-abcdef-abcdef-abcdef',
+  ])
+    expect(hidden(`a sk-${rest} b`), rest).toBe(true);
+});
+
 it('ordinary hyphenated names are not', () => {
   for (const text of [
+    'desk-Lamp-LED-E27-5W-USB-C-Trang',
+    'sk-Telecom-Galaxy-A55-Chinh-Hang-128GB',
+    'sk-proj-management-tool-2026',
+    'sk-admin-guide-for-new-users-2026',
     'risk-assessment-and-management-policy',
     'task-force-planning-committee-2026',
     'desk-lamp-adjustable-with-usb-charging-port',
