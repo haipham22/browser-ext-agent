@@ -15,7 +15,7 @@ last_reviewed: "2026-12-28"
 
 ## 1. Next extension release
 
-Extension changes since the last store build (0.5.0): D115, D116, D120–D127, D129. Ship them with the next bump of
+Extension changes since the last store build (0.6.0): none. Ship them with the next bump of
 `packages/extension/public/manifest.json`, then reset this line to "none".
 
 ## 2. Backlog

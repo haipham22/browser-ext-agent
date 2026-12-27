@@ -1,3 +1,35 @@
+## [extension 0.6.0] (2026-12-28)
+
+Security release for the Chrome Web Store; no new permission. Update as soon as the store offers it. Works with server 0.6.0; use server 0.7.0 to get every fix.
+
+### 🚀 Features
+
+* **scenarios:** saved scenarios can follow your Chrome account, off until you switch it on in the side panel (`D116`)
+
+### 🐞 Bug Fixes
+
+* **security:** screenshots mask secret fields in every frame, dialog and closed shadow root, and give no picture when the page changes meanwhile (`D121`, `D126`)
+* **security:** a password field stays secret after "show password"; payment and one-time-code fields are recognised by name and label too (`D121`)
+* **security:** titles, dialogs, addresses, console lines and error texts are cleaned of secrets like the rest of an answer (`D120`)
+* **security:** the activity log and saved flows no longer keep typed secrets. A saved flow with literal text under a CSS selector is now refused: use a `{{param}}` or a role + name target (`D122`, `D126`)
+* **security:** the block list also covers blank, `blob:` and embedded pages, and an eval on a page that moved (`D123`, `D127`)
+* **sessions:** a tab stays with its agent until the session ends, and is free at once when the server goes away (`D124`, `D128`)
+* **script:** a script can no longer freeze Chrome with a flood of messages; `console` is not available in it, use `log()` (`D125`, `D129`)
+* **popup:** the background-tabs switch is greyed out while the agent is off (`D115`)
+
+## [0.7.0] (2026-12-28)
+
+Security release. Works with the store extension 0.5.0; most of the masking fixes are in extension 0.6.0.
+
+**Upgrade notes:** the file in `SECRET_CONFIG_PATH` is now checked strictly. A missing or broken file, an unknown key, an invalid pattern, or a `blockedDomains` entry that is not one host (an address range such as `10.0.0.0/8`, a list, a regex) stops the server at start, with the reason on stderr. Before, the server started without the block.
+
+### 🐞 Bug Fixes
+
+* **security:** a mistake in the secret config stops the server instead of switching the block list off (`D123`, `D127`)
+* **security:** `blockedDomains` entries are read the way people write them: full URL, `*.`, accents, IPv6 (`D123`)
+* **security:** saved flows holding a card number or another typed secret are refused in more spellings (`D122`, `D126`)
+* **sessions:** stdio agents sharing one server no longer act on each other's tabs, and a tab is not left locked behind an older server (`D124`, `D128`)
+
 ## [extension 0.5.0] (2026-12-23)
 
 Extension release for the Chrome Web Store. Adds the `offscreen` permission, used only to host the sandbox page of `browser_script`. Use it with server 0.6.0 or newer to get every feature below.
