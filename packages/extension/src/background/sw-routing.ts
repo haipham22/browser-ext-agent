@@ -3,6 +3,7 @@ import { STORAGE_KEYS } from '../shared/types.js';
 import { CancelledError } from './command-queue.js';
 import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
 import { getActiveTabId } from './page-tabs.js';
+import { TAB_CLOSED } from './page-navigation.js';
 import { PageError, front, redactSecrets, swState } from './sw-state.js';
 import { OFFSCREEN_PATH } from '../../sandbox/messages.js';
 import { cleanDeep, maskFieldValues } from './activity-log-secrets.js';
@@ -78,13 +79,17 @@ export async function withFollowUpSnapshot(
   const r = acted as { tabId?: unknown; openedTab?: unknown; tabClosed?: unknown };
   const reported = [r.openedTab, r.tabId].find((x): x is number => typeof x === 'number') ?? pin;
   let followUp: unknown;
+  let closed = {};
   try {
     const params = { ...snap, tabId: snap.tabId ?? reported, session: cmd.params?.session };
     followUp = await routeWithFocus({ id: `${cmd.id}-snapshot`, action: 'snapshot', params }, signal);
   } catch (e) {
-    followUp = { error: toCommandError(e).message };
+    const error = toCommandError(e);
+    followUp = { error: error.message };
+    // closed after the wait that follows an input, before this snapshot
+    if (error.code === 'TAB_NOT_FOUND' && reported === pin && r.openedTab === undefined) closed = TAB_CLOSED;
   }
-  return { ...acted, followUpSnapshot: followUp };
+  return { ...acted, ...closed, followUpSnapshot: followUp };
 }
 
 /** The result names the tab it acted on, so the server snapshots that tab and the agent knows which one it was. */

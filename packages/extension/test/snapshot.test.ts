@@ -309,6 +309,15 @@ describe('buildSnapshot (DOM)', () => {
     expect(res.outline).toContain('button "Copy"');
   });
 
+  it('D137: harmless neighbours do not add up to a secret; a card number over table cells still does', () => {
+    const patterns = [/sk-[A-Za-z0-9]{16,}/g, /4111 1111 1111 1111/g];
+    document.body.innerHTML = `<main><p>sk-learn</p><p>Order2026122700001</p><div><a>sk-SK</a><a>Facial0Treatment99</a></div></main>
+      <table><tr><td>4111</td><td>1111</td><td>1111</td><td>1111</td></tr></table>`;
+    const { outline } = buildSnapshot({ ...cfg, sensitivePatterns: patterns }, { scope: 'full' });
+    for (const t of ['sk-learn', 'Order2026122700001', 'sk-SK', 'Facial0Treatment99']) expect(outline).toContain(t);
+    expect(outline).not.toContain('4111');
+  });
+
   it('the default text of a textarea never names the element around it', () => {
     document.body.innerHTML = `<p>Note <textarea>MINE-1</textarea></p><ul><li><textarea>MINE-2</textarea></li></ul>
       <h2>Title <textarea>MINE-3</textarea></h2><div role="button">Go <textarea>MINE-4</textarea></div>

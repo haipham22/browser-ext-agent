@@ -146,6 +146,15 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     expect(document.getElementById('card')!.style.opacity).toBe('');
   });
 
+  it('D137: harmless neighbours stay in the picture, a key split over inline elements does not', () => {
+    document.body.innerHTML = `<main id="m"><p>sk-learn</p><p>Order2026122700001</p></main>
+      <div id="k"><b>sk-</b><code>abcdefghij12345</code></div>`;
+    prepareScreenshot([], [], [/sk-[A-Za-z0-9]{10,}/g]);
+    expect(document.getElementById('m')!.style.opacity).toBe('');
+    expect(document.getElementById('k')!.style.opacity).toBe('0');
+    finishScreenshot();
+  });
+
   it('dogfood r4: script text never masks its container; long paragraphs and input values are still masked', () => {
     document.body.innerHTML = `<h1 id="h">Order summary</h1><script type="application/json">{"k":"sk-abcdefghij12345"}</script>
       <p id="long">${'filler '.repeat(900)}<span>ok</span> key sk-abcdefghij12345 tail</p>

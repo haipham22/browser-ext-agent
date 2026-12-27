@@ -19,6 +19,13 @@ describe('R15 findAll', () => {
     });
   });
 
+  it('D137: two keys in neighbouring blocks are both redacted in the name of their container', () => {
+    const key = 'x7'.repeat(12);
+    document.body.innerHTML = `<div id="d"><p>Bearer ${key}</p><p>Bearer ${key}</p></div>`;
+    const redact = (s: string) => s.replace(/Bearer\s+\w+/g, '[redacted]');
+    expect(findAll({ target: { selector: '#d' } }, redact).matches[0]!.name).toBe('[redacted] [redacted]');
+  });
+
   it('lists every match with ref, rect, visibility; [] when none; names redacted', () => {
     document.body.innerHTML = `
       <button>Buy</button>

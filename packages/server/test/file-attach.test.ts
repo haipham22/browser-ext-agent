@@ -102,6 +102,8 @@ describe('staging mode (D53 inbox)', () => {
     expect(await unstageFiles(['a.png'], inbox)).toEqual({ removed: ['a.png'], missing: [] });
     expect(existsSync(join(inbox, 'a.png'))).toBe(false);
     expect(await unstageFiles(['a.png'], inbox)).toEqual({ removed: [], missing: ['a.png'] });
+    for (const p of ['file:///etc/hosts', 'a\0.png'])
+      await expect(unstageFiles([p], inbox)).rejects.toThrow('ATTACH_REFUSED');
   });
 
   it('unstageFiles refuses anything outside the inbox', async () => {

@@ -1,4 +1,5 @@
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
+import { oneGap, setApart } from './a11y.js';
 import { isFormField, isSensitiveInput, matchesBlockedSelector, redactText } from './redact.js';
 
 /**
@@ -70,11 +71,11 @@ function ownText(
     if (n.nodeType === Node.TEXT_NODE) {
       t += n.textContent ?? '';
       own ||= matches(n.textContent ?? '');
-    } else if (n instanceof Element && t.length <= MAX_TEXT_PROBE) t += text.get(n) ?? '';
+    } else if (n instanceof Element && t.length <= MAX_TEXT_PROBE) t += setApart(n, text.get(n) ?? '');
   }
   const after = generated(el, '::after');
   own ||= matches(after);
-  return { t: t + after, own };
+  return { t: oneGap(t + after), own };
 }
 
 /**

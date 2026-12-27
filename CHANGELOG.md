@@ -19,6 +19,7 @@ Security release for the Chrome Web Store; no new permission. Update as soon as 
 * **actions:** a click sent just as you switch tabs no longer lands on the other tab; a tab that closes meanwhile is reported as such (`D132`)
 * **actions:** a click that leads to a dead server is an error, not a successful navigation; a blocked pop-up says how to open it (`D62`)
 * **scenarios:** names may use letters of any language, and script calls are checked like single tool calls (`D134`)
+* **redaction:** ordinary texts standing next to each other are no longer blanked as one key (`D137`)
 * **popup:** an address that can never work is refused; typing a new address connects once, not twice
 * **side panel:** the focused row stays visible when moving up with the keyboard
 * **popup:** the background-tabs switch is greyed out while the agent is off (`D115`)

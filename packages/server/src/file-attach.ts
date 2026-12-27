@@ -131,6 +131,7 @@ export async function unstageFiles(
   const removed: string[] = [];
   const missing: string[] = [];
   for (const p of paths) {
+    if (/^file:|\0/i.test(p)) throw refused(`${JSON.stringify(p)}: pass a file name or a path`);
     const asked = isAbsolute(p) ? p : resolve(realDir, p);
     let real: string;
     try {

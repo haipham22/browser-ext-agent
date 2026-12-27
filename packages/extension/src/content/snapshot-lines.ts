@@ -1,5 +1,5 @@
 import { isBlockedUrl } from '@haipham22/browser-ext-agent-shared';
-import { accessibleName, ariaRole, oneLine, pageText } from './a11y.js';
+import { accessibleName, ariaRole, oneLine, pageText, probeText } from './a11y.js';
 import {
   isFormField,
   isSensitiveInput,
@@ -89,12 +89,14 @@ export const SPLIT_PROBE_CHARS = 2000;
  * a card number in four <b>s — printed its pieces on child lines, the secret readable across them.
  */
 export function splitSecret(el: Element, patterns: RegExp[]): boolean {
-  const t = pageText(el);
+  // a container is caught on a smaller element: do not walk the whole page once per ancestor
+  if ((el.textContent ?? '').length > SPLIT_PROBE_CHARS) return false;
+  const t = probeText(el);
   const matches = (s: string): boolean => s.trim() !== '' && redactText(s, patterns) !== s;
-  if (t.length > SPLIT_PROBE_CHARS || !matches(t)) return false;
+  if (!matches(t)) return false;
   for (const n of el.childNodes) {
     if (n.nodeType === Node.TEXT_NODE && matches(n.textContent ?? '')) return false;
-    if (n instanceof Element && matches(pageText(n))) return false;
+    if (n instanceof Element && matches(probeText(n))) return false;
   }
   return true;
 }

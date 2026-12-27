@@ -23,6 +23,9 @@ export function maskCode(code: string): string {
   return code.replace(CODE_FIELD_LITERAL, `$1$2${TYPED_MASK}$2`);
 }
 
+/** `[value="…"]` in a selector is a guess at what a field holds */
+const VALUE_SELECTOR = /(\[\s*value\s*[~|^$*]?=\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]\s]+)/gi;
+
 const ONE_CHARACTER = /^(shift\+)?\S$/iu;
 
 function maskStep(step: unknown): unknown {
@@ -35,6 +38,9 @@ function maskStep(step: unknown): unknown {
 
 export function maskFieldValues(action: string, p: Params): Params {
   const out = { ...p };
+  const target = out.target as Params | undefined;
+  if (typeof target?.selector === 'string')
+    out.target = { ...target, selector: target.selector.replace(VALUE_SELECTOR, `$1${TYPED_MASK}`) };
   if (action === 'wait_for' && out.value != null) out.value = TYPED_MASK;
   if (action === 'handle_dialog' && out.promptText != null) out.promptText = TYPED_MASK;
   if (action === 'press' && typeof out.key === 'string' && ONE_CHARACTER.test(out.key)) out.key = TYPED_MASK;

@@ -57,8 +57,11 @@ function labelText(label: HTMLLabelElement): string {
   return oneLine(out);
 }
 
-/** Accessible name, simplified: aria-label > aria-labelledby > label > placeholder/value > text > title. */
-export function accessibleName(el: Element): string {
+/**
+ * Accessible name, simplified: aria-label > aria-labelledby > label > placeholder/value > text > title.
+ * apart: the text of a container keeps a space between its blocks, so two keys in a row are both recognised (D137).
+ */
+export function accessibleName(el: Element, apart = false): string {
   const aria = oneLine(el.getAttribute('aria-label') ?? '');
   if (aria) return aria;
   const labelledby = el.getAttribute('aria-labelledby');
@@ -87,23 +90,30 @@ export function accessibleName(el: Element): string {
   }
   // a landmark/container named by its whole text reads as one run-together string ("Navigation MenuSign in…", R34)
   if (CONTAINER_ROLES.has(ariaRole(el))) return '';
-  return oneLine(flatText(el)) || oneLine(el.getAttribute('title') ?? '') || iconName(el);
+  return oneLine(flatText(el, apart)) || oneLine(el.getAttribute('title') ?? '') || iconName(el);
 }
 
 /**
  * textContent, but a <slot> reads as what the page put in it (MDN's buttons are labelled by a slotted span) and
  * aria-hidden parts are left out: an icon font's ligature is no part of the name ("shopping_cart Checkout").
  */
-function flatText(n: Node | null): string {
+function flatText(n: Node | null, apart = false): string {
   if (!n || n instanceof Comment || n instanceof HTMLTextAreaElement) return '';
-  if (!(n instanceof Element) || !(n instanceof HTMLSlotElement || n.querySelector(`slot, textarea, ${ARIA_HIDDEN}`)))
+  if (
+    !(n instanceof Element) ||
+    !(n instanceof HTMLSlotElement || n.querySelector(`slot, textarea, ${ARIA_HIDDEN}${apart ? `, ${APART}` : ''}`))
+  )
     return n.textContent ?? '';
   const assigned = n instanceof HTMLSlotElement ? n.assignedNodes({ flatten: true }) : [];
   return Array.from(assigned.length ? assigned : n.childNodes)
     .filter((c) => !isAriaHidden(c))
-    .map(flatText)
+    .map((c) => (apart && c instanceof Element ? setApart(c, flatText(c, true)) : flatText(c)))
     .join('');
 }
+
+/** Elements that stand apart on the page. Inline ones (span, b, code) and <br> are left out: they can split one word. */
+const APART =
+  'p,div,li,ul,ol,dl,dt,dd,table,tr,td,th,caption,h1,h2,h3,h4,h5,h6,section,article,header,footer,nav,main,aside,form,fieldset,legend,figure,figcaption,blockquote,pre,hr,details,summary,dialog,a,button,label,select,option';
 
 /** textContent without what stands in a <textarea>: its default text is the user's input, never page text. */
 export function pageText(el: Element): string {
@@ -112,6 +122,20 @@ export function pageText(el: Element): string {
   return Array.from(el.childNodes)
     .map((n) => (n instanceof Element ? pageText(n) : n.nodeType === Node.TEXT_NODE ? (n.textContent ?? '') : ''))
     .join('');
+}
+
+/** An element's text as its neighbours see it when secrets split over elements are looked for (D137). */
+export const setApart = (el: Element, text: string): string => (el.matches(APART) ? ` ${text} ` : text);
+export const oneGap = (text: string): string => text.replaceAll(/ {2,}/g, ' ');
+
+/** pageText with a space between neighbours that stand apart: `sk-learn` next to an order code is no key (D137). */
+export function probeText(el: Element): string {
+  if (!el.querySelector(APART)) return pageText(el);
+  const parts = Array.from(el.childNodes).map((n) => {
+    if (n instanceof Element) return setApart(n, probeText(n));
+    return n.nodeType === Node.TEXT_NODE ? (n.textContent ?? '') : '';
+  });
+  return oneGap(parts.join(''));
 }
 
 const CONTAINER_ROLES: ReadonlySet<string> = new Set([

@@ -107,6 +107,11 @@ export async function navigate(
       `tab ${id} still shows the previous page after 15s — a dialog may be open in it, or the server does not answer`,
     );
   }
+  if (/^chrome-extension:/i.test(done.url ?? ''))
+    throw new PageError(
+      'NAVIGATION_FAILED',
+      `the address led to an extension page, which cannot be opened this way; tab ${id} stays there`,
+    );
   const status = await httpError(id);
   return { tabId: done.id, title: done.title, url: done.url, ...(status ? { httpStatus: status } : {}) };
 }
@@ -209,6 +214,11 @@ export interface InputOutcome {
   openedTabs?: number[];
 }
 
+export const TAB_CLOSED = {
+  tabClosed: true,
+  note: '[evidence: DISPATCHED_UNCONFIRMED] the tab closed right after the input: whether the page finished (a form sent, an order placed) is not known — check before relying on it or repeating it',
+} as const;
+
 /** Tabs that still exist and show a page (not a browser or extension page), and which of them is in front. */
 async function pagesAmong(ids: number[]): Promise<Array<{ id: number; active: boolean }>> {
   const found = await Promise.all(ids.map((id) => chrome.tabs.get(id).catch(() => null)));
@@ -237,9 +247,7 @@ export async function withInputOutcome<T extends object>(
       await openDialogs.race(tabId, () => waitNavSettle(tabId, signal));
     } catch (e) {
       if (!(e instanceof Error && NO_TAB.test(e.message))) throw e;
-      outcome.tabClosed = true;
-      outcome.note =
-        '[evidence: DISPATCHED_UNCONFIRMED] the tab closed right after the input: whether the page finished (a form sent, an order placed) is not known — check before relying on it or repeating it';
+      Object.assign(outcome, TAB_CLOSED);
     }
     const pages = await pagesAmong(watch.opened);
     if (pages.length > 0) outcome.openedTab = (pages.find((p) => p.active) ?? pages.at(-1)!).id;

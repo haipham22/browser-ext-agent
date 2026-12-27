@@ -63,8 +63,11 @@ function describeTarget(t: Target): string {
   return JSON.stringify(t);
 }
 
+/** A container is no control: its name is page text, read block by block. */
+const shownName = (el: Element): string => accessibleName(el, !isInteractive(el));
+
 function candidateLine(el: Element): string {
-  const name = redactClip(accessibleName(el), 40);
+  const name = redactClip(shownName(el), 40);
   const suffix = name ? ` "${name}"` : '';
   return `[ref=${registerRef(el)}] ${ariaRole(el)}${suffix}`;
 }
@@ -179,7 +182,7 @@ export function findAll(
     return {
       ref: registerRef(el),
       role: ariaRole(el),
-      name: redact(accessibleName(el)).slice(0, 80),
+      name: redact(shownName(el)).slice(0, 80),
       rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
       visible: vis,
       inViewport: pos === 'in' || pos === 'covered',

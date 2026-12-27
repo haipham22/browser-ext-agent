@@ -421,6 +421,19 @@ describe('sw-routing: per-command plumbing of the service worker', () => {
     )) as { clicked: string; followUpSnapshot?: { error?: string } };
     expect(broken.clicked).toBe('e1');
     expect(broken.followUpSnapshot?.error).toBeTruthy();
+    // the tab it acted on is gone: the click counts as sent, its outcome is unknown
+    const gone = await r.withFollowUpSnapshot(
+      { id: 'c', action: 'click', params: {} },
+      { clicked: 'e1', tabId: 99 },
+      {},
+      99,
+      new AbortController().signal,
+    );
+    expect(gone).toMatchObject({
+      clicked: 'e1',
+      tabClosed: true,
+      note: expect.stringContaining('UNCONFIRMED') as string,
+    });
     expect(
       await r.withFollowUpSnapshot(
         { id: 'c', action: 'click', params: {} },

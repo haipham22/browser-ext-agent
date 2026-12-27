@@ -42,6 +42,14 @@ describe('what the activity log stores of a command', () => {
     expect(await stored('press', { key: 'Control+a' })).toBe('{"key":"Control+a"}');
   });
 
+  it('masks a guessed field value in a selector', async () => {
+    for (const v of ['"Pw-9"', "'Pw-9'", 'Pw-9'])
+      expect(await stored('find', { target: { selector: `#a input[value^=${v}] + b` } })).toBe(
+        '{"target":{"selector":"#a input[value^=•••] + b"}}',
+      );
+    expect(await stored('click', { target: { selector: '[data-value="7"]' } })).toContain('7');
+  });
+
   it('masks typed text in saved steps and in script code, and keeps the targets readable', async () => {
     const type = { action: 'type', params: { target: { text: 'Login' }, text: 'Pw-9' } };
     const saved = await stored('scenario_save', { scenario: { name: 'x', steps: [type] } });
