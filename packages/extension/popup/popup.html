@@ -156,6 +156,13 @@
         background: var(--knob);
         border-radius: 2px;
       }
+      .switch-row:has(input:disabled) {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .switch input:disabled {
+        cursor: not-allowed;
+      }
       .switch input:checked + .slider {
         background: var(--ok);
       }

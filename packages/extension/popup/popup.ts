@@ -9,6 +9,8 @@ const el = (id: string): HTMLElement => document.getElementById(id) as HTMLEleme
 
 function render(enabled: boolean, connStatus: string | undefined, compatIssue?: string): void {
   (el('enabled') as HTMLInputElement).checked = enabled;
+  // nothing acts while the agent is off: the sub-option is moot, its saved value is kept for the next switch-on
+  (el('background-tabs') as HTMLInputElement).disabled = !enabled;
   const status = el('status');
   const { dot: dotCls, text } = statusView(enabled, connStatus, compatIssue);
   status.innerHTML = `<span class="dot ${dotCls}"></span>`;
