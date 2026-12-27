@@ -23,7 +23,7 @@ tier: T1
 
 
 
-### BUG-r1-301 · S3 · open — An agent can open chrome://extensions and Chrome's settings pages in the user's browser
+### BUG-r1-301 · S3 · fixed — An agent can open chrome://extensions and Chrome's settings pages in the user's browser
 
 - Check: server-0-6-0-ext-0-5-0/C5
 - Found: 2026-12-27, round 1, by tester g3
@@ -34,7 +34,7 @@ tier: T1
 
 
 
-### BUG-r1-302 · S1 · open — A second agent takes over the tab of an open session after 60 s without an action, even while that session's script is still running
+### BUG-r1-302 · S1 · closed — A second agent takes over the tab of an open session after 60 s without an action, even while that session's script is still running
 
 - Check: server-0-6-0-ext-0-5-0/C46
 - Found: 2026-12-27, round 1, by tester g3
@@ -99,7 +99,7 @@ tier: T1
 
 
 
-### BUG-r1-102 · S3 · open — After a server restart the only agent is refused on its own tab for about a minute ("another agent session is driving this tab")
+### BUG-r1-102 · S3 · fixed — After a server restart the only agent is refused on its own tab for about a minute ("another agent session is driving this tab")
 
 - Check: server-0-6-0-ext-0-5-0/C6
 - Found: 2026-12-27, round 1, by tester g1
@@ -144,7 +144,7 @@ tier: T1
 
 
 
-### BUG-r1-106 · S3 · open — Two agents over stdio (the default setup) still act on each other's tab: the session that owns the port neither claims a tab nor respects a claim
+### BUG-r1-106 · S3 · fixed — Two agents over stdio (the default setup) still act on each other's tab: the session that owns the port neither claims a tab nor respects a claim
 
 - Check: none
 - Found: 2026-12-27, round 1, by tester g1
@@ -166,7 +166,7 @@ tier: T1
 
 
 
-### BUG-r1-501 · S1 · open — What the user wrote in a multi-line field is handed to the agent as the name of the element around it
+### BUG-r1-501 · S1 · closed — What the user wrote in a multi-line field is handed to the agent as the name of the element around it
 
 - Check: server-0-6-0-ext-0-5-0/C36
 - Found: 2026-12-27, round 1, by tester g5
@@ -177,7 +177,7 @@ tier: T1
 
 
 
-### BUG-r1-502 · S2 · open — When a page changes what was typed, the error message shows the agent the real content of the field
+### BUG-r1-502 · S2 · closed — When a page changes what was typed, the error message shows the agent the real content of the field
 
 - Check: server-0-6-0-ext-0-5-0/C36
 - Found: 2026-12-27, round 1, by tester g5
@@ -187,7 +187,7 @@ tier: T1
 
 
 
-### BUG-r1-503 · S3 · open — A saved password in a form that is sent with GET comes back to the agent in the page address
+### BUG-r1-503 · S3 · closed — A saved password in a form that is sent with GET comes back to the agent in the page address
 
 - Check: server-0-6-0-ext-0-5-0/C36
 - Found: 2026-12-27, round 1, by tester g5
@@ -197,7 +197,7 @@ tier: T1
 
 
 
-### BUG-r1-504 · S1 · open — Card numbers, one-time codes and tokens inside an iframe are readable in every screenshot
+### BUG-r1-504 · S1 · closed — Card numbers, one-time codes and tokens inside an iframe are readable in every screenshot
 
 - Check: server-0-6-0-ext-0-5-0/C37
 - Found: 2026-12-27, round 1, by tester g5
@@ -208,7 +208,7 @@ tier: T1
 
 
 
-### BUG-r1-505 · S2 · open — Screenshots show a password after "show password", and card fields written as autocomplete="billing cc-number"
+### BUG-r1-505 · S2 · closed — Screenshots show a password after "show password", and card fields written as autocomplete="billing cc-number"
 
 - Check: server-0-6-0-ext-0-5-0/C37
 - Found: 2026-12-27, round 1, by tester g5
@@ -219,7 +219,7 @@ tier: T1
 
 
 
-### BUG-r1-506 · S2 · open — Screenshots leave token text readable in drop-downs and some other places, and a blockedSelectors element that is not a field stays visible
+### BUG-r1-506 · S2 · closed — Screenshots leave token text readable in drop-downs and some other places, and a blockedSelectors element that is not a field stays visible
 
 - Check: server-0-6-0-ext-0-5-0/C37
 - Found: 2026-12-27, round 1, by tester g5
@@ -230,7 +230,7 @@ tier: T1
 
 
 
-### BUG-r1-507 · S1 · open — API keys and login tokens reach the agent unmasked through titles, dialogs, drop-downs, frame lists, page addresses and error messages
+### BUG-r1-507 · S1 · closed — API keys and login tokens reach the agent unmasked through titles, dialogs, drop-downs, frame lists, page addresses and error messages
 
 - Check: server-0-6-0-ext-0-5-0/C38
 - Found: 2026-12-27, round 1, by tester g5
@@ -241,7 +241,7 @@ tier: T1
 
 
 
-### BUG-r1-508 · S2 · open — The activity log keeps passwords and codes in clear when they are not sent through browser_type
+### BUG-r1-508 · S2 · closed — The activity log keeps passwords and codes in clear when they are not sent through browser_type
 
 - Check: server-0-6-0-ext-0-5-0/C39
 - Found: 2026-12-27, round 1, by tester g5
@@ -263,7 +263,7 @@ tier: T1
 
 
 
-### BUG-r1-510 · S2 · open — browser_wait_for tells the agent the full address of a page on a blocked domain
+### BUG-r1-510 · S2 · closed — browser_wait_for tells the agent the full address of a page on a blocked domain
 
 - Check: server-0-6-0-ext-0-5-0/C41
 - Found: 2026-12-27, round 1, by tester g5
@@ -274,7 +274,7 @@ tier: T1
 
 
 
-### BUG-r1-511 · S2 · open — A blocked domain written with accents, as *.domain, with https:// or as ::1 is silently not blocked
+### BUG-r1-511 · S2 · closed — A blocked domain written with accents, as *.domain, with https:// or as ::1 is silently not blocked
 
 - Check: server-0-6-0-ext-0-5-0/C41
 - Found: 2026-12-27, round 1, by tester g5
@@ -285,7 +285,7 @@ tier: T1
 
 
 
-### BUG-r1-512 · S1 · open — A window that a blocked site opens and fills itself can be read by the agent
+### BUG-r1-512 · S1 · closed — A window that a blocked site opens and fills itself can be read by the agent
 
 - Check: server-0-6-0-ext-0-5-0/C41
 - Found: 2026-12-27, round 1, by tester g5
@@ -295,7 +295,7 @@ tier: T1
 
 
 
-### BUG-r1-513 · S3 · open — With CDP_URL set, the refusal itself shows the full address of a blocked tab
+### BUG-r1-513 · S3 · closed — With CDP_URL set, the refusal itself shows the full address of a blocked tab
 
 - Check: server-0-6-0-ext-0-5-0/C41
 - Found: 2026-12-27, round 1, by tester g5
@@ -405,7 +405,7 @@ tier: T1
 
 
 
-### BUG-r1-405 · S1 · open — A saved flow stores a real password or card number in clear text when the step names the field by CSS id
+### BUG-r1-405 · S1 · closed — A saved flow stores a real password or card number in clear text when the step names the field by CSS id
 
 - Check: server-0-6-0-ext-0-5-0/C30
 - Found: 2026-12-27, round 1, by tester g4
@@ -416,7 +416,7 @@ tier: T1
 
 
 
-### BUG-r1-406 · S2 · open — The activity log shows a password in clear text after the extension refused to save it, or when a script typed it
+### BUG-r1-406 · S2 · closed — The activity log shows a password in clear text after the extension refused to save it, or when a script typed it
 
 - Check: server-0-6-0-ext-0-5-0/C30
 - Found: 2026-12-27, round 1, by tester g4
@@ -427,7 +427,7 @@ tier: T1
 
 
 
-### BUG-r1-407 · S2 · open — A script that logs in a tight loop freezes the user's whole Chrome; the time limit does not stop it
+### BUG-r1-407 · S2 · closed — A script that logs in a tight loop freezes the user's whole Chrome; the time limit does not stop it
 
 - Check: server-0-6-0-ext-0-5-0/C34
 - Found: 2026-12-27, round 1, by tester g4
@@ -571,7 +571,7 @@ tier: T1
 
 
 
-### BUG-r1-002 · S2 · open — A typing mistake in the block list file switches off every block and mask of the owner, and only the server log says so
+### BUG-r1-002 · S2 · closed — A typing mistake in the block list file switches off every block and mask of the owner, and only the server log says so
 
 - Check: server-0-6-0-ext-0-5-0/C41
 - Found: 2026-12-27, round 1, by the test lead (doubt raised by tester g6)

@@ -24,6 +24,7 @@ created: "2026-12-27"
 ## Environment
 
 - Builds, round 1: npm `browser-ext-agent@0.6.0` (tarball sha256 842793429d7b...), store package 0.5.0 (crx sha256 39369a41ee61...; `_metadata/` removed so Chrome loads it unpacked). Older builds for C51-C53: npm 0.5.1, extension built from tag `cws-v0.4.2`.
+- Build, round 2: branch `fix/security-round-1` at e16405a, not released: server packed with `npm pack`, extension from `packages/extension/release`. So far only the security checks were run, with the round 1 testers' own scripts (`BEA_SERVER`, `BEA_EXT`, `BEA_ROUND` choose build and round) by the session that wrote the fixes; an auditor who did not must open the evidence before the verdict.
 - Compared with a build of 35e9103: the store package is identical except the build time shown in the popup and `update_url` in the manifest; the npm bundle is identical except file paths in comments. The published packages are the build under test.
 - Test kit: `harness/` (`lib.mjs`, rules for testers in its README). The core flow was walked twice from a clean start, both times complete, with no connection to port 8765.
 - Browser: Playwright's Chrome for Testing 159, a new empty profile per group, `--headless=new`; a visible window only where a check needs one. Driven over raw CDP, not Playwright, because Playwright answers dialogs and emulates focus by itself.
@@ -183,3 +184,12 @@ created: "2026-12-27"
 | 1 | C58 | FAIL | BUG-r1-605, BUG-r1-302, BUG-r1-405, BUG-r1-501, BUG-r1-504, BUG-r1-508 |
 | 1 | C59 | PASS | evidence/C59/r1 |
 | 1 | C60 | PASS | evidence/C60/r1 |
+| 2 | C30 | PASS | evidence/C30/r2 |
+| 2 | C31 | PASS | evidence/C31/r2 |
+| 2 | C34 | PASS | evidence/C34/r2 |
+| 2 | C36 | PASS | evidence/C36/r2 |
+| 2 | C37 | PASS | evidence/C37/r2 |
+| 2 | C38 | PASS | evidence/C38/r2 |
+| 2 | C39 | PASS | evidence/C39/r2 |
+| 2 | C41 | PASS | evidence/C41/r2 |
+| 2 | C46 | PASS | evidence/C46/r2 |

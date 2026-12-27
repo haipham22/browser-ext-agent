@@ -8,9 +8,9 @@ import path from 'node:path';
 export const KIT = '/tmp/bea-v';
 export const EVIDENCE = path.resolve(import.meta.dirname, '../evidence');
 const CHROME = `${process.env.HOME}/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`;
-export const SERVER = `${KIT}/pkg060/package/packages/server/bin/mcp.js`;
+export const SERVER = process.env.BEA_SERVER ?? `${KIT}/pkg060/package/packages/server/bin/mcp.js`;
 export const SERVER_051 = `${KIT}/pkg051/package/packages/server/bin/mcp.js`;
-export const EXT = `${KIT}/ext050`;
+export const EXT = process.env.BEA_EXT ?? `${KIT}/ext050`;
 export const EXT_042 = `${KIT}/src-042/packages/extension/release`;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,7 +24,7 @@ function port(n) {
 }
 
 /** Write one evidence file: evidence/<check>/r1/<name>. Objects become JSON. */
-export function save(check, name, data, round = 1) {
+export function save(check, name, data, round = Number(process.env.BEA_ROUND ?? 1)) {
   const dir = path.join(EVIDENCE, check, `r${round}`);
   fs.mkdirSync(dir, { recursive: true });
   const body = Buffer.isBuffer(data) || typeof data === 'string' ? data : JSON.stringify(data, null, 2);
@@ -227,8 +227,9 @@ export async function startChrome(group, { cdpPort, serverPort, ext = EXT, heade
       const p = await b.popup();
       await p.fill('#server-url', url);
       await p.fill('#ext-token', token);
-      if (background !== undefined && (await p.eval(`document.querySelector('#background-tabs').checked`)) !== background) await p.click('label[for=background-tabs]');
       if (!(await p.eval(`document.querySelector('#enabled').checked`))) await p.click('label[for=enabled]');
+      // after the switch: the toggle is greyed out while the agent is off (D115)
+      if (background !== undefined && (await p.eval(`document.querySelector('#background-tabs').checked`)) !== background) await p.click('label[for=background-tabs]');
       await sleep(1500);
       const status = await p.eval(`document.querySelector('#status').innerText`);
       await p.closeTab();
