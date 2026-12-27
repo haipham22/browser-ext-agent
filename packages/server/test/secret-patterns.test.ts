@@ -37,6 +37,10 @@ it('keys whose dashes leave no long run are hidden too', () => {
     expect(hidden(`a sk-${rest} b`), rest).toBe(true);
 });
 
+it('keys split over two console arguments are hidden', () => {
+  for (const head of ['sk-', 'sk-ant-api03-', 'sk-proj-']) expect(hidden(`${head} ${run}`), head).toBe(true);
+});
+
 it('ordinary hyphenated names are not', () => {
   for (const text of [
     'desk-Lamp-LED-E27-5W-USB-C-Trang',
@@ -45,6 +49,11 @@ it('ordinary hyphenated names are not', () => {
     'ask-ChatGPT4o-for-recipes-and-more',
     'risk-Q4FY2026-assessment-final-draft',
     'a desk- or table-lamp',
+    'task-507f1f77bcf86cd799439011',
+    'Task-20261228T061316Z',
+    'disk-WDC_WD40EFAX_68JH4N1',
+    'flask-SQLAlchemy2MigrationGuide',
+    'disk- pvc_data_postgres_primary_0',
     'sk-Telecom-Galaxy-A55-Chinh-Hang-128GB',
     'sk-proj-management-tool-2026',
     'sk-admin-guide-for-new-users-2026',
