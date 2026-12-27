@@ -25,6 +25,11 @@ afterEach(() => {
 const load = (...args: string[]) => loadConfig(['node', 'mcp.js', ...args], { tokenFile });
 
 describe('normalizeArgs', () => {
+  it('a bad port is named as it was typed', () => {
+    for (const p of ['abc', '99999', '0', '1.5'])
+      expect(() => loadConfig(['node', 'mcp', '--port', p])).toThrow(`bad port: "${p}"`);
+  });
+
   it('bare --token becomes auto, a real value is kept even if it starts with -', () => {
     expect(normalizeArgs(['--token'])).toEqual(['--token', 'auto']);
     expect(normalizeArgs(['--token', '--http'])).toEqual(['--token', 'auto', '--http']);

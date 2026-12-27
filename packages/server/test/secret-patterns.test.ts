@@ -1,0 +1,36 @@
+import { expect, it } from 'vitest';
+
+import { patternIssue } from '@haipham22/browser-ext-agent-shared';
+
+import { DEFAULT_SECRET_CONFIG } from '../src/secret-config.js';
+
+const hidden = (text: string): boolean => DEFAULT_SECRET_CONFIG.sensitivePatterns.some((p) => new RegExp(p).test(text));
+const run = 'Ab3dEf6hIj9lMn2pQr5tUv8x';
+
+it('the default patterns are usable by the extension', () => {
+  expect(DEFAULT_SECRET_CONFIG.sensitivePatterns.map(patternIssue).filter(Boolean)).toEqual([]);
+});
+
+it('keys are hidden', () => {
+  for (const key of [`sk-${run}`, `sk-proj-${run}-_x`, `sk-ant-api03-${run}-${run}`, `sk-or-v1-${run}`])
+    for (const text of [key, `a ${key} b`, `key=${key}`, `x-${key}`]) expect(hidden(text), text).toBe(true);
+  expect(hidden(`AK${'IA'}IOSFODNN7EXAMPLE`)).toBe(true);
+});
+
+it('ordinary hyphenated names are not', () => {
+  for (const text of [
+    'risk-assessment-and-management-policy',
+    'task-force-planning-committee-2026',
+    'desk-lamp-adjustable-with-usb-charging-port',
+    'sk-ao-khoac-nam-mua-dong-2026',
+    'sk-telecom-galaxy-a55-chinh-hang-128gb',
+    'NAKIAMURAELECTRONICS2026',
+  ])
+    expect(hidden(text), text).toBe(false);
+});
+
+it('a hostile page text cannot make them slow', () => {
+  const t = performance.now();
+  for (const text of ['sk-'.repeat(33_000), `sk-${'a'.repeat(100_000)}`, `sk-${'a-'.repeat(50_000)}`]) hidden(text);
+  expect(performance.now() - t).toBeLessThan(1000);
+});

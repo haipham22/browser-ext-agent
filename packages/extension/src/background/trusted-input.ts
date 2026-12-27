@@ -44,7 +44,7 @@ async function sendKey(tabId: number, k: ReturnType<typeof parseKeyCombo>, signa
       nativeVirtualKeyCode: k.keyCode,
     };
     const send = (params: Record<string, unknown>): Promise<unknown> =>
-      openDialogs.guard(tabId, chrome.debugger.sendCommand({ tabId }, CDP_KEY, { ...base, ...params }));
+      openDialogs.race(tabId, () => chrome.debugger.sendCommand({ tabId }, CDP_KEY, { ...base, ...params }));
     await send(k.text ? { type: 'keyDown', text: k.text, unmodifiedText: k.text } : { type: 'rawKeyDown' });
     await send({ type: 'keyUp' });
   } finally {
@@ -113,8 +113,7 @@ async function clickAtElement(
         touchPoints: [{ x: coords.x, y: coords.y }],
       });
       if ((await addressOf(tabId)) !== address) throw replacedMidClick();
-      await openDialogs.guard(
-        tabId,
+      await openDialogs.race(tabId, () =>
         chrome.debugger.sendCommand(target, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
       );
     } else {
@@ -133,8 +132,7 @@ async function clickAtElement(
       // R49: replaced in the ms between the check and the press — it may have landed on the new page; no release
       if ((await addressOf(tabId)) !== address) throw replacedMidClick();
       // the release runs the page's click handler — an unarmed dialog blocks it
-      await openDialogs.guard(
-        tabId,
+      await openDialogs.race(tabId, () =>
         chrome.debugger.sendCommand(target, CDP_MOUSE, {
           type: 'mouseReleased',
           x: coords.x,
@@ -213,7 +211,13 @@ export async function trustedScroll(
       await turnWheel(target, sideways ? delta : 0, sideways ? 0 : delta);
     }
     await new Promise((r) => setTimeout(r, 150));
-    const after = await readScroll(target, axis);
+    let after = await readScroll(target, axis);
+    // a key scrolls smoothly: read until the page stands still
+    for (let last = NaN, i = 0; method === 'key' && after !== last && i < 20; i++) {
+      last = after;
+      await new Promise((r) => setTimeout(r, 60));
+      after = await readScroll(target, axis);
+    }
     const moved = after !== before;
     const note =
       'the page did not move; a scrollable area at the centre of the viewport may have — pass its ref or target to scroll it on purpose';

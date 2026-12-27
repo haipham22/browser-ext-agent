@@ -50,11 +50,12 @@ function answerMalformed(ws: WebSocket, parsed: unknown): void {
 }
 
 export function servePeer(ws: WebSocket, owner: PeerOwner): void {
-  // commands this peer is still waiting on — cancelled if the peer goes away
-  const inflight = new Set<string>();
+  // commands this peer is still waiting on (its id -> ours) — cancelled if the peer goes away
+  const inflight = new Map<string, string>();
   // R59: an untagged peer frame (a stdio agent behind a proxy, a raw script) acted on any claimed tab; the socket
   // is now a session of its own, released when it closes
   const peerSession = randomBytes(6).toString('hex');
+  let sent = 0;
   // every session this socket spoke for: the extension holds their tabs until they are ended
   const sessions = new Set<string>();
   ws.on('message', (data) => {
@@ -71,8 +72,8 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
     }
     if (r.data.action === 'cancel') {
       // a peer may only cancel its own in-flight commands (A2)
-      const target = String(r.data.params.id);
-      if (inflight.has(target)) owner.cancel(target);
+      const target = inflight.get(String(r.data.params.id));
+      if (target) owner.cancel(target);
       return;
     }
     // apply_config is server-internal: a peer must never replace the
@@ -80,11 +81,18 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
     // session_end too (D73): a peer must not release another session's tab claims
     if (r.data.action === 'apply_config' || r.data.action === 'session_end' || r.data.action === 'compat_status')
       return;
-    inflight.add(r.data.id);
+    if (inflight.has(r.data.id)) {
+      const message = `INVALID_PARAMS: a command with id "${r.data.id.slice(0, 60)}" is still running (not performed)`;
+      ws.send(JSON.stringify({ id: r.data.id, ok: false, error: { code: 'INVALID_PARAMS', message } }));
+      return;
+    }
+    // an id of our own: two peers using the same one got each other's answers
+    const id = `${peerSession}:${++sent}`;
+    inflight.set(r.data.id, id);
     const params = r.data.params;
     // prefixed: a peer can neither act as another socket's session nor bring an ended one back
     const session = typeof params.session === 'string' ? `${peerSession}-${params.session}` : peerSession;
-    const cmd = { ...r.data, params: { ...params, session } };
+    const cmd = { ...r.data, id, params: { ...params, session } };
     sessions.add(session);
     owner.dispatch(
       cmd,
@@ -106,7 +114,7 @@ export function servePeer(ws: WebSocket, owner: PeerOwner): void {
   });
   ws.on('close', () => {
     owner.gone();
-    for (const id of inflight) owner.cancel(id);
+    for (const id of inflight.values()) owner.cancel(id);
     for (const session of sessions) owner.endSession(session);
   });
   // an oversized or malformed frame emits 'error' on the socket: unhandled, it killed the server (dogfood, D73)

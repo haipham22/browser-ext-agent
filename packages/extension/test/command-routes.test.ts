@@ -36,6 +36,7 @@ const fakeChrome = {
       removeListener: (fn: Updated) => void updated.delete(fn),
     },
     onCreated: event(),
+    onActivated: event(),
     query: (q: { active?: boolean }) => Promise.resolve(q.active ? tabs.filter((t) => t.active) : tabs),
     get: (id: number) => {
       const tab = tabs.find((t) => t.id === id);
@@ -57,6 +58,7 @@ const fakeChrome = {
       return Promise.resolve();
     },
   },
+  windows: { onFocusChanged: event() },
   scripting: {
     // only page-navigation's status probe uses it here
     executeScript: () => {
@@ -137,6 +139,14 @@ describe('command routes', () => {
     const err = (await waiting.catch((e: unknown) => e)) as Error;
     expect(err).toMatchObject({ code: 'DOMAIN_BLOCKED' });
     expect(err.message).not.toContain('secret-path');
+  });
+
+  it('a tab id Chrome cannot hold is "no such tab", not a timeout', async () => {
+    const { routeWithFocus } = await import('../src/background/command-routes.js');
+    for (const tabId of [2_147_483_648, -1, Number.MAX_SAFE_INTEGER])
+      await expect(
+        routeWithFocus({ id: 'c', action: 'tab_close', params: { tabId } }, new AbortController().signal),
+      ).rejects.toMatchObject({ code: 'TAB_NOT_FOUND' });
   });
 
   it('only web pages are opened', async () => {
@@ -244,7 +254,11 @@ describe('input that changes the tab', () => {
       tabs = tabs.filter((t) => t.id !== 1).map((t) => ({ ...t, active: true }));
       return { ok: true, result: { clicked: 'e1' } };
     };
-    expect(await route('click', { ref: 'e1' })).toEqual({ clicked: 'e1', tabClosed: true });
+    expect(await route('click', { ref: 'e1' })).toMatchObject({
+      clicked: 'e1',
+      tabClosed: true,
+      note: expect.stringContaining('DISPATCHED_UNCONFIRMED') as unknown,
+    });
   });
 
   it('a trusted click is not dispatched on a page that replaced the measured one', async () => {

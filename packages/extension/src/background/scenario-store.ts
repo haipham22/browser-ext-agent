@@ -91,12 +91,13 @@ export function createScenarioStore(deps: ScenarioStoreDeps): ScenarioStore {
         .map(summarizeScenario)
         .sort((a, b) => a.name.localeCompare(b.name)),
     get: async (name) => {
-      const s = (await deps.load())[name];
+      const s = (await deps.load())[name.normalize('NFC')]; // names are saved as NFC (D134)
       if (!s) throw new ExtAgentError('SCENARIO_NOT_FOUND', name);
       return s;
     },
-    remove: (name) =>
+    remove: (typed) =>
       exclusive(async () => {
+        const name = typed.normalize('NFC');
         const all = await deps.load();
         if (!(name in all)) throw new ExtAgentError('SCENARIO_NOT_FOUND', name);
         const rest = { ...all };

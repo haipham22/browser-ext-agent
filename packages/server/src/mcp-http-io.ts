@@ -6,6 +6,8 @@ import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/se
 /** Request / response plumbing of MCP over HTTP (D31): body reading with a size cap, JSON-RPC errors, bearer check. */
 
 export const MAX_BODY_BYTES = 1_000_000;
+/** read and dropped up to here, or the client gets a reset connection instead of the 413 */
+const MAX_DISCARDED_BYTES = 64_000_000;
 
 export function rpcError(
   res: ServerResponse,
@@ -61,19 +63,20 @@ export function readJson(req: IncomingMessage): Promise<unknown> {
     let size = 0;
     let tooLarge = false;
     req.on('data', (c: Buffer) => {
-      if (tooLarge) return;
       size += c.length;
       if (size > MAX_BODY_BYTES) {
         tooLarge = true;
         chunks.length = 0;
-        req.pause();
-        reject(new BodyTooLargeError('body too large'));
+        if (size > MAX_DISCARDED_BYTES) {
+          req.pause();
+          reject(new BodyTooLargeError('body too large'));
+        }
         return;
       }
       chunks.push(c);
     });
     req.on('end', () => {
-      if (tooLarge) return;
+      if (tooLarge) return reject(new BodyTooLargeError('body too large'));
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch (e) {
@@ -81,7 +84,7 @@ export function readJson(req: IncomingMessage): Promise<unknown> {
       }
     });
     req.on('error', (e) => {
-      if (!tooLarge) reject(e);
+      reject(e);
     });
   });
 }

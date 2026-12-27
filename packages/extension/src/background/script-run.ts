@@ -7,6 +7,7 @@ import {
   type RunTag,
   UNKNOWN_OUTCOME_CODES,
   assertKnownParams,
+  assertParamValues,
   runTagSchema,
 } from '@haipham22/browser-ext-agent-shared';
 
@@ -110,6 +111,7 @@ export function callParams(
   delete params.session;
   try {
     assertKnownParams(action, params, `browser.${name}`);
+    assertParamValues(action, params, `browser.${name}`);
   } catch (e) {
     return errMessage(e);
   }

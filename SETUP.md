@@ -60,7 +60,7 @@ Click the **Browser Ext Agent** icon in the toolbar:
 
 - **Server URL**: keep the default `ws://localhost:8765` (change it if the server runs on another machine)
 - **Token**: paste the server's token if it runs with `--token` (`cat ~/.config/browser-ext-agent/token`); leave empty otherwise
-- Press **Enable** → badge shows **ON** when connected
+- Switch on **Agent may drive this browser** → badge shows **ON** when connected
 
 > The extension is OFF by default. The agent cannot enable itself — by design, you are the gatekeeper.
 
@@ -101,20 +101,20 @@ Real-world prompt example: *"Open news.ycombinator.com and list the newest stori
 
 | Symptom | Cause / fix |
 |---|---|
-| Tool returns `extension is not connected` | Server not running, or wrong URL/token in the popup — fix it, then Enable again |
-| Tool returns `extension is turned off` | Open the popup, press **Enable** |
+| Tool returns `extension is not connected` | **Agent may drive this browser** is off in the popup, the server is not running, or the URL/token in the popup is wrong |
+| Tool returns `extension is turned off` | Open the popup, switch on **Agent may drive this browser** |
 | Extension missing after Load unpacked | Check step 1 (does `release/manifest.json` exist?); note Google Chrome branded ≥137 blocks the `--load-extension` CLI flag — the UI button ("Load unpacked") is unaffected |
-| Badge OFF despite Enable | Server isn't listening on that port — check the step-3 log |
+| Badge empty although the switch is on | Server isn't listening on that port — check the step-3 log |
 | Snapshot footer shows `(... of N entries — next page ...)` | Long page — call `browser_snapshot {offset: <number from the footer>}` |
 | Want to block sensitive domains | Create a JSON config (`blockedDomains`, `blockedSelectors`, `sensitivePatterns`) and start the server with `SECRET_CONFIG_PATH=/path/to/file.json`. A missing or broken file stops the server; the reason is in its log |
 
 ## Tests / development
 
 ```bash
-pnpm test                                   # 16 unit tests
+pnpm test                                   # unit tests of the 3 packages
 pnpm --filter @haipham22/browser-ext-agent-extension exec tsc --noEmit   # typecheck
 cd packages/extension && node compile.mjs --watch  # rebuild the extension on change
 pnpm dev:server                             # run the server from TS with auto-restart
 ```
 
-Architecture: [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md) · Design decisions: [`context/DECISIONS.md`](context/DECISIONS.md) · License: [MIT](LICENSE)
+Architecture: [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md) · Design decisions: [`context/DECISIONS.md`](context/DECISIONS.md) · License: [GPL-3.0-or-later](LICENSE)

@@ -137,6 +137,23 @@ describe('D60 — a strictly newer peer takes the port', () => {
   });
 });
 
+describe('the owner', () => {
+  it('sends its other proxies away when it yields, so they find the new owner', async () => {
+    await start({ ownerVersion: '0.5.0' });
+    const other = await connectPeer(undefined, '0.5.0', false);
+    await connectPeer(undefined, '0.5.1', false);
+    expect((await other.close).code).toBe(1012);
+  });
+
+  it('bound to localhost answers on 127.0.0.1 and on ::1, and frees both', async () => {
+    await start();
+    const status = async (host: string) => (await fetch(`http://${host}:${port}/`).catch(() => undefined))?.status;
+    await expect.poll(async () => [await status('127.0.0.1'), await status('[::1]')]).toEqual([404, 404]);
+    ws!.close();
+    await expect.poll(async () => [await status('127.0.0.1'), await status('[::1]')]).toEqual([undefined, undefined]);
+  });
+});
+
 describe('D60 — no yield', () => {
   it('an older peer stays a plain proxy (current behavior preserved)', async () => {
     await start({ ownerVersion: '0.5.1' });

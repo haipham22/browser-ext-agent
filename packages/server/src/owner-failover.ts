@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type { WsServer } from './ws-server.js';
-import { makeSendCommand, type SendOptions } from './bridge.js';
+import { makeSendCommand, toExtError, type SendOptions } from './bridge.js';
 import {
   CLOSE_BAD_TOKEN,
   CLOSE_HANDOVER,
@@ -42,6 +42,8 @@ export interface OwnerFailoverDeps {
   secretConfig: SecretConfig;
   /** Builds the owner's WsServer; `onYielded` fires when it hands the port to a newer peer (D60). */
   makeWs(onYielded: () => void): WsServer;
+  /** this process now holds the port: only then do the addresses in the banner lead here */
+  onListening?: () => void;
   createPeerClient?: typeof createPeerClient;
 }
 
@@ -72,18 +74,30 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
       send(action, { ...params, session: params?.session ?? STDIO_SESSION }, opts);
   }
 
+  const ownerGone: SendFn = () =>
+    Promise.reject(
+      new Error(
+        `EXTENSION_NOT_CONNECTED: the server that held port ${cfg.port} just closed, this one is reconnecting — try again in a few seconds (not performed)`,
+      ),
+    );
   const noOwner: SendFn = () =>
-    Promise.reject(new Error('EXTENSION_NOT_CONNECTED: no owner server reachable (not performed)'));
+    Promise.reject(
+      new Error(
+        `EXTENSION_NOT_CONNECTED: port ${cfg.port} is taken and no browser-ext-agent server answers there — stop the program that uses it, or start this server with another --port and set that port in the popup (not performed)`,
+      ),
+    );
   // consecutive proxy attempts that never reached an owner (B3)
   let proxyFailures = 0;
   // the owner refused our token: say so once, not on every retry (D59)
   let tokenRejected = false;
+  // the port was handed to us but stayed taken (Docker publishes it): asking again would cut both agents off in a loop
+  let handoverFailed = false;
   const tokenRejectedSend: SendFn = () => Promise.reject(new Error(TOKEN_REJECTED_ERROR));
 
   function becomeProxy(): Promise<void> {
     transport.ws = null;
     transport.send = noOwner;
-    const url = peerUrl(cfg.host, cfg.port, cfg.extToken, pkgVersion(), cfg.http);
+    const url = peerUrl(cfg.host, cfg.port, cfg.extToken, handoverFailed ? undefined : pkgVersion(), cfg.http);
     return new Promise<void>((resolveProxyReady) => {
       const client = dialPeer(url, {
         onOpen: () => {
@@ -93,7 +107,7 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
           if (!tokenRejected) proxyMode(url);
           if (cfg.http) httpNotServed(cfg.port);
           // D60: an owner that never answers the handshake is too old to yield — say how to take the port back, once
-          if (client.ownerVersion === null && !tokenRejected) {
+          if (client.ownerVersion === null && !tokenRejected && !handoverFailed) {
             setTimeout(() => {
               if (client.ownerVersion === null && transport.send === client.send && !tokenRejected) oldOwner(cfg.port);
             }, HANDOVER_ACK_WAIT_MS);
@@ -107,11 +121,11 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
             // D60: the owner yielded the port to this (newer) process — bind it now, no backoff wait
             handedOver(cfg.port);
             becomeOwner();
-            void wsServerReady();
+            void wsServerReady(true);
             return;
           }
           const rejected = code === CLOSE_BAD_TOKEN;
-          transport.send = rejected ? tokenRejectedSend : noOwner; // B4: never write into the dead link
+          transport.send = rejected ? tokenRejectedSend : wasOpen ? ownerGone : noOwner; // B4: never write into the dead link
           if (rejected && !tokenRejected) logTokenRejected(cfg.port, !!cfg.extToken);
           tokenRejected = rejected;
           if (!wasOpen) proxyFailures++;
@@ -131,7 +145,7 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
     });
   }
 
-  async function wsServerReady(): Promise<void> {
+  async function wsServerReady(handedOverToUs = false): Promise<void> {
     const ws = transport.ws;
     if (!ws) return;
     try {
@@ -141,7 +155,9 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
         ws: `ws://${cfg.host}:${cfg.port}`,
         mcp: cfg.http ? `http://${cfg.host}:${cfg.port}${MCP_HTTP_PATH}` : 'stdio',
       });
+      deps.onListening?.();
     } catch {
+      if (handedOverToUs) handoverFailed = true;
       transport.ws?.close();
       transport.ws = null;
       // serving MCP before peer connects = tool calls hit a dead bridge (race)
@@ -150,7 +166,10 @@ export function createOwnerFailover(deps: OwnerFailoverDeps) {
   }
 
   return {
-    send: ((a, p, o) => transport.send(a, p, o)) as SendFn,
+    send: ((a, p, o) =>
+      transport.send(a, p, o).catch((e: unknown) => {
+        throw toExtError(e);
+      })) as SendFn,
     /** Bind as owner, or fall back to proxy mode when the port is taken. */
     start: async (): Promise<void> => {
       becomeOwner();

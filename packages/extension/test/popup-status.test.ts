@@ -14,6 +14,10 @@ describe('popup status', () => {
       ok: false,
       error: expect.stringContaining('Invalid URL') as unknown,
     });
+    for (const bad of ['ws://local host:1', 'ws://localhost:1/#a', 'ws://localhost:1/?a', `ws://${'a'.repeat(1995)}`])
+      expect(validateWsUrl(bad)).toMatchObject({ ok: false });
+    for (const good of ['ws://localhost:1/', 'ws://[::1]:1', 'ws://127.0.0.1:1', 'wss://máy-chủ.example'])
+      expect(validateWsUrl(good)).toMatchObject({ ok: true });
   });
 
   it('says what each connection state means', () => {

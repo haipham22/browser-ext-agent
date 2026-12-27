@@ -127,9 +127,9 @@ describe('MCP over HTTP', () => {
     expect((await post(port, { authorization: `Bearer ${TOKEN}` }, '/other')).status).toBe(404);
   });
 
-  it('returns 413 Payload Too Large when POST body exceeds 1MB', async () => {
+  it.each([1_050_000, 8_000_000, 40_000_000])('returns 413 Payload Too Large for a body of %i bytes', async (size) => {
     const port = await start();
-    const big = JSON.stringify({ pad: 'a'.repeat(1_050_000) });
+    const big = JSON.stringify({ pad: 'a'.repeat(size) });
     const r = await fetch(`http://localhost:${port}${MCP_HTTP_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },

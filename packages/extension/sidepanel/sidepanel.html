@@ -147,6 +147,12 @@
       li.cmd:hover {
         background: var(--hover);
       }
+      /* the sticky header covers a row focused by moving up; it wraps to two lines in a narrow panel */
+      li.cmd,
+      li.scen button,
+      summary {
+        scroll-margin-top: 80px;
+      }
       li.cmd:focus-visible {
         outline: 2px solid currentColor;
         outline-offset: -2px;

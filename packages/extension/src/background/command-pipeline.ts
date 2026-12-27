@@ -7,6 +7,8 @@ import type { RunJournal } from './run-journal.js';
 import type { LocalResponse } from './script-host.js';
 import { tabOwners } from './sw-state.js';
 import {
+  assertFrontSteady,
+  failureOf,
   forActivityLog,
   handleApplyConfig,
   laneFor,
@@ -14,7 +16,6 @@ import {
   outcomeOf,
   pinnedTab,
   rememberIfSecretTyped,
-  toCommandError,
   withFollowUpSnapshot,
   withTabId,
 } from './sw-routing.js';
@@ -75,11 +76,14 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
   /** Never throws. */
   async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     let response: LocalResponse & { id: string };
+    // first of all: the tab in front may change while the log is written
+    const arrivedAt = Date.now();
+    const lane = await laneFor(cmd);
     const logId = shouldLog(cmd.action) ? activity.start(await forActivityLog(cmd)) : null;
     let journaled = false;
     try {
-      const lane = await laneFor(cmd);
       const pin = pinnedTab(cmd, lane);
+      assertFrontSteady(pin, arrivedAt);
       const { followUpSnapshot, ...actionParams } = cmd.params ?? {};
       const routed = { ...cmd, params: pin === undefined ? actionParams : { ...actionParams, tabId: pin } };
       const result = withTabId(
@@ -110,7 +114,7 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
       if (logId) activity.finish(logId, await outcomeForLog(outcome), await shownAfterwards(cmd));
     } catch (e) {
       await rememberIfSecretTyped(cmd, e);
-      const error = toCommandError(e);
+      const error = await failureOf(cmd, e, lane);
       response = { id: cmd.id, ok: false, error };
       if (logId)
         activity.finish(logId, await outcomeForLog({ ok: false, error: error.message }), await shownAfterwards(cmd));

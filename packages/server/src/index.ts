@@ -65,6 +65,10 @@ const failover = createOwnerFailover({
   cfg,
   secretConfig,
   // D60: this owner yields the port to a strictly newer peer; --http owners only to http peers
+  onListening: () => {
+    if (cfg.http) log.info('MCP ready', { transport: 'http' });
+    showBanner(cfg);
+  },
   makeWs: (onYielded) =>
     new WsServer(cfg.port, cfg.host, cfg.extToken, 30_000, onExtensionChange, mcpHttp, undefined, {
       ownerVersion: pkgVersion(),
@@ -101,14 +105,11 @@ async function main(): Promise<void> {
   logToken(cfg);
   if (!isLoopback(cfg.host)) log.warn(`bound to ${cfg.host} — ${CLEARTEXT_WARNING}`);
   if (cfg.http) {
-    // daemon mode: no stdio (stdin is usually closed under Docker/systemd)
-    log.info('MCP ready', { transport: 'http' });
-    showBanner(cfg);
+    // daemon mode: no stdio (stdin is usually closed under Docker/systemd); "ready" is said once the port is ours
     return;
   }
   await makeMcpServer().connect(new StdioServerTransport());
   log.info('MCP ready', { transport: 'stdio' });
-  showBanner(cfg);
 }
 
 try {

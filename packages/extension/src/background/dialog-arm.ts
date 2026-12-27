@@ -41,6 +41,7 @@ export function createDialogArms(deps: DialogArmDeps) {
   const redact = deps.redact ?? ((s: string) => s);
   const arms = new Map<number, Arm>();
   const handled = new Map<number, HandledDialog>();
+  const stayWaiters = new Map<number, (d: HandledDialog) => void>();
 
   function disarm(tabId: number): boolean {
     const a = arms.get(tabId);
@@ -59,13 +60,15 @@ export function createDialogArms(deps: DialogArmDeps) {
       if (t !== tabId || method !== 'Page.javascriptDialogOpening' || arms.get(tabId)?.off !== off) return;
       const d = (params ?? {}) as { type?: string; message?: string };
       const record = (error?: string): void => {
-        handled.set(tabId, {
+        const h: HandledDialog = {
           type: d.type ?? 'unknown',
           message: redact(String(d.message ?? '')).slice(0, 200),
           accepted: policy.accept,
           at: now(),
           ...(error ? { error } : {}),
-        });
+        };
+        handled.set(tabId, h);
+        if (h.type === 'beforeunload' && !h.accepted) stayWaiters.get(tabId)?.(h);
       };
       const answer: Record<string, unknown> = { accept: policy.accept };
       if (policy.promptText !== undefined) answer.promptText = policy.promptText;
@@ -92,6 +95,11 @@ export function createDialogArms(deps: DialogArmDeps) {
   return {
     arm,
     disarm,
+    /** resolves when an armed "Stay" answers the tab's "Leave site?": the tab will not move */
+    whenStayed(tabId: number): { dialog: Promise<HandledDialog>; stop(): void } {
+      const dialog = new Promise<HandledDialog>((resolve) => stayWaiters.set(tabId, resolve));
+      return { dialog, stop: () => void stayWaiters.delete(tabId) };
+    },
     isArmed: (tabId: number): boolean => arms.has(tabId),
     /** the dialog answered for tabId since `since` (ms epoch), consumed once */
     takeHandled(tabId: number, since: number): HandledDialog | undefined {

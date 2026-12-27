@@ -12,9 +12,10 @@ export const DEFAULT_SECRET_CONFIG: SecretConfig = {
   blockedSelectors: [],
   sensitivePatterns: [
     // common tokens: OpenAI/Anthropic-style sk-, Bearer, AWS, Google API, JWT
-    'sk-[A-Za-z0-9_-]{20,}',
+    // a key has a long unbroken run, a digit in it unless very long; "desk-lamp-..." and "sk-ao-khoac-...-2026" do not
+    '(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{0,60}?((?=[A-Za-z_]{0,30}[0-9])[A-Za-z0-9_]{16}|[A-Za-z0-9_]{24})[A-Za-z0-9_-]*',
     String.raw`Bearer\s+[A-Za-z0-9._-]{15,}`,
-    'AKIA[0-9A-Z]{16}',
+    '(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])',
     'AIza[A-Za-z0-9_-]{35}',
     String.raw`eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`,
   ],

@@ -285,6 +285,27 @@ describe('cancellation (R4)', () => {
     client.close();
   });
 
+  it('two peers using the same command id each get their own answer', async () => {
+    ws = startServer();
+    await ws.waitForListening();
+    const { client, frames } = await silentExtension();
+    const dial = async (action: string) => {
+      const peer = new WebSocket(`ws://localhost:${port}?role=peer`);
+      await new Promise((r) => peer.on('open', r));
+      const reply = new Promise<Record<string, unknown>>((r) => peer.on('message', (d) => r(parseFrame(d))));
+      peer.send(JSON.stringify({ id: 'same', action, params: {} }));
+      await new Promise((r) => setTimeout(r, 20));
+      return { peer, reply };
+    };
+    const a = await dial('wait_for');
+    const b = await dial('tab_list');
+    for (const f of frames.filter((x) => x.action !== 'apply_config'))
+      client.send(JSON.stringify({ id: f.id, ok: true, result: f.action }));
+    expect(await a.reply).toMatchObject({ id: 'same', ok: true, result: 'wait_for' });
+    expect(await b.reply).toMatchObject({ id: 'same', ok: true, result: 'tab_list' });
+    for (const p of [a.peer, b.peer, client]) p.close();
+  });
+
   it('peer cancel frame and peer disconnect cancel the forwarded command', async () => {
     ws = startServer();
     await ws.waitForListening();
@@ -302,7 +323,9 @@ describe('cancellation (R4)', () => {
     peer.close();
     await new Promise((r) => setTimeout(r, 50));
     const cancelled = frames.filter((f) => f.action === 'cancel').map((f) => f.params.id);
-    expect(cancelled).toEqual(['peer-a', 'peer-b']);
+    // the ids the extension saw, not the peer's own
+    expect(cancelled).toEqual(frames.filter((f) => f.action === 'wait_for').map((f) => f.id));
+    expect(cancelled).toHaveLength(2);
     client.close();
   });
 });

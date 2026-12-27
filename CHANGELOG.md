@@ -15,6 +15,12 @@ Security release for the Chrome Web Store; no new permission. Update as soon as 
 * **security:** the block list also covers blank, `blob:` and embedded pages, and an eval on a page that moved (`D123`, `D127`)
 * **sessions:** a tab stays with its agent until the session ends, and is free at once when the server goes away (`D124`, `D128`)
 * **script:** a script can no longer freeze Chrome with a flood of messages; `console` is not available in it, use `log()` (`D125`, `D129`)
+* **dialogs:** "Leave site?" and an alert while a page loads are reported at once instead of after 15 to 30 seconds; a page can no longer fake a dialog to lock the agent out; no click runs later when you close a dialog (`D131`)
+* **actions:** a click sent just as you switch tabs no longer lands on the other tab; a tab that closes meanwhile is reported as such (`D132`)
+* **actions:** a click that leads to a dead server is an error, not a successful navigation; a blocked pop-up says how to open it (`D62`)
+* **scenarios:** names may use letters of any language, and script calls are checked like single tool calls (`D134`)
+* **popup:** an address that can never work is refused; typing a new address connects once, not twice
+* **side panel:** the focused row stays visible when moving up with the keyboard
 * **popup:** the background-tabs switch is greyed out while the agent is off (`D115`)
 
 ## [0.7.0] (2026-12-28)
@@ -28,6 +34,14 @@ Security release. Works with the store extension 0.5.0; most of the masking fixe
 * **security:** a mistake in the secret config stops the server instead of switching the block list off (`D123`, `D127`)
 * **security:** `blockedDomains` entries are read the way people write them: full URL, `*.`, accents, IPv6 (`D123`)
 * **sessions:** stdio agents sharing one server no longer act on each other's tabs, and a tab is not left locked behind an older server (`D124`, `D128`)
+* **connection:** `127.0.0.1` works on a Mac too, not only `localhost` (`D133`)
+* **upgrade:** agents already running keep working when a newer server takes the port. Restart agents still running 0.6.0 or older once (`D133`)
+* **docker:** the image reports its real version, and a newer server beside it no longer cuts both off (`D133`)
+* **startup:** a port used by another program is named, and "running" is printed only when it is true (`D133`)
+* **scenarios:** step values are checked like single tool calls; names may use letters of any language (`D134`)
+* **redaction:** ordinary names such as `desk-lamp-adjustable-…` are no longer blanked as API keys (`D135`)
+* **attach:** an inbox folder replaced by a link is refused
+* **errors:** clearer messages: code once, with advice; the value you typed; what a script threw
 
 ## [extension 0.5.0] (2026-12-23)
 

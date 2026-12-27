@@ -4,9 +4,9 @@ import { expecting } from './expect-route.js';
 import { claimBefore, claimOpened } from './tab-claims.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
-import { navigate, waitUrl } from './page-navigation.js';
+import { leaveTab, navigate, waitUrl } from './page-navigation.js';
 import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
-import { PageError, configLoaded, debuggers, focus, openDialogs, redactSecrets, swState } from './sw-state.js';
+import { PageError, configLoaded, debuggers, focus, front, openDialogs, redactSecrets, swState } from './sw-state.js';
 import { evalJs } from './eval-js.js';
 import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
@@ -33,6 +33,12 @@ export const FOCUS_ACTIONS = new Set([
 /** R5 (D46): an input action aimed at an allowed background tab runs with focus emulation. */
 export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params ?? {};
+  assertTabId(p.tabId);
+  // before the debugger attaches or anything is sent: both would wait behind the open dialog
+  if (stopsAtDialog(cmd.action, p)) {
+    const tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId().catch(() => undefined);
+    if (tabId !== undefined) await openDialogs.assertNone(tabId);
+  }
   if (FOCUS_ACTIONS.has(cmd.action) && p.tabId != null) {
     const choice = await resolvePageTab(p);
     if (choice.background) return focus.run(choice.tabId, () => routeCommand({ ...cmd, params: p }, signal));
@@ -42,6 +48,19 @@ export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise
 
 /** Leaving, focusing or closing a tab touches nothing inside its page. */
 const TAB_LEVEL_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'tab_select', 'tab_close']);
+
+/** Chrome's tab ids are 32-bit: beyond that its API throws a signature error, not "no such tab". */
+function assertTabId(tabId: unknown): void {
+  if (typeof tabId !== 'number' || (Number.isInteger(tabId) && tabId >= 0 && tabId <= 2_147_483_647)) return;
+  throw new PageError('TAB_NOT_FOUND', `no tab ${tabId} — browser_tab_list shows the open tabs`);
+}
+
+/** Needs the page to run something; cancelling an armed answer does not. */
+const stopsAtDialog = (action: string, p: Record<string, unknown>): boolean =>
+  DOMAIN_GUARDED_ACTIONS.has(action) &&
+  !TAB_LEVEL_ACTIONS.has(action) &&
+  action !== 'screenshot' &&
+  !(action === 'handle_dialog' && p.disarm === true);
 
 /** chrome.debugger may attach to the extension's own pages: eval there could rewrite the block list or read the token. */
 async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
@@ -63,7 +82,7 @@ async function assertOriginAllowed(tabId: number, blocked: readonly string[]): P
   try {
     const r = (await openDialogs.guard(
       tabId,
-      chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree') as Promise<unknown>,
+      () => chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree') as Promise<unknown>,
     )) as { frameTree: { frame: { securityOrigin: string } } };
     if (isBlockedOrigin(r.frameTree.frame.securityOrigin, blocked))
       throw new PageError('DOMAIN_BLOCKED', `tab ${tabId} was opened by a page on a blocked domain`);
@@ -141,8 +160,8 @@ const tabSelect: RouteHandler = async (_cmd, p) => {
 
 const tabClose: RouteHandler = async (_cmd, p) => {
   const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
-  await chrome.tabs.remove(id);
-  return { closed: id };
+  const left = await leaveTab(id, () => chrome.tabs.remove(id));
+  return 'stayed' in left ? { closed: false, tabId: id, ...left.stayed } : { closed: id };
 };
 
 const scenarioSave: RouteHandler = async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true);
@@ -199,7 +218,7 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   eval_js: evalTopFrame,
   press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
   // R21: a submit can name the navigation it expects, like click/press (D62)
-  type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal)),
+  type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal), true),
   handle_dialog: handleDialog,
   frame_list: listFrames,
   click: async (cmd, p, signal) => {
@@ -209,7 +228,7 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
       }
       return expecting(p, signal, () => trustedClick(p, signal));
     }
-    return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal));
+    return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal), true);
   },
   wait_for: waitFor,
   scroll: async (cmd, p, signal) => {
@@ -255,6 +274,7 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   const p = session ? await claimBefore(cmd.action, cmd.params, session) : cmd.params;
   const handler = COMMAND_ROUTES[cmd.action];
   const raw = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
+  if (TAB_LEVEL_ACTIONS.has(cmd.action) || cmd.action === 'tab_new') front.switchedAt = 0;
   // aborted: the server that asked may be gone, and nobody would release the tab
   const result = session && !signal.aborted ? claimOpened(cmd.action, p, raw, session) : raw;
   if (RAW_RESULT_ACTIONS.has(cmd.action)) return result;

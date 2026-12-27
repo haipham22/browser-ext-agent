@@ -74,7 +74,7 @@ export interface PageCancel {
 export interface DialogNotice {
   type: 'dialog_notice';
   phase: 'open' | 'closed';
-  kind: 'alert' | 'confirm' | 'prompt';
+  kind: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
   message: string;
 }
 

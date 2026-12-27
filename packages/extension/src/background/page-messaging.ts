@@ -46,8 +46,7 @@ export async function pageCommand(
     const started = Date.now();
     const frameId = typeof p.frameId === 'number' ? p.frameId : 0;
     const run = async (): Promise<unknown> => {
-      const r = (await openDialogs.guard(
-        tabId,
+      const r = (await openDialogs.guard(tabId, () =>
         sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
       )) as CommandResult;
       if (!r.ok) throw new PageError(r.error.code, r.error.message, r.error.sensitive);
@@ -91,22 +90,25 @@ async function injectContent(tabId: number, frameId: number, injectImmediately: 
   }
 }
 
+const wentAway = (action: string): PageError =>
+  new PageError('COMMAND_CANCELLED', `the page went away before it answered "${action}" — it may have run`);
+
 /** Send message to content script; if missing, inject and retry once. */
 export async function sendToPage(tabId: number, command: PageCommand, frameId = 0): Promise<unknown> {
   // the config travels with the command (D49): the page never runs one unconfigured
   const msg: PageCommand = { ...command, config: swState.secretConfig ?? undefined };
   // always address ONE frame: once content.js runs in child frames (R6), a
   // broadcast would be answered by whichever frame replies first
-  const send = (): Promise<unknown> => chrome.tabs.sendMessage(tabId, msg, { frameId });
+  const send = async (): Promise<unknown> => {
+    const reply: unknown = await chrome.tabs.sendMessage(tabId, msg, { frameId });
+    // a tab closed mid-command answers undefined
+    if (reply === undefined) throw wentAway(command.action);
+    return reply;
+  };
   try {
     return await send();
   } catch (error_) {
-    if (!NO_RECEIVER.test(messageOf(error_)) && !REPEATABLE_ACTIONS.has(command.action)) {
-      throw new PageError(
-        'COMMAND_CANCELLED',
-        `the page went away before it answered "${command.action}" — it may have run`,
-      );
-    }
+    if (!NO_RECEIVER.test(messageOf(error_)) && !REPEATABLE_ACTIONS.has(command.action)) throw wentAway(command.action);
   }
   // a frame that never finishes loading is still painted: its mask cannot wait for document_idle
   await injectContent(tabId, frameId, /_screenshot$/.test(command.action));

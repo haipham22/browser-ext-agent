@@ -5,7 +5,8 @@
 export const ERROR_CODES = {
   EXTENSION_NOT_ENABLED:
     'extension is turned off — click the extension icon and switch on "Agent may drive this browser"',
-  EXTENSION_NOT_CONNECTED: 'extension is not connected to the server — check server URL in extension popup',
+  EXTENSION_NOT_CONNECTED:
+    'extension is not connected to the server — in the extension popup, switch on "Agent may drive this browser" and check the server URL',
   NOT_ACTIVATED: 'extension is enabled but has no active browser session',
   COMMAND_TIMEOUT: 'command timed out on the browser side',
   EXTENSION_OUTDATED:

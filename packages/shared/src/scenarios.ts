@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { assertKnownParams } from './action-params.js';
+import { assertKnownParams, assertParamValues, fromFilledText } from './action-params.js';
 import { ATTACH_LIMITS } from './attach.js';
 import { ExtAgentError } from './errors.js';
 import { scenarioStepSchema, targetSchema, type ScenarioStep } from './protocol.js';
@@ -34,7 +34,7 @@ export const SCENARIO_ACTIONS = [
   'attach_files',
 ] as const;
 
-export const SCENARIO_NAME = /^[A-Za-z0-9][\w .-]{0,63}$/;
+export const SCENARIO_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .()[\]-]{0,63}$/u;
 const PARAM_NAME = /^[A-Za-z_]\w{0,39}$/;
 const PLACEHOLDER = /\{\{\s*([A-Za-z_]\w{0,39})\s*\}\}/g;
 
@@ -63,7 +63,11 @@ const SENSITIVE_FIELD_TERMS = [
 export const SENSITIVE_FIELD = new RegExp(SENSITIVE_FIELD_TERMS.join('|'), 'i');
 
 export const savedScenarioSchema = z.object({
-  name: z.string().regex(SCENARIO_NAME, 'name: 1-64 chars, letters/digits/space/._- , starting with a letter or digit'),
+  // NFC: the same accented name typed on another system must find the flow again
+  name: z
+    .string()
+    .normalize('NFC')
+    .regex(SCENARIO_NAME, '1-64 chars, letters/digits/space/._-()[] , starting with a letter or digit'),
   description: z.string().max(500).default(''),
   steps: z.array(scenarioStepSchema).min(1).max(100),
   /** placeholder name -> what to pass for it */
@@ -283,7 +287,12 @@ export function prepareScenarioForSave(input: unknown): SavedScenario {
   const s = parsed.data;
   const steps = s.steps.map((st, i) => checkStep(st, i + 1));
   // the run refuses unknown / missing params (D91): a flow saved with `value` for `option` could never run (dogfood r4)
-  for (const [i, st] of s.steps.entries()) assertKnownParams(st.action, st.params, `step ${i + 1}`);
+  for (const [i, st] of s.steps.entries()) {
+    assertKnownParams(st.action, st.params, `step ${i + 1}`);
+    // a value with a {{param}} in it is checked when the flow runs
+    const literal = Object.entries(st.params).filter(([, v]) => !hasPlaceholder(JSON.stringify(v) ?? ''));
+    assertParamValues(st.action, Object.fromEntries(literal), `step ${i + 1}`);
+  }
   const used = new Set<string>();
   placeholdersIn(steps, used);
   checkPressedText(steps);
@@ -321,7 +330,15 @@ export function fillScenario(
   if (unknown.length) throw invalid(`"${s.name}" has no params ${unknown.join(', ')}`);
   const get = (k: string): string => values[k] ?? '';
   return {
-    steps: s.steps.map((st) => ({ action: st.action, params: fillValue(st.params, get) as Record<string, unknown> })),
+    steps: s.steps.map((st) => ({
+      action: st.action,
+      params: Object.fromEntries(
+        Object.entries(st.params).map(([k, v]) => {
+          const filled = fillValue(v, get);
+          return [k, filled === v ? v : fromFilledText(st.action, k, filled)];
+        }),
+      ),
+    })),
     extract: s.extract === undefined ? undefined : (fillValue(s.extract, get) as string),
   };
 }

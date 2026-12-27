@@ -59,11 +59,35 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   dialogs.disarm(src.tabId);
 });
 
-export const openDialogs = createOpenDialogs(redactSecrets);
+/** a page blocked by a dialog runs nothing; a free one answers in a few ms */
+const DIALOG_PING_MS = 150;
+
+export const openDialogs = createOpenDialogs(redactSecrets, (tabId, frameId) =>
+  Promise.race([
+    chrome.scripting
+      .executeScript({ target: { tabId, frameIds: [frameId] }, injectImmediately: true, func: () => true })
+      .then(
+        () => true,
+        () => true,
+      ),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), DIALOG_PING_MS)),
+  ]),
+);
 
 export const tabOwners = createTabOwners();
 
-chrome.tabs.onRemoved.addListener((tabId) => tabOwners.forget(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabOwners.forget(tabId);
+  openDialogs.closed(tabId);
+});
+
+/** When the front tab last changed by the user's hand (0 = by an agent's own tab command). */
+export const front = { switchedAt: 0 };
+
+chrome.tabs.onActivated.addListener(() => (front.switchedAt = Date.now()));
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) front.switchedAt = Date.now();
+});
 
 export const openedTabs = createOpenedTabs();
 

@@ -174,7 +174,8 @@ export async function captureOnce(tabId: number): Promise<string> {
   const release = await debuggers.acquire(tabId);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const capture = chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'png' });
+    const capture = (): Promise<unknown> =>
+      chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', { format: 'png' });
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
         () =>

@@ -10,6 +10,9 @@ export interface UiMessageHandlers {
   clearActivity(): void;
 }
 
+/** the notice passes through the page: anything else in `kind` would be its own text in an error */
+const DIALOG_KINDS: ReadonlySet<string> = new Set(['alert', 'confirm', 'prompt', 'beforeunload']);
+
 /** Messages from the popup, the side panel, content scripts (dialog notices) and the script offscreen document. */
 export function listenUiMessages(h: UiMessageHandlers): void {
   chrome.runtime.onMessage.addListener((msg: { type?: string }, sender, sendResponse) => {
@@ -28,7 +31,12 @@ export function listenUiMessages(h: UiMessageHandlers): void {
       const n = msg as DialogNotice;
       // an armed tab is answered over CDP — only unarmed dialogs block commands
       if (n.phase === 'closed') openDialogs.closed(sender.tab.id);
-      else if (!dialogs.isArmed(sender.tab.id)) openDialogs.opened(sender.tab.id, { kind: n.kind, message: n.message });
+      else if (!dialogs.isArmed(sender.tab.id))
+        openDialogs.opened(sender.tab.id, {
+          kind: DIALOG_KINDS.has(n.kind) ? n.kind : 'dialog',
+          message: String(n.message),
+          frameId: sender.frameId,
+        });
     }
     if (msg?.type === 'scenario_delete') {
       // side panel delete button: same store path as the agent's delete

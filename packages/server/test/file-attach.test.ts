@@ -121,6 +121,18 @@ describe('file-stage inbox lifecycle', () => {
     expect(inboxDirOf().startsWith(STAGE_ROOT + '/')).toBe(true);
   });
 
+  it('an inbox replaced by a link is refused', () => {
+    const id = randomUUID();
+    const dir = ensureInbox(id);
+    rmSync(dir, { recursive: true });
+    symlinkSync(tmpdir(), dir);
+    try {
+      expect(() => ensureInbox(id)).toThrow(/replaced by a link/);
+    } finally {
+      rmSync(dir);
+    }
+  });
+
   it('ensureInbox creates the dir, removeInbox deletes it', () => {
     const id = randomUUID();
     const dir = ensureInbox(id);

@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from '../shared/types.js';
 import { CancelledError } from './command-queue.js';
 import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
 import { getActiveTabId } from './page-tabs.js';
-import { PageError, redactSecrets, swState } from './sw-state.js';
+import { PageError, front, redactSecrets, swState } from './sw-state.js';
 import { OFFSCREEN_PATH } from '../../sandbox/messages.js';
 import { cleanDeep, maskFieldValues } from './activity-log-secrets.js';
 import { maskTypedSecrets, rememberSecretTyped, shownUrl } from './sw-stores.js';
@@ -50,6 +50,18 @@ export function pinnedTab(cmd: Command, lane: string | null): number | undefined
   return Number(lane.slice('tab:'.length));
 }
 
+/** An activation this short before the command arrived: the agent decided while the other tab was in front. */
+const SWITCH_WINDOW_MS = 50;
+
+/** The user changed tabs just as an input without a tabId came in: nobody can tell which tab it was meant for. */
+export function assertFrontSteady(pin: number | undefined, arrivedAt: number): void {
+  if (pin === undefined || front.switchedAt < arrivedAt - SWITCH_WINDOW_MS) return;
+  throw new PageError(
+    'TAB_NOT_ACTIVE',
+    'the user switched tabs just as this call arrived — not performed; look at the page again, or pass tabId',
+  );
+}
+
 /**
  * R60: the snapshot a tool answer carries is taken in the SAME lane turn as its action — asked for afterwards it
  * queued behind every call fired meanwhile, so five parallel clicks all answered when the last one finished.
@@ -94,6 +106,27 @@ export async function handleApplyConfig(cmd: Command): Promise<void> {
   await chrome.storage.session.set({ [STORAGE_KEYS.SECRET_CONFIG]: parsed.data });
 }
 
+/** Chrome's refusal to attach the debugger to a chrome://, Web Store or other extension's page */
+const CANNOT_ACT = /^cannot (access|attach to)/i;
+
+/** A tab closed mid-command fails with whatever Chrome API was running: say what happened instead. */
+export async function failureOf(
+  cmd: Command,
+  e: unknown,
+  lane: string | null,
+): Promise<{ code: string; message: string }> {
+  const error = toCommandError(e);
+  if (error.code !== 'COMMAND_TIMEOUT' || !lane) return error;
+  const tabId = Number(lane.slice('tab:'.length));
+  const open = await chrome.tabs.get(tabId).then(
+    () => true,
+    () => false,
+  );
+  if (open) return error;
+  const message = `COMMAND_CANCELLED: tab ${tabId} was closed while "${cmd.action}" was running — it may have run`;
+  return { code: 'COMMAND_CANCELLED', message };
+}
+
 export function toCommandError(e: unknown): { code: string; message: string } {
   let code =
     e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
@@ -103,6 +136,11 @@ export function toCommandError(e: unknown): { code: string; message: string } {
     return {
       code: 'TAB_NOT_FOUND',
       message: 'TAB_NOT_FOUND: tabId is not a valid tab id — browser_tab_list shows them',
+    };
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && CANNOT_ACT.test(e.message))
+    return {
+      code: 'PAGE_NOT_ACCESSIBLE',
+      message: `PAGE_NOT_ACCESSIBLE: ${redactSecrets(e.message)} (not performed)`,
     };
   let message: string;
   if (e instanceof ExtAgentError) message = wireMessage(e);
