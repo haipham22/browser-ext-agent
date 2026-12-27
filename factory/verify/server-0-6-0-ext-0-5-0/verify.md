@@ -24,7 +24,8 @@ created: "2026-12-27"
 ## Environment
 
 - Builds, round 1: npm `browser-ext-agent@0.6.0` (tarball sha256 842793429d7b...), store package 0.5.0 (crx sha256 39369a41ee61...; `_metadata/` removed so Chrome loads it unpacked). Older builds for C51-C53: npm 0.5.1, extension built from tag `cws-v0.4.2`.
-- Prepare compares both packages with a build of 35e9103; a difference in behaviour-carrying files is a bug.
+- Compared with a build of 35e9103: the store package is identical except the build time shown in the popup and `update_url` in the manifest; the npm bundle is identical except file paths in comments. The published packages are the build under test.
+- Test kit: `harness/` (`lib.mjs`, rules for testers in its README). The core flow was walked twice from a clean start, both times complete, with no connection to port 8765.
 - Browser: Playwright's Chrome for Testing 159, a new empty profile per group, `--headless=new`; a visible window only where a check needs one. Driven over raw CDP, not Playwright, because Playwright answers dialogs and emulates focus by itself.
 - Isolation: HOME, TMPDIR and the npm cache are temporary folders. Ports 18700-18999 only. The owner's Chrome and the server on port 8765 are never used. The extension's default address is `ws://localhost:8765`, so every test browser starts with `--host-resolver-rules` that send localhost, 127.0.0.1 and [::1] port 8765 to the group's own test port (checked in a probe: all three arrive there). A server is never started without `--port`, and `--port 8765` is never used.
 - Accounts: none exist. Roles: P-OWNER = first MCP session with the bearer token, P-SECOND-SESSION = second MCP session on the same server, P-UNTRUSTED = no or wrong token, or a web page. Token by env var name `BEA_TEST_TOKEN`.

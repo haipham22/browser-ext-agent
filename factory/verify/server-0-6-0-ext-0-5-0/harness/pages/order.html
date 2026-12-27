@@ -1,0 +1,12 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>VT Đơn hàng</title>
+<h1>Tạo đơn hàng</h1>
+<form action="/submit" method="post">
+<p><label>Tên khách <input name="customer"></label>
+<p><label>Kho <select name="warehouse"><option value="">-- chọn --</option><option value="hn">Kho Hà Nội (#1)</option><option value="hcm">Kho TP. Hồ Chí Minh (#2)</option></select></label>
+<p><label>Phụ kiện <select name="extras" multiple><option value="hop">Hộp quà</option><option value="tui">Túi [lớn]</option><option value="thiep">Thiệp</option></select></label>
+<p><label><input type="checkbox" name="vat" value="1"> Xuất hoá đơn VAT</label>
+<p><label><input type="radio" name="ship" value="fast"> Giao nhanh</label> <label><input type="radio" name="ship" value="slow" checked> Giao thường</label>
+<p><label>Ghi chú <textarea name="note"></textarea></label>
+<p><button>Lưu đơn</button></form>
+<p><button type="button" id="count">Đếm</button> <output id="n">0</output></p>
+<script>console.log('VT trang đơn hàng đã tải');document.querySelector('#count').onclick=()=>{n.textContent=+n.textContent+1;console.error('VT bấm nút đếm')}</script></html>
