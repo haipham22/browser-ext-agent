@@ -22,6 +22,12 @@ export const STORAGE_KEYS = {
   SENSITIVE_TYPED: 'sensitiveTyped',
   /** local: boolean — user allows page commands on background tabs (R5, D46); default off */
   BACKGROUND_TABS: 'backgroundTabs',
+  /** local: boolean — mirror saved scenarios into chrome.storage.sync (the Chrome account, D116); default off */
+  SCENARIO_SYNC: 'scenarioSync',
+  /** local: names this device has seen in sync — one missing there now was deleted on another device */
+  SCENARIO_SYNC_SEEN: 'scenarioSyncSeen',
+  /** local: ScenarioSyncState shown in the side panel */
+  SCENARIO_SYNC_STATE: 'scenarioSyncState',
 } as const;
 
 /** One row of the side-panel activity log (D32). */

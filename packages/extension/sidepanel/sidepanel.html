@@ -240,6 +240,23 @@
         cursor: pointer;
         font-weight: 700;
       }
+      .scen-sync {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px 8px 6px;
+      }
+      .scen-sync label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 24px;
+        cursor: pointer;
+      }
+      .scen-sync .meta {
+        font-size: 11px;
+        color: var(--muted);
+      }
       li.scen {
         display: flex;
         flex-direction: column;
@@ -290,6 +307,10 @@
     <output id="conn" hidden></output>
     <details id="scenarios">
       <summary>Saved scenarios <span id="scen-count"></span></summary>
+      <div class="scen-sync">
+        <label><input type="checkbox" id="scen-sync" /> Sync with your Chrome account</label>
+        <span class="meta" id="scen-sync-note"></span>
+      </div>
       <ul id="scen-list"></ul>
       <div class="empty" id="scen-empty">None saved yet. The agent offers to save a flow after finishing one.</div>
     </details>
