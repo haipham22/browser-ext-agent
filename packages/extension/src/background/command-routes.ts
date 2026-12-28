@@ -1,17 +1,16 @@
-import { type Command, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
+import { type Command, hasNoAddress, isBlockedOrigin, normalizeWaitParams } from '@haipham22/browser-ext-agent-shared';
 import { DOMAIN_GUARDED_ACTIONS, assertTabAllowed, tabListView } from './domain-guard.js';
 import { expecting } from './expect-route.js';
 import { claimBefore, claimOpened } from './tab-claims.js';
 import { screenshot } from './page-capture.js';
 import { armDialog, frameList, pageCommand } from './page-messaging.js';
-import { navigate, waitUrl } from './page-navigation.js';
+import { leaveTab, navigate, waitUrl } from './page-navigation.js';
 import { blockedDomains, getActiveTabId, getPageTabId, isBlockedDomain, resolvePageTab } from './page-tabs.js';
-import { PageError, configLoaded, focus, swState } from './sw-state.js';
+import { PageError, configLoaded, debuggers, focus, front, openDialogs, redactSecrets, swState } from './sw-state.js';
 import { evalJs } from './eval-js.js';
 import { press, trustedClick, trustedScroll } from './trusted-input.js';
 import { runs, scenarios, secretHashes } from './sw-stores.js';
-import { redactResultUrls } from './secret-urls.js';
-import { compilePatterns, redactText } from '../content/redact.js';
+import { redactResult } from './secret-urls.js';
 import { sha256Hex } from './scenario-store.js';
 
 /** Command router: domain/tab guards, tab ownership (D70), expect (D62), then one handler per action. */
@@ -34,6 +33,12 @@ export const FOCUS_ACTIONS = new Set([
 /** R5 (D46): an input action aimed at an allowed background tab runs with focus emulation. */
 export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise<unknown> {
   const p = cmd.params ?? {};
+  assertTabId(p.tabId);
+  // before the debugger attaches or anything is sent: both would wait behind the open dialog
+  if (stopsAtDialog(cmd.action, p)) {
+    const tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId().catch(() => undefined);
+    if (tabId !== undefined) await openDialogs.assertNone(tabId);
+  }
   if (FOCUS_ACTIONS.has(cmd.action) && p.tabId != null) {
     const choice = await resolvePageTab(p);
     if (choice.background) return focus.run(choice.tabId, () => routeCommand({ ...cmd, params: p }, signal));
@@ -44,6 +49,19 @@ export async function routeWithFocus(cmd: Command, signal: AbortSignal): Promise
 /** Leaving, focusing or closing a tab touches nothing inside its page. */
 const TAB_LEVEL_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'tab_select', 'tab_close']);
 
+/** Chrome's tab ids are 32-bit: beyond that its API throws a signature error, not "no such tab". */
+function assertTabId(tabId: unknown): void {
+  if (typeof tabId !== 'number' || (Number.isInteger(tabId) && tabId >= 0 && tabId <= 2_147_483_647)) return;
+  throw new PageError('TAB_NOT_FOUND', `no tab ${tabId} — browser_tab_list shows the open tabs`);
+}
+
+/** Needs the page to run something; cancelling an armed answer does not. */
+const stopsAtDialog = (action: string, p: Record<string, unknown>): boolean =>
+  DOMAIN_GUARDED_ACTIONS.has(action) &&
+  !TAB_LEVEL_ACTIONS.has(action) &&
+  action !== 'screenshot' &&
+  !(action === 'handle_dialog' && p.disarm === true);
+
 /** chrome.debugger may attach to the extension's own pages: eval there could rewrite the block list or read the token. */
 async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
   const tab = await chrome.tabs.get(await getPageTabId(p));
@@ -52,6 +70,24 @@ async function assertNotOwnPage(p: Record<string, unknown>): Promise<void> {
       'PAGE_NOT_ACCESSIBLE',
       'the popup and side panel belong to the user, not to the agent (not performed)',
     );
+  }
+}
+
+/**
+ * A window a page opened as about:blank and wrote into still says about:blank, but belongs to that page's site.
+ * Asked of the browser: the page can overwrite its own `self.origin`.
+ */
+async function assertOriginAllowed(tabId: number, blocked: readonly string[]): Promise<void> {
+  const release = await debuggers.acquire(tabId);
+  try {
+    const r = (await openDialogs.guard(
+      tabId,
+      () => chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree') as Promise<unknown>,
+    )) as { frameTree: { frame: { securityOrigin: string } } };
+    if (isBlockedOrigin(r.frameTree.frame.securityOrigin, blocked))
+      throw new PageError('DOMAIN_BLOCKED', `tab ${tabId} was opened by a page on a blocked domain`);
+  } finally {
+    release();
   }
 }
 
@@ -65,7 +101,11 @@ export async function guardTab(action: string, p: Record<string, unknown>): Prom
   if (action === 'handle_dialog' || action === 'tab_select' || action === 'tab_close') {
     tabId = typeof p.tabId === 'number' ? p.tabId : await getActiveTabId();
   } else tabId = await getPageTabId(p);
-  assertTabAllowed(await chrome.tabs.get(tabId), swState.secretConfig.blockedDomains);
+  const tab = await chrome.tabs.get(tabId);
+  assertTabAllowed(tab, swState.secretConfig.blockedDomains);
+  // closing or leaving such a window must work even while the debugger, which answers this, is refused
+  if (!TAB_LEVEL_ACTIONS.has(action) && hasNoAddress(tab.url))
+    await assertOriginAllowed(tabId, swState.secretConfig.blockedDomains);
 }
 
 /** Route 1 command to chrome.* or content script. Returns result (unwrapped). */
@@ -95,7 +135,10 @@ export async function handleRunEnd(p: Record<string, unknown>): Promise<unknown>
   );
 }
 
-const tabList: RouteHandler = async () => tabListView(await chrome.tabs.query({}), blockedDomains());
+const tabList: RouteHandler = async () => {
+  await configLoaded;
+  return tabListView(await chrome.tabs.query({}), blockedDomains());
+};
 
 const tabNew: RouteHandler = async (_cmd, p, signal) => {
   const url = p.url as string | undefined;
@@ -117,8 +160,8 @@ const tabSelect: RouteHandler = async (_cmd, p) => {
 
 const tabClose: RouteHandler = async (_cmd, p) => {
   const id = (p.tabId as number | undefined) ?? (await getActiveTabId());
-  await chrome.tabs.remove(id);
-  return { closed: id };
+  const left = await leaveTab(id, () => chrome.tabs.remove(id));
+  return 'stayed' in left ? { closed: false, tabId: id, ...left.stayed } : { closed: id };
 };
 
 const scenarioSave: RouteHandler = async (_cmd, p) => scenarios.save(p.scenario, p.overwrite === true);
@@ -133,7 +176,15 @@ const evalTopFrame: RouteHandler = async (_cmd, p, signal) => {
   // Runtime.evaluate runs in the top frame: a frameId was silently ignored (R35)
   if (p.frameId != null && p.frameId !== 0)
     throw new PageError('INVALID_PARAMS', 'eval runs in the top frame only — frameId is not supported (not performed)');
-  return evalJs(await getPageTabId(p), typeof p.expression === 'string' ? p.expression : '', signal);
+  const tabId = await getPageTabId(p);
+  try {
+    return await evalJs(tabId, typeof p.expression === 'string' ? p.expression : '', signal);
+  } finally {
+    // the page may have moved onto a blocked site between the guard and the evaluation: value and error are dropped
+    await guardTab('eval_js', { tabId }).catch((e: unknown) => {
+      if ((e as { code?: string }).code === 'DOMAIN_BLOCKED') throw e;
+    });
+  }
 };
 
 const handleDialog: RouteHandler = async (_cmd, p) => armDialog(p);
@@ -167,7 +218,7 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
   eval_js: evalTopFrame,
   press: (cmd, p, signal) => expecting(p, signal, () => press(cmd.id, p, signal)),
   // R21: a submit can name the navigation it expects, like click/press (D62)
-  type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal)),
+  type: (cmd, p, signal) => expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal), true),
   handle_dialog: handleDialog,
   frame_list: listFrames,
   click: async (cmd, p, signal) => {
@@ -177,7 +228,7 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
       }
       return expecting(p, signal, () => trustedClick(p, signal));
     }
-    return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal));
+    return expecting(p, signal, () => pageCommand(cmd.id, cmd.action, p, signal), true);
   },
   wait_for: waitFor,
   scroll: async (cmd, p, signal) => {
@@ -200,7 +251,22 @@ export const COMMAND_ROUTES: Record<string, RouteHandler> = {
 
 const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right']);
 
-const URL_RESULT_ACTIONS: ReadonlySet<string> = new Set(['navigate', 'click', 'press', 'type', 'tab_list', 'tab_new']);
+/**
+ * Answers that skip redactResult: an image, page text the content script redacted already (and may be longer than one
+ * redaction takes), and what the agent itself stored — a changed flow would not replay.
+ */
+const RAW_RESULT_ACTIONS: ReadonlySet<string> = new Set([
+  'screenshot',
+  'snapshot',
+  'console_logs',
+  'scenario_save',
+  'scenario_list',
+  'scenario_get',
+  'scenario_delete',
+  'run_begin',
+  'run_end',
+  'run_list',
+]);
 
 export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<unknown> {
   await guardTab(cmd.action, cmd.params);
@@ -208,8 +274,12 @@ export async function routeCommand(cmd: RouteCmd, signal: AbortSignal): Promise<
   const p = session ? await claimBefore(cmd.action, cmd.params, session) : cmd.params;
   const handler = COMMAND_ROUTES[cmd.action];
   const raw = handler ? await handler(cmd, p, signal) : await pageCommand(cmd.id, cmd.action, p, signal);
-  const result = session ? claimOpened(cmd.action, p, raw, session) : raw;
-  if (!URL_RESULT_ACTIONS.has(cmd.action)) return result;
-  const patterns = compilePatterns(swState.secretConfig);
-  return redactResultUrls(result, await secretHashes(), sha256Hex, (u) => redactText(u, patterns));
+  if (TAB_LEVEL_ACTIONS.has(cmd.action) || cmd.action === 'tab_new') front.switchedAt = 0;
+  // aborted: the server that asked may be gone, and nobody would release the tab
+  const result = session && !signal.aborted ? claimOpened(cmd.action, p, raw, session) : raw;
+  if (RAW_RESULT_ACTIONS.has(cmd.action)) return result;
+  const shown = await redactResult(result, await secretHashes(), sha256Hex, redactSecrets);
+  // browser_eval returns what the page's JS returned, unmasked (README); a dialog it opened is still redacted
+  if (cmd.action !== 'eval_js') return shown;
+  return { ...(shown as Record<string, unknown>), value: (result as { value?: unknown }).value };
 }

@@ -36,6 +36,7 @@ const fakeChrome = {
       removeListener: (fn: Updated) => void updated.delete(fn),
     },
     onCreated: event(),
+    onActivated: event(),
     query: (q: { active?: boolean }) => Promise.resolve(q.active ? tabs.filter((t) => t.active) : tabs),
     get: (id: number) => {
       const tab = tabs.find((t) => t.id === id);
@@ -57,6 +58,7 @@ const fakeChrome = {
       return Promise.resolve();
     },
   },
+  windows: { onFocusChanged: event() },
   scripting: {
     // only page-navigation's status probe uses it here
     executeScript: () => {
@@ -73,6 +75,8 @@ const fakeChrome = {
       cdp.push({ method, params });
       if (params.type === 'mouseWheel') scroll += Number(params.deltaX) + Number(params.deltaY);
       if (params.type === 'rawKeyDown') scroll += params.key === 'PageUp' ? -600 : 600;
+      if (method === 'Page.getFrameTree')
+        return Promise.resolve({ frameTree: { frame: { securityOrigin: blankOrigin } } });
       if (method !== 'Runtime.evaluate') return Promise.resolve({});
       if (String(params.expression).startsWith('JSON.stringify'))
         return Promise.resolve({ result: { value: '{"w":1000,"h":500}' } });
@@ -85,6 +89,9 @@ const fakeChrome = {
 
 // what Chrome answers when the tab shows its own error page, or the HTTP status of a loaded one
 let loaded: { error?: string; status?: number } = {};
+
+/** the origin CDP reports for an about:blank tab */
+let blankOrigin = '://';
 
 let route: (action: string, params?: Params) => Promise<unknown>;
 
@@ -108,6 +115,45 @@ beforeEach(() => {
 });
 
 describe('command routes', () => {
+  it('a window without an address of its own is judged by the site that opened it', async () => {
+    tabs = [{ id: 1, windowId: 1, active: true, url: 'about:blank' }];
+    blankOrigin = 'https://bank.example';
+    for (const action of ['eval_js', 'press', 'screenshot', 'snapshot'])
+      await expect(route(action, { expression: '1', key: 'Enter' })).rejects.toMatchObject({ code: 'DOMAIN_BLOCKED' });
+    blankOrigin = '://';
+    expect(await route('eval_js', { expression: '1' })).toEqual({ value: 'evaluated' });
+  });
+
+  it('eval gives nothing back when the page moved onto a blocked site meanwhile', async () => {
+    const send = vi.spyOn(fakeChrome.debugger, 'sendCommand').mockImplementationOnce(() => {
+      tabs = [{ id: 1, windowId: 1, active: true, url: 'https://bank.example/' }];
+      return Promise.resolve({ result: { value: 'balance' } } as never);
+    });
+    await expect(route('eval_js', { expression: 'x' })).rejects.toMatchObject({ code: 'DOMAIN_BLOCKED' });
+    send.mockRestore();
+  });
+
+  it('wait_for url never names the address of a blocked page', async () => {
+    const waiting = route('wait_for', { state: 'url', url: 'secret-path', timeoutMs: 1000 });
+    tabs = [{ id: 1, windowId: 1, active: true, url: 'https://bank.example/secret-path' }];
+    const err = (await waiting.catch((e: unknown) => e)) as Error;
+    expect(err).toMatchObject({ code: 'DOMAIN_BLOCKED' });
+    expect(err.message).not.toContain('secret-path');
+  });
+
+  it('a tab id Chrome cannot hold is "no such tab", not a timeout', async () => {
+    const { routeWithFocus } = await import('../src/background/command-routes.js');
+    for (const tabId of [2_147_483_648, -1, Number.MAX_SAFE_INTEGER])
+      await expect(
+        routeWithFocus({ id: 'c', action: 'tab_close', params: { tabId } }, new AbortController().signal),
+      ).rejects.toMatchObject({ code: 'TAB_NOT_FOUND' });
+  });
+
+  it('only web pages are opened', async () => {
+    for (const url of ['chrome://settings', 'view-source:chrome://extensions', 'blob:chrome-extension://x/y'])
+      await expect(route('navigate', { url })).rejects.toMatchObject({ code: 'INVALID_URL' });
+  });
+
   it('opens, selects, lists and closes tabs', async () => {
     expect(await route('tab_new', { url: 'https://c.example/' })).toMatchObject({ id: 9, url: 'https://c.example/' });
     expect(await route('tab_select', { tabId: 2 })).toEqual({ selected: 2 });
@@ -208,7 +254,11 @@ describe('input that changes the tab', () => {
       tabs = tabs.filter((t) => t.id !== 1).map((t) => ({ ...t, active: true }));
       return { ok: true, result: { clicked: 'e1' } };
     };
-    expect(await route('click', { ref: 'e1' })).toEqual({ clicked: 'e1', tabClosed: true });
+    expect(await route('click', { ref: 'e1' })).toMatchObject({
+      clicked: 'e1',
+      tabClosed: true,
+      note: expect.stringContaining('DISPATCHED_UNCONFIRMED') as unknown,
+    });
   });
 
   it('a trusted click is not dispatched on a page that replaced the measured one', async () => {
@@ -371,6 +421,19 @@ describe('sw-routing: per-command plumbing of the service worker', () => {
     )) as { clicked: string; followUpSnapshot?: { error?: string } };
     expect(broken.clicked).toBe('e1');
     expect(broken.followUpSnapshot?.error).toBeTruthy();
+    // the tab it acted on is gone: the click counts as sent, its outcome is unknown
+    const gone = await r.withFollowUpSnapshot(
+      { id: 'c', action: 'click', params: {} },
+      { clicked: 'e1', tabId: 99 },
+      {},
+      99,
+      new AbortController().signal,
+    );
+    expect(gone).toMatchObject({
+      clicked: 'e1',
+      tabClosed: true,
+      note: expect.stringContaining('UNCONFIRMED') as string,
+    });
     expect(
       await r.withFollowUpSnapshot(
         { id: 'c', action: 'click', params: {} },

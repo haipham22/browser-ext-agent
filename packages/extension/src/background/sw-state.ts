@@ -1,4 +1,5 @@
 import { type SecretConfig, secretConfigSchema } from '@haipham22/browser-ext-agent-shared';
+import { compilePatterns, redactText } from '../content/redact.js';
 import { STORAGE_KEYS } from '../shared/types.js';
 import { createDebuggerPool } from './debugger-pool.js';
 import { createDialogArms } from './dialog-arm.js';
@@ -39,7 +40,11 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   if (src.tabId != null) for (const fn of debuggerEvents) fn(src.tabId, method, params);
 });
 
+/** the owner's sensitivePatterns, for everything that leaves the browser or is stored */
+export const redactSecrets = (s: string): string => redactText(s, compilePatterns(swState.secretConfig));
+
 export const dialogs = createDialogArms({
+  redact: redactSecrets,
   acquire: (tabId) => debuggers.acquire(tabId),
   send: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
   onEvent: (fn) => {
@@ -54,11 +59,35 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   dialogs.disarm(src.tabId);
 });
 
-export const openDialogs = createOpenDialogs();
+/** a page blocked by a dialog runs nothing; a free one answers in a few ms */
+const DIALOG_PING_MS = 150;
+
+export const openDialogs = createOpenDialogs(redactSecrets, (tabId, frameId) =>
+  Promise.race([
+    chrome.scripting
+      .executeScript({ target: { tabId, frameIds: [frameId] }, injectImmediately: true, func: () => true })
+      .then(
+        () => true,
+        () => true,
+      ),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), DIALOG_PING_MS)),
+  ]),
+);
 
 export const tabOwners = createTabOwners();
 
-chrome.tabs.onRemoved.addListener((tabId) => tabOwners.forget(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabOwners.forget(tabId);
+  openDialogs.closed(tabId);
+});
+
+/** When the front tab last changed by the user's hand (0 = by an agent's own tab command). */
+export const front = { switchedAt: 0 };
+
+chrome.tabs.onActivated.addListener(() => (front.switchedAt = Date.now()));
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) front.switchedAt = Date.now();
+});
 
 export const openedTabs = createOpenedTabs();
 
@@ -87,6 +116,8 @@ export class PageError extends Error {
   constructor(
     public code: string,
     public detail: string,
+    /** the command typed into a secret field before it failed */
+    public sensitive = false,
   ) {
     // content-script messages often already start with the code — don't print it twice
     super(detail.startsWith(code) ? detail : `${code}: ${detail}`);

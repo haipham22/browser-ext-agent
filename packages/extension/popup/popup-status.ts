@@ -13,6 +13,11 @@ export function validateWsUrl(raw: string): { ok: true; url: string } | { ok: fa
   if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
     return { ok: false, error: 'URL must start with ws:// or wss://.' };
   }
+  // new URL() lets these through, but no server can ever answer there
+  if (/\s/.test(trimmed)) return { ok: false, error: 'The URL has a space in it. Use ws://host:port.' };
+  if (parsed.hash || parsed.search) return { ok: false, error: 'Remove everything after ? or #. Use ws://host:port.' };
+  if (parsed.hostname.length > 253 || !/^(\[[\da-f:.]+\]|[a-z\d._-]+)$/i.test(parsed.hostname))
+    return { ok: false, error: 'That is not a valid host name. Use ws://host:port.' };
   return { ok: true, url: trimmed };
 }
 

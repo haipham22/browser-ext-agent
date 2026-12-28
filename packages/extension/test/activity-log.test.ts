@@ -8,7 +8,14 @@ import {
   clip,
   MAX_ENTRIES,
 } from '../src/background/activity-log.js';
+import { maskCode } from '../src/background/activity-log-secrets.js';
 import type { ActivityEntry } from '../src/shared/types.js';
+
+it('code that presses keys shows none of its strings', () => {
+  const code = "/* don't */ for (const k of 'hunter2') await browser.press({key: k}); log(`x`) // it's";
+  expect(maskCode(code)).toBe("/* don't */ for (const k of '•••') await browser.press({key: k}); log(`•••`) // it's");
+  expect(maskCode("click({target: {name: 'Save'}})")).toBe("click({target: {name: 'Save'}})");
+});
 
 function setup(initial: ActivityEntry[] = [], max?: number, redact?: (s: string) => string) {
   let t = 1000;

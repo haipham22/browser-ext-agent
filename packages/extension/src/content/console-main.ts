@@ -15,7 +15,7 @@ import {
   LOG_DATASET_KEY,
   LOG_EVENT,
   LOG_LEVELS,
-  MAX_LOG_TEXT,
+  MAX_LOG_CARRY,
   type LogLevel,
 } from './console-channel.js';
 
@@ -44,8 +44,7 @@ const fmt = (args: unknown[]): string =>
       }
     })
     .join(' ')
-    // one char over so the isolated side sees it was longer and marks the cut (R55)
-    .slice(0, MAX_LOG_TEXT + 1);
+    .slice(0, MAX_LOG_CARRY);
 
 const originals = new Map<LogLevel, ConsoleFn>();
 const wrappers = new Map<LogLevel, ConsoleFn>();

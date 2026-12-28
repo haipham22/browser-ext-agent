@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { CAPTURE_ATTR, LOG_DATASET_KEY, LOG_EVENT, MAX_LOG_TEXT } from '../src/content/console-channel.js';
+import { CAPTURE_ATTR, LOG_DATASET_KEY, LOG_EVENT, MAX_LOG_CARRY } from '../src/content/console-channel.js';
 
 const root = document.documentElement;
 const frames: string[] = [];
@@ -34,14 +34,14 @@ describe('MAIN-world console hook', () => {
     expect(root.dataset[LOG_DATASET_KEY]).toBeUndefined();
   });
 
-  it('cuts long text one char over the limit and survives values JSON cannot write', () => {
+  it('bounds long text and survives values JSON cannot write', () => {
     frames.length = 0;
     const loop: Record<string, unknown> = {};
     loop.self = loop;
-    console.log('x'.repeat(MAX_LOG_TEXT + 50));
+    console.log('x'.repeat(MAX_LOG_CARRY + 50));
     console.log(loop);
     const [long, circular] = frames.map((f) => (JSON.parse(f) as { text: string }).text);
-    expect(long).toHaveLength(MAX_LOG_TEXT + 1);
+    expect(long).toHaveLength(MAX_LOG_CARRY);
     expect(circular).toBe('[object Object]');
   });
 

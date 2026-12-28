@@ -101,7 +101,8 @@ export function loadConfig(argv: string[] = process.argv, opts: { tokenFile?: st
     return { port: 8765, host: 'localhost', http: false, attachDirs: [], help: true };
   }
 
-  const port = Number(values.port ?? process.env.PORT ?? 8765);
+  const rawPort = values.port ?? process.env.PORT ?? '8765';
+  const port = Number(rawPort);
   const host = values.host ?? process.env.HOST ?? 'localhost';
   const rawToken = values.token ?? process.env.EXT_TOKEN ?? '';
   const cdpUrl = values.cdp ?? process.env.CDP_URL;
@@ -110,8 +111,8 @@ export function loadConfig(argv: string[] = process.argv, opts: { tokenFile?: st
     .filter(Boolean);
   const http = values.http === true || ['1', 'true'].includes((process.env.MCP_HTTP ?? '').toLowerCase());
 
-  if (!Number.isInteger(port) || port <= 0) {
-    throw new ExtAgentError('INVALID_PARAMS', `bad port: ${port}`);
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
+    throw new ExtAgentError('INVALID_PARAMS', `bad port: "${rawPort}" — use a whole number from 1 to 65535`);
   }
 
   const token = rawToken.trim();

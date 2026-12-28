@@ -9,6 +9,8 @@ const el = (id: string): HTMLElement => document.getElementById(id) as HTMLEleme
 
 function render(enabled: boolean, connStatus: string | undefined, compatIssue?: string): void {
   (el('enabled') as HTMLInputElement).checked = enabled;
+  // nothing acts while the agent is off: the sub-option is moot, its saved value is kept for the next switch-on
+  (el('background-tabs') as HTMLInputElement).disabled = !enabled;
   const status = el('status');
   const { dot: dotCls, text } = statusView(enabled, connStatus, compatIssue);
   status.innerHTML = `<span class="dot ${dotCls}"></span>`;
@@ -48,6 +50,7 @@ async function init(): Promise<void> {
   await refresh();
   chrome.storage.session.onChanged.addListener(() => void refresh());
 
+  let saved = JSON.stringify([initialUrl, tokenInput.value]);
   const save = async (reconnectIfEnabled = false): Promise<boolean> => {
     const check = validateWsUrl(urlInput.value);
     urlInput.setAttribute('aria-invalid', String(!check.ok));
@@ -58,11 +61,15 @@ async function init(): Promise<void> {
     urlErr.textContent = '';
     urlInput.value = check.url;
     urlInput.title = check.url;
+    const endpoint = JSON.stringify([check.url, tokenInput.value]);
+    // the pause timer and 'change' fire for the same text: a second reconnect dropped the first command's answer
+    const changed = endpoint !== saved;
+    saved = endpoint;
     await chrome.storage.local.set({
       [STORAGE_KEYS.SERVER_URL]: check.url,
       [STORAGE_KEYS.EXT_TOKEN]: tokenInput.value,
     });
-    if (reconnectIfEnabled && enabledInput.checked) {
+    if (changed && reconnectIfEnabled && enabledInput.checked) {
       await chrome.runtime.sendMessage({ type: 'popup_endpoint_changed' });
     }
     return true;

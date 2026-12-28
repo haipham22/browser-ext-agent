@@ -53,6 +53,7 @@ export function armExpect(
   tabId: number,
   timeoutMs: number,
   signal: AbortSignal,
+  synthetic = false,
 ): ArmedExpect {
   const cleanups: Array<() => void> = [];
   const dispose = (): void => {
@@ -68,6 +69,12 @@ export function armExpect(
         return;
       }
       dispose();
+      if (kind === 'popup' && watched === null && synthetic) {
+        const why =
+          'Chrome blocks window.open() on a plain click. If the click changed nothing else on the page, click once more with trusted:true';
+        reject(deps.fail('WAIT_TIMEOUT', `expect popup: no new tab opened within ${timeoutMs}ms — ${why}`));
+        return;
+      }
       const what = kind === 'popup' && watched === null ? 'no new tab opened' : `the ${kind} did not finish loading`;
       reject(
         deps.fail(
@@ -149,6 +156,8 @@ export interface ExpectSpec {
   kind: ExpectKind | undefined;
   tabId: number;
   timeoutMs?: number;
+  /** an untrusted input: Chrome's pop-up blocker stops the windows it opens */
+  synthetic?: boolean;
 }
 
 export async function withExpect<T>(
@@ -159,7 +168,7 @@ export async function withExpect<T>(
 ): Promise<T | Record<string, unknown>> {
   const { kind, tabId, timeoutMs } = spec;
   if (!kind) return dispatch();
-  const armed = armExpect(deps, kind, tabId, timeoutMs ?? DEFAULT_EXPECT_MS, signal);
+  const armed = armExpect(deps, kind, tabId, timeoutMs ?? DEFAULT_EXPECT_MS, signal, spec.synthetic);
   let result: T;
   try {
     result = await dispatch();

@@ -3,11 +3,11 @@ import { STORAGE_KEYS } from '../shared/types.js';
 import { CancelledError } from './command-queue.js';
 import { FOCUS_ACTIONS, routeWithFocus } from './command-routes.js';
 import { getActiveTabId } from './page-tabs.js';
-import { PageError, swState } from './sw-state.js';
+import { TAB_CLOSED } from './page-navigation.js';
+import { PageError, front, redactSecrets, swState } from './sw-state.js';
 import { OFFSCREEN_PATH } from '../../sandbox/messages.js';
-import { sha256Hex } from './scenario-store.js';
-import { redactSecretUrl } from './secret-urls.js';
-import { rememberSecretTyped, secretHashes } from './sw-stores.js';
+import { cleanDeep, maskFieldValues } from './activity-log-secrets.js';
+import { maskTypedSecrets, rememberSecretTyped, shownUrl } from './sw-stores.js';
 
 /** Per-command plumbing of the service worker: which lane / tab a command runs on, its follow-up snapshot, its error shape. */
 
@@ -51,6 +51,18 @@ export function pinnedTab(cmd: Command, lane: string | null): number | undefined
   return Number(lane.slice('tab:'.length));
 }
 
+/** An activation this short before the command arrived: the agent decided while the other tab was in front. */
+const SWITCH_WINDOW_MS = 50;
+
+/** The user changed tabs just as an input without a tabId came in: nobody can tell which tab it was meant for. */
+export function assertFrontSteady(pin: number | undefined, arrivedAt: number): void {
+  if (pin === undefined || front.switchedAt < arrivedAt - SWITCH_WINDOW_MS) return;
+  throw new PageError(
+    'TAB_NOT_ACTIVE',
+    'the user switched tabs just as this call arrived — not performed; look at the page again, or pass tabId',
+  );
+}
+
 /**
  * R60: the snapshot a tool answer carries is taken in the SAME lane turn as its action — asked for afterwards it
  * queued behind every call fired meanwhile, so five parallel clicks all answered when the last one finished.
@@ -67,13 +79,17 @@ export async function withFollowUpSnapshot(
   const r = acted as { tabId?: unknown; openedTab?: unknown; tabClosed?: unknown };
   const reported = [r.openedTab, r.tabId].find((x): x is number => typeof x === 'number') ?? pin;
   let followUp: unknown;
+  let closed = {};
   try {
     const params = { ...snap, tabId: snap.tabId ?? reported, session: cmd.params?.session };
     followUp = await routeWithFocus({ id: `${cmd.id}-snapshot`, action: 'snapshot', params }, signal);
   } catch (e) {
-    followUp = { error: toCommandError(e).message };
+    const error = toCommandError(e);
+    followUp = { error: error.message };
+    // closed after the wait that follows an input, before this snapshot
+    if (error.code === 'TAB_NOT_FOUND' && reported === pin && r.openedTab === undefined) closed = TAB_CLOSED;
   }
-  return { ...acted, followUpSnapshot: followUp };
+  return { ...acted, ...closed, followUpSnapshot: followUp };
 }
 
 /** The result names the tab it acted on, so the server snapshots that tab and the agent knows which one it was. */
@@ -95,6 +111,27 @@ export async function handleApplyConfig(cmd: Command): Promise<void> {
   await chrome.storage.session.set({ [STORAGE_KEYS.SECRET_CONFIG]: parsed.data });
 }
 
+/** Chrome's refusal to attach the debugger to a chrome://, Web Store or other extension's page */
+const CANNOT_ACT = /^cannot (access|attach to)/i;
+
+/** A tab closed mid-command fails with whatever Chrome API was running: say what happened instead. */
+export async function failureOf(
+  cmd: Command,
+  e: unknown,
+  lane: string | null,
+): Promise<{ code: string; message: string }> {
+  const error = toCommandError(e);
+  if (error.code !== 'COMMAND_TIMEOUT' || !lane) return error;
+  const tabId = Number(lane.slice('tab:'.length));
+  const open = await chrome.tabs.get(tabId).then(
+    () => true,
+    () => false,
+  );
+  if (open) return error;
+  const message = `COMMAND_CANCELLED: tab ${tabId} was closed while "${cmd.action}" was running — it may have run`;
+  return { code: 'COMMAND_CANCELLED', message };
+}
+
 export function toCommandError(e: unknown): { code: string; message: string } {
   let code =
     e instanceof PageError || e instanceof CancelledError || e instanceof ExtAgentError ? e.code : 'COMMAND_TIMEOUT';
@@ -105,11 +142,17 @@ export function toCommandError(e: unknown): { code: string; message: string } {
       code: 'TAB_NOT_FOUND',
       message: 'TAB_NOT_FOUND: tabId is not a valid tab id — browser_tab_list shows them',
     };
+  if (code === 'COMMAND_TIMEOUT' && e instanceof Error && CANNOT_ACT.test(e.message))
+    return {
+      code: 'PAGE_NOT_ACCESSIBLE',
+      message: `PAGE_NOT_ACCESSIBLE: ${redactSecrets(e.message)} (not performed)`,
+    };
   let message: string;
   if (e instanceof ExtAgentError) message = wireMessage(e);
   else if (e instanceof Error) message = e.message;
   else message = typeof e === 'string' ? e : JSON.stringify(e);
-  return { code, message };
+  // errors quote page text (candidate names, options, dialog messages): same redaction as the answer itself
+  return { code, message: redactSecrets(message) };
 }
 
 // ---- browser_script (D76): agent JS in a sandboxed Worker, hosted by an offscreen document ----
@@ -127,11 +170,12 @@ export async function openScriptDoc(): Promise<void> {
   await creatingDoc;
 }
 
-/** R52: a URL carrying a value typed into a secret field is masked before the side panel stores it. */
+/** What the side panel stores of a command: no value typed into a secret field, wherever it stands (R52). */
 export async function forActivityLog(cmd: Command): Promise<Command> {
-  const url = cmd.params?.url;
-  if (typeof url !== 'string') return cmd;
-  return { ...cmd, params: { ...cmd.params, url: await redactSecretUrl(url, await secretHashes(), sha256Hex) } };
+  const params = await cleanDeep(maskFieldValues(cmd.action, cmd.params ?? {}), async (s, key) =>
+    maskTypedSecrets(key === 'url' ? await shownUrl(s) : s),
+  );
+  return { ...cmd, params: params as Record<string, unknown> };
 }
 
 /** script_run answers ok:true with {ok:false} inside when the SCRIPT failed: row and journal step read as an error (dogfood r2/r4) */
@@ -139,6 +183,12 @@ export function outcomeOf(cmd: Command, result: unknown): { ok: true; result: un
   const r = result as { ok?: boolean; error?: string } | undefined;
   if (cmd.action === 'script_run' && r?.ok === false) return { ok: false, error: String(r.error ?? 'script failed') };
   return { ok: true, result };
+}
+
+/** An answer can hold what was typed (a field's value read back by a script): the stored row must not. */
+export async function outcomeForLog(outcome: ReturnType<typeof outcomeOf>): Promise<ReturnType<typeof outcomeOf>> {
+  const shown = await cleanDeep(outcome, async (s, key) => (key === 'dataUrl' ? s : maskTypedSecrets(s)));
+  return shown as ReturnType<typeof outcomeOf>;
 }
 
 export async function rememberIfSecretTyped(cmd: Command, result: unknown): Promise<void> {

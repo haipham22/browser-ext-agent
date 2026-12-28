@@ -25,6 +25,8 @@ FROM node:24-alpine
 WORKDIR /app
 
 COPY --from=builder /src/packages/server/bin/mcp.js /app/mcp.js
+# the server reads its version here; without it, it says 0.0.0 and yields the port to any other server
+COPY package.json /package.json
 
 # wget+tar in one RUN so the tarball never lives in its own layer
 RUN wget -qO /tmp/pc.tgz https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz \

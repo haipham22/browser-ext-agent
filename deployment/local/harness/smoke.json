@@ -1,0 +1,21 @@
+[
+  ["browser_navigate", { "url": "http://127.0.0.1:8811/" }],
+  ["browser_click", { "target": { "role": "link", "name": "Open popup" }, "expect": "popup" }],
+  ["browser_navigate", { "url": "http://127.0.0.1:8811/" }],
+  ["browser_find", { "target": { "selector": "button" } }],
+  ["browser_press", { "key": "Enter", "target": { "role": "textbox", "name": "Query" }, "expect": "navigation" }],
+  ["browser_eval", { "expression": "document.title" }],
+  ["browser_click", { "target": { "role": "heading", "name": "Next" }, "trusted": true }],
+  ["browser_screenshot", {}],
+  ["browser_handle_dialog", { "accept": true }],
+  ["browser_frames", {}],
+  ["browser_wait_for", { "url": "next.html", "timeoutMs": 2000 }],
+  ["browser_scroll", { "direction": "down", "amount": 100 }],
+  [
+    "browser_script",
+    {
+      "code": "await browser.navigate({ url: 'http://127.0.0.1:8811/' }); const r = await browser.click({ target: { role: 'link', name: 'Go next' }, expect: 'navigation' }); return r.navigation.title;"
+    }
+  ],
+  ["browser_tab_list", {}]
+]

@@ -95,7 +95,13 @@ export function createScriptHost(deps: ScriptHostDeps) {
         target: OFFSCREEN_TARGET,
         type: 'start',
         scriptId,
-        start: { code, methods: WORKER_METHODS, sleepCap: timeoutMs, max: SCRIPT_LIMITS.maxResultChars },
+        start: {
+          code,
+          methods: WORKER_METHODS,
+          sleepCap: timeoutMs,
+          max: SCRIPT_LIMITS.maxResultChars,
+          maxLogs: SCRIPT_LIMITS.maxLogs,
+        },
       });
       outcome = await Promise.race([r.done, stop]);
     } catch (e) {
@@ -131,6 +137,7 @@ export function createScriptHost(deps: ScriptHostDeps) {
     if (m.type === 'call') void handleCall(r, m);
     else if (m.type === 'log') r.log(String(m.line));
     else if (m.type === 'done') {
+      if (typeof m.logsDropped === 'number') r.logsDropped += m.logsDropped;
       if (!m.ok) r.settle({ ok: false, error: String(m.error) });
       else {
         try {

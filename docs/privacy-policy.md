@@ -7,7 +7,7 @@ redirect_from:
 
 # Privacy Policy — Browser Ext Agent
 
-Last updated: 2026-12-23
+Last updated: 2026-12-27
 
 Browser Ext Agent is a developer tool: it connects an AI agent running on your
 own machine to your own browser, so the agent can debug and test web apps while
@@ -26,7 +26,8 @@ the address of another machine, the data goes there instead. It exists so your
 agent can see and operate the page you are working on.
 
 Values of input fields, and text that looks like a token or key, are masked in
-snapshots; password, one-time-code and card fields are also hidden in screenshots.
+snapshots; password, one-time-code and card fields are also hidden in screenshots,
+inside embedded frames too.
 Masking cannot recognise every secret a page displays, and it does not apply to
 the results of JavaScript your agent runs in the page (`browser_eval`).
 
@@ -52,14 +53,21 @@ the following in Chrome's extension storage on your own device:
   and token. Kept until you change them or remove the extension.
 - **Saved flows** — only the flows saved for replay: their steps, including page
   addresses and typed text. Values typed into secret fields are refused. Kept until
-  you delete them in the side panel or remove the extension.
+  you delete them in the side panel or remove the extension. Off by default: if you
+  tick *Sync with your Chrome account* in the side panel, each saved flow is also
+  copied to Chrome's own sync storage, so it appears in every Chrome signed in to your
+  Google account with sync on. Google stores that copy under its Chrome sync terms;
+  we never receive it. Unticking stops the copying; flows already synced stay in your
+  account until you delete them.
 - **Recent flow runs** — the last 20 runs: flow name, step types, status, times and
   error codes. No page content.
 - **Activity log** — the last 300 agent commands: target, parameters, status and a
   short result summary, which can include short pieces of page text. Cleared when
   the browser closes, or when you press Clear in the side panel.
 - **Session safeguards** — the masking rules sent by your server, and one-way hashes
-  of values typed into secret fields. Cleared when the browser closes.
+  of values typed into secret fields, each with the value's length and a short
+  checksum, used to keep those values out of saved flows and the activity log. Cleared
+  when the browser closes.
 
 Turning the extension off cuts the connection immediately. Removing it deletes
 everything listed above.
@@ -74,7 +82,8 @@ everything listed above.
   JavaScript your agent asks for in the page, answer page dialogs, and (only
   with "Also act in background tabs" on) emulate focus / capture screenshots of
   background tabs (a visible "being debugged" banner appears while attached)
-- `storage` — keep the items listed under Retention on your device
+- `storage` — keep the items listed under Retention on your device, and (only if you
+  turn it on) sync saved flows through your Chrome account
 - `sidePanel` — show the activity log and your saved flows, so you can see what the
   agent does and delete flows
 - `offscreen` — host the sandboxed page where `browser_script` code from your own

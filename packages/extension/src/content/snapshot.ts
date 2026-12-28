@@ -1,7 +1,7 @@
 import { redactText } from './redact.js';
 import { verticalLines } from './inner-scroll-lines.js';
 import { applyBudget, makeViewPos, sideLines, viewportFilter, type SnapshotEntry } from './snapshot-scope.js';
-import { isInteractive as isInteractiveEl, isVisible, oneLine } from './a11y.js';
+import { isInteractive as isInteractiveEl, isVisible, oneLine, probeText } from './a11y.js';
 import {
   SKIP_TAGS,
   MAX_NODES,
@@ -119,7 +119,7 @@ export function buildSnapshot(config: SnapshotConfig, opts: SnapshotOptions = {}
     for (const child of el.children) walk(child, depth, suppress);
   };
 
-  const redactedText = (el: Element): string => redactText(oneLine(el.textContent ?? ''), config.sensitivePatterns);
+  const redactedText = (el: Element): string => redactText(oneLine(probeText(el)), config.sensitivePatterns);
 
   // a role=status live region is ONE line with its text: it carries the toast that confirms an action
   // ("Order placed"); an empty one (idle spinner slot) prints nothing (dogfood r4, was dropped whole)

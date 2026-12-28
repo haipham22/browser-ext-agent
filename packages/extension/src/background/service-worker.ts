@@ -6,12 +6,13 @@ import { createCommandQueue } from './command-queue.js';
 import { createCommandPipeline } from './command-pipeline.js';
 import { compilePatterns, redactText } from '../content/redact.js';
 import { getActiveTabId } from './page-tabs.js';
-import { debuggers, swState } from './sw-state.js';
+import { debuggers, swState, tabOwners } from './sw-state.js';
 import { routeWithFocus } from './command-routes.js';
 import { listenUiMessages } from './sw-messages.js';
 import { getEnabled, openScriptDoc } from './sw-routing.js';
 import { syncEarlyCapture } from './early-capture.js';
-import { runs } from './sw-stores.js';
+import { runs, scenarioSync } from './sw-stores.js';
+import { SYNC_PREFIX } from './scenario-sync.js';
 import { createScriptHost } from './script-host.js';
 
 // injected by compile.mjs: source revision of this build (capabilities handshake, D41)
@@ -63,6 +64,8 @@ const conn = createConnection({
       // orphan (e.g. a 25s wait_for of a dead server) does not hold the tab lane, and a step
       // queued by a dead runner never runs later (R9, D44)
       queue.cancelAll();
+      // the sessions lived in that server: a restarted agent gets its tab back at once
+      tabOwners.releaseAll();
       // the runner lives in the server: without the socket no step result can reach it
       void runs.interruptOpen(`connection to the server lost (${status})`).catch((e) => console.error(JOURNAL_LOG, e));
     }
@@ -139,11 +142,23 @@ async function syncConnection(userGesture: boolean): Promise<void> {
   await conn.connect();
 }
 
+// D116: the side panel switch and changes arriving from the user's other devices
+chrome.storage.onChanged.addListener((changes, area) => {
+  const logSync = (e: unknown): void => console.error('[bea] scenario sync:', e);
+  if (area === 'sync' && Object.keys(changes).some((k) => k.startsWith(SYNC_PREFIX)))
+    scenarioSync.reconcileNow().catch(logSync);
+  const toggled = changes[STORAGE_KEYS.SCENARIO_SYNC];
+  if (area === 'local' && toggled)
+    (toggled.newValue === true ? scenarioSync.reconcileNow() : scenarioSync.forget()).catch(logSync);
+});
+
 // MV3 service workers disallow top-level await; run async wake-up tasks via a sync entrypoint
 function bootstrap(): void {
   // a run still "running" on SW start lost its worker (and its socket) mid-step
   void runs.interruptOpen('extension service worker restarted mid-run').catch((e) => console.error(JOURNAL_LOG, e));
   // worker wake-up: reconnect right away if the user still has it enabled
   void syncConnection(false);
+  // edits made on other devices while this worker was asleep
+  scenarioSync.reconcileNow().catch((e: unknown) => console.error('[bea] scenario sync:', e));
 }
 bootstrap();

@@ -7,6 +7,7 @@ import {
   type RunTag,
   UNKNOWN_OUTCOME_CODES,
   assertKnownParams,
+  assertParamValues,
   runTagSchema,
 } from '@haipham22/browser-ext-agent-shared';
 
@@ -20,7 +21,7 @@ export const WORKER_METHODS = Object.keys(SCRIPT_METHODS).filter((n) => !SPECIAL
 export type WorkerMsg =
   | { type: 'call'; id: number; name: string; params: string }
   | { type: 'log'; line: string }
-  | { type: 'done'; ok: boolean; result?: string; error?: string };
+  | { type: 'done'; ok: boolean; result?: string; error?: string; logsDropped?: number };
 
 export type Outcome = { ok: true; result: unknown } | { ok: false; error: string };
 
@@ -110,6 +111,7 @@ export function callParams(
   delete params.session;
   try {
     assertKnownParams(action, params, `browser.${name}`);
+    assertParamValues(action, params, `browser.${name}`);
   } catch (e) {
     return errMessage(e);
   }

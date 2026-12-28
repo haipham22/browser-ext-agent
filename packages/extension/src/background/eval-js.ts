@@ -15,9 +15,24 @@ const SERIALIZE = `(() => {
   return s === undefined ? { undefined: true } : { total: s.length, head: s.slice(0, ${EVAL_CARRY_CHARS}) };
 })()`;
 
+type Thrown = {
+  description?: string;
+  value?: unknown;
+  subtype?: string;
+  preview?: { properties?: Array<{ name: string; value?: string }> };
+};
+
+/** What was thrown: an Error's text, a thrown string, or the fields of a plain object ("Object" said nothing). */
+function thrownText(x: Thrown | undefined): string {
+  if (x && x.value !== undefined) return typeof x.value === 'string' ? x.value : JSON.stringify(x.value);
+  const fields = x?.subtype === 'error' ? [] : (x?.preview?.properties ?? []);
+  const shown = fields.map((f) => `${f.name}: ${f.value ?? '?'}`).join(', ');
+  return shown ? `${x?.description ?? 'thrown'} {${shown}}` : (x?.description ?? 'the code threw undefined');
+}
+
 type Evaluated = {
   result?: { type?: string; value?: unknown; objectId?: string; unserializableValue?: string };
-  exceptionDetails?: { exception?: { description?: string } };
+  exceptionDetails?: { exception?: Thrown };
 };
 
 /**
@@ -29,7 +44,7 @@ type Evaluated = {
 export async function evalJs(tabId: number, expression: string, signal: AbortSignal): Promise<unknown> {
   const tab = await chrome.tabs.get(tabId);
   if (tab.url && isBlockedDomain(tab.url)) {
-    throw new PageError('DOMAIN_BLOCKED', tab.url);
+    throw new PageError('DOMAIN_BLOCKED', `tab ${tabId} is on a blocked domain`);
   }
   const target = { tabId };
   const started = Date.now();
@@ -51,8 +66,8 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
   });
   signal.addEventListener('abort', onAbort, { once: true });
   const run = async (params: Record<string, unknown>, method = CDP_EVALUATE): Promise<Evaluated> => {
-    const call = chrome.debugger.sendCommand(target, method, params) as Promise<Evaluated>;
-    const guarded = openDialogs.guard(tabId, call).catch((e: unknown) => {
+    const call = (): Promise<Evaluated> => chrome.debugger.sendCommand(target, method, params);
+    const guarded = openDialogs.race(tabId, call).catch((e: unknown) => {
       if (Date.now() - started >= EVAL_TIMEOUT_MS - 50) {
         throw new PageError(
           'EVAL_FAILED',
@@ -63,7 +78,7 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
     });
     const r = await Promise.race<Evaluated>([guarded, aborted]);
     if (r.exceptionDetails) {
-      const d = r.exceptionDetails.exception?.description ?? 'unknown JS error';
+      const d = thrownText(r.exceptionDetails.exception);
       if (/circular/i.test(d))
         throw new PageError('EVAL_FAILED', 'the expression ran, but its value is circular — return plain data');
       throw new PageError('EVAL_FAILED', d);
@@ -73,7 +88,13 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
   // V8 itself stops a busy loop: a terminate sent over chrome.debugger queues behind the busy evaluate (dogfood)
   const left = (): number => Math.max(1_000, EVAL_TIMEOUT_MS - (Date.now() - started));
   try {
-    const first = await run({ expression, returnByValue: false, awaitPromise: true, timeout: EVAL_TIMEOUT_MS });
+    const first = await run({
+      expression,
+      returnByValue: false,
+      generatePreview: true,
+      awaitPromise: true,
+      timeout: EVAL_TIMEOUT_MS,
+    });
     const obj = first.result ?? {};
     let value: string;
     let total: number | undefined;

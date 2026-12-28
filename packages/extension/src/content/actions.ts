@@ -1,6 +1,7 @@
 import { resolveElement } from './locate.js';
 import { prepareTarget } from './target.js';
 import { registerRef } from './refs.js';
+import { clip } from './snapshot-lines.js';
 import { verifyTyped } from './type-verify.js';
 import { isSensitiveInput, matchesBlockedSelector, redactText } from './redact.js';
 
@@ -153,17 +154,18 @@ export async function typeInto(
 
   const got = isField ? await writeFieldValue(el, text) : await writeEditorValue(editor!, text);
   const verdict = verifyTyped(text, got, isField ? 'field' : 'editor');
-  const secret =
-    (el instanceof HTMLInputElement && isSensitiveInput(el)) || matchesBlockedSelector(el, guards.blockedSelectors);
-  const shown = (v: string): string => redactText(v.length > 80 ? `${v.slice(0, 80)}…` : v, guards.sensitivePatterns);
+  const secret = isSensitiveInput(el) || matchesBlockedSelector(el, guards.blockedSelectors);
   if (verdict === 'mismatch') {
-    const detail = secret ? `field holds ${got.length} chars, expected ${text.length}` : `field holds "${shown(got)}"`;
-    throw new Error(`TYPE_VERIFY_FAILED: ${detail} — input was dispatched, inspect before retrying`);
+    // never the value itself: the page may have put something of the user's there
+    const failed = new Error(
+      `TYPE_VERIFY_FAILED: field holds ${got.length} chars that differ from the ${text.length} typed — input was dispatched, inspect before retrying`,
+    );
+    throw Object.assign(failed, { sensitive: secret });
   }
   const out: Record<string, unknown> = { typed: ref, verified: verdict };
   // lets the SW refuse to save this value in a scenario (D8, R8)
   if (secret) out.sensitive = true;
-  if (verdict === 'reformatted' && !secret) out.value = shown(got);
+  if (verdict === 'reformatted' && !secret) out.value = clip(redactText(got, guards.sensitivePatterns));
   return submit ? { ...out, ...submitAfterType(el, editor, isField) } : out;
 }
 

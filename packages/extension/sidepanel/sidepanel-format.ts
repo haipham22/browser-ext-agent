@@ -25,3 +25,12 @@ export function matches(e: ActivityEntry, q: string): boolean {
   const agent = e.session ? `agent ${e.session}` : '';
   return [e.action, toolName(e.action), agent, e.target, e.error ?? ''].join(' ').toLowerCase().includes(q);
 }
+
+/** The line under the "Sync with your Chrome account" switch (D116). */
+export function syncNote(on: boolean, state: { localOnly?: string[]; error?: string } | undefined): string {
+  if (!on) return 'Kept in this browser only.';
+  if (state?.error) return `Sync failed (${state.error}): scenarios stay in this browser until it works again.`;
+  const big = state?.localOnly?.length ?? 0;
+  const tail = big ? ` ${big} too big to sync (over 8 KB) stay in this browser.` : '';
+  return `Shared with every Chrome signed in to your account with sync on.${tail}`;
+}
