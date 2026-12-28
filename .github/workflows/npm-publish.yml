@@ -122,7 +122,8 @@ jobs:
   # push; the job uploads only when that tag does not exist yet, then tags it.
   # Requires repo variables CWS_PUBLISHER_ID + CWS_EXTENSION_ID and secrets
   # CWS_CLIENT_ID + CWS_CLIENT_SECRET + CWS_REFRESH_TOKEN; skips until set.
-  # workflow_dispatch re-uploads/submits the current version on demand.
+  # An earlier version still in review makes the job fail, untagged: rerun it when the review ends (D141).
+  # A rejected version needs a higher number: its tag already exists.
   cws:
     runs-on: ubuntu-latest
     needs: release
@@ -177,7 +178,6 @@ jobs:
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-          CWS_ALLOW_PENDING: '1'
         run: ./scripts/cws-upload.sh "$RUNNER_TEMP/browser-ext-agent.zip" publish
 
       - name: Tag the uploaded extension version
