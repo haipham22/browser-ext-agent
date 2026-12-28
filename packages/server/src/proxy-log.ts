@@ -40,5 +40,7 @@ export function givingUp(host: string, port: number, attempts: number): void {
 }
 
 export function unreachable(host: string, port: number, delayMs: number): void {
-  log.warn(`cannot reach the owner server at ${host}:${port} — retry in ${delayMs / 1000}s`);
+  log.warn(
+    `port ${port} is in use, but no browser-ext-agent server answers at ${host}:${port} — another program may hold it: stop that program or pass another --port; retry in ${delayMs / 1000}s`,
+  );
 }

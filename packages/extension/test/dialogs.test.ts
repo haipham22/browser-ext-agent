@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 
-import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
 import { createDebuggerPool } from '../src/background/debugger-pool.js';
 import { createDialogArms } from '../src/background/dialog-arm.js';
 import { createOpenDialogs } from '../src/background/open-dialogs.js';
@@ -93,6 +92,7 @@ describe('dialog arms (R6)', () => {
     const { arms, sent, release, fire } = armSetup();
     await arms.arm(7, { accept: false, promptText: 'hi' }, 30_000);
     expect(sent[0]).toEqual(['Page.enable', undefined]);
+    const stay = arms.whenStayed(7);
     fire(8, { type: 'alert', message: 'other tab' }); // ignored
     fire(7, { type: 'confirm', message: 'Sure?' });
     await new Promise((r) => setTimeout(r, 0));
@@ -101,6 +101,9 @@ describe('dialog arms (R6)', () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect(arms.takeHandled(7, 50)).toEqual({ type: 'confirm', message: 'Sure?', accepted: false, at: 100 });
     expect(arms.takeHandled(7, 50)).toBeUndefined(); // consumed
+    await arms.arm(7, { accept: false }, 30_000);
+    fire(7, { type: 'beforeunload', message: '' });
+    expect(await stay.dialog).toMatchObject({ type: 'beforeunload', accepted: false });
   });
 
   it('times out and disarms', async () => {
@@ -120,11 +123,44 @@ describe('dialog arms (R6)', () => {
 describe('open dialogs (R6)', () => {
   it('fails a pending command as soon as an unarmed dialog opens, and new ones at once', async () => {
     const d = createOpenDialogs();
-    const pending = d.guard(3, new Promise(() => {}));
+    const pending = d.guard(3, () => new Promise(() => {}));
+    await Promise.resolve();
     d.opened(3, { kind: 'confirm', message: 'Delete?' });
     await expect(pending).rejects.toMatchObject({ code: 'DIALOG_OPEN' });
-    await expect(d.guard(3, Promise.resolve(1))).rejects.toBeInstanceOf(ExtAgentError);
+    // not even started: sent to the blocked page, a click would run once the user answers
+    const work = vi.fn(() => Promise.resolve(1));
+    await expect(d.guard(3, work)).rejects.toThrow(/not performed/);
+    expect(work).not.toHaveBeenCalled();
     d.closed(3);
-    await expect(d.guard(3, Promise.resolve(1))).resolves.toBe(1);
+    await expect(d.guard(3, work)).resolves.toBe(1);
+  });
+
+  it('a dialog faked by the page neither fails a command nor locks the tab', async () => {
+    const d = createOpenDialogs(undefined, () => Promise.resolve(true));
+    let finish: (v: number) => void = () => {};
+    const pending = d.guard(3, () => new Promise<number>((r) => (finish = r)));
+    d.opened(3, { kind: 'confirm', message: 'fake' });
+    await new Promise((r) => setTimeout(r, 0));
+    finish(1);
+    await expect(pending).resolves.toBe(1);
+    d.opened(3, { kind: 'confirm', message: 'fake' });
+    await expect(d.guard(3, () => Promise.resolve(2))).resolves.toBe(2);
+  });
+
+  it('one lost ping while a page is replaced is not a "Leave site?" question', async () => {
+    const answers = vi.fn(() => Promise.resolve(true)).mockResolvedValueOnce(false);
+    const d = createOpenDialogs(undefined, answers);
+    d.opened(3, { kind: 'beforeunload', message: '' });
+    await expect(d.guard(3, () => Promise.resolve(1))).resolves.toBe(1);
+  });
+
+  it('leaving a tab passes an open alert, but not a "Leave site?" question', async () => {
+    const d = createOpenDialogs();
+    d.opened(3, { kind: 'alert', message: 'x' });
+    await expect(d.leave(3, () => Promise.resolve('left'))).resolves.toBe('left');
+    const leaving = d.leave(3, () => new Promise(() => {}));
+    d.opened(3, { kind: 'beforeunload', message: '' });
+    await expect(leaving).rejects.toThrow(/Leave site/);
+    await expect(d.leave(3, () => Promise.resolve('left'))).rejects.toThrow(/not performed/);
   });
 });

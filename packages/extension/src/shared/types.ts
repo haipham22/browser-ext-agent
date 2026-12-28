@@ -74,11 +74,12 @@ export interface PageCancel {
 export interface DialogNotice {
   type: 'dialog_notice';
   phase: 'open' | 'closed';
-  kind: 'alert' | 'confirm' | 'prompt';
+  kind: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
   message: string;
 }
 
-export type CommandResult = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
+export type CommandResult =
+  { ok: true; result: unknown } | { ok: false; error: { code: string; message: string; sensitive?: boolean } };
 
 export interface SecretConfigMessage {
   type: 'config_updated';

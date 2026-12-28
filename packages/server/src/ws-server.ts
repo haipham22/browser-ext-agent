@@ -40,6 +40,7 @@ export class WsServer {
   private readonly peers = new Set<WebSocket>();
   private readonly wss: WebSocketServer;
   private readonly httpServer: Server;
+  private readonly release: () => void;
   private currentConfig: SecretConfig | null = null;
   private readonly pingTimer: NodeJS.Timeout;
   private readonly contention = new ContentionTracker(() => this.onExtensionChange('contention'));
@@ -62,9 +63,11 @@ export class WsServer {
     this.compat = new ExtensionCompat(serverSide, onExtensionChange, (frame) => {
       if (this.isExtensionConnected) this.socket!.send(frame);
     });
-    ({ httpServer: this.httpServer, wss: this.wss } = listenBridge(port, host, httpHandler, (origin) =>
-      this.onExtensionChange('forbidden_origin', origin),
-    ));
+    ({
+      httpServer: this.httpServer,
+      wss: this.wss,
+      release: this.release,
+    } = listenBridge(port, host, httpHandler, (origin) => this.onExtensionChange('forbidden_origin', origin)));
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     // Chrome MV3 stops an SW whose WebSocket sees no JS-visible activity; protocol pings don't count,
     // so a real message it already handles (apply_config is a no-op re-store) goes every 25 s (D20)
@@ -234,6 +237,8 @@ export class WsServer {
     this.stopListening();
     peer.close(CLOSE_HANDOVER, 'handover: a newer server takes the port');
     if (this.socket) this.socket.close(1012, 'service restart');
+    // the other proxies too: they stayed attached to this server, which no longer has the extension
+    for (const p of this.peers) p.close(1012, 'service restart');
     this.handover?.onYielded?.();
   }
 
@@ -241,7 +246,7 @@ export class WsServer {
     this.pending.failAll('EXTENSION_NOT_CONNECTED');
     clearInterval(this.pingTimer);
     this.wss.close(); // external http server: only detaches the upgrade listener
-    this.httpServer.close(); // stops accepting + releases the port
+    this.release(); // stops accepting + releases the port
   }
 
   close(): void {

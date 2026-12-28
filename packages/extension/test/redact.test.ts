@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  maskInputValue,
-  redactText,
-  compilePatterns,
-  patternIssue,
-  MAX_PATTERN_LENGTH,
-  MAX_REDACT_INPUT,
-} from '../src/content/redact.js';
+import { maskInputValue, redactText, compilePatterns, MAX_REDACT_INPUT } from '../src/content/redact.js';
+import { MAX_PATTERN_LENGTH, patternIssue } from '@haipham22/browser-ext-agent-shared';
 
 describe('redact', () => {
   it('masks any non-empty input value', () => {

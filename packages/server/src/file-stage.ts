@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
+
+import { ExtAgentError } from '@haipham22/browser-ext-agent-shared';
 
 /**
  * Server-side staging for browser_attach_files (R10, D53 — supersedes the D52
@@ -47,11 +49,16 @@ export function sweepStaleInboxes(): void {
   }
 }
 
-/** Create the session's inbox (and the root) if missing; returns its path. Never throws on sweep races. */
+/** Create the session's inbox (and the root) if missing; returns its path. Refuses an inbox replaced by a link. */
 export function ensureInbox(sessionId?: string): string {
   sweepStaleInboxes();
   const dir = inboxDirOf(sessionId);
   mkdirSync(dir, { recursive: true });
+  if ([STAGE_ROOT, dir].some((d) => lstatSync(d).isSymbolicLink()))
+    throw new ExtAgentError(
+      'ATTACH_REFUSED',
+      'the staging inbox was replaced by a link — remove the link and try again',
+    );
   return dir;
 }
 

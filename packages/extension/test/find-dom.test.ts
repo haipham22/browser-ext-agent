@@ -19,6 +19,19 @@ describe('R15 findAll', () => {
     });
   });
 
+  it('D137: two keys in neighbouring blocks are both redacted in the name of their container', () => {
+    const key = 'x7'.repeat(12);
+    document.body.innerHTML = `<div id="d"><p>Bearer ${key}</p><p>Bearer ${key}</p></div>`;
+    const redact = [/Bearer\s+\w+/g];
+    expect(findAll({ target: { selector: '#d' } }, redact).matches[0]!.name).toBe('[REDACTED] [REDACTED]');
+  });
+
+  it('the pieces of a key split over elements are not named', () => {
+    document.body.innerHTML = '<div><b>sk-</b><code>abcdefghijklmnop</code></div><p>plain <b>word</b></p>';
+    const names = findAll({ target: { selector: 'b, code' } }, [/sk-[a-z]{10,}/g]).matches.map((m) => m.name);
+    expect(names).toEqual(['[REDACTED]', '[REDACTED]', 'word']);
+  });
+
   it('lists every match with ref, rect, visibility; [] when none; names redacted', () => {
     document.body.innerHTML = `
       <button>Buy</button>
@@ -26,7 +39,7 @@ describe('R15 findAll', () => {
       <button hidden>Buy</button>
       <button>Buy sk-abcdefghijklmnop</button>
       <button>Sell</button>`;
-    const redact = (s: string) => s.replace(/sk-[a-z]+/g, '[redacted]');
+    const redact = [/sk-[a-z]{10,}/g];
     const r = findAll({ target: { role: 'button', name: 'buy', exact: false } }, redact);
     expect(r.total).toBe(4);
     // visible first (click's own test), hidden last
@@ -38,7 +51,7 @@ describe('R15 findAll', () => {
     ]);
     expect(r.matches[0]).toMatchObject({ role: 'button', name: 'Buy', rect: { x: 5, y: 10, w: 50, h: 20 } });
     expect(r.matches[0]!.ref).toMatch(/^e\d+$/);
-    expect(r.matches[2]!.name).toBe('Buy [redacted]');
+    expect(r.matches[2]!.name).toBe('Buy [REDACTED]');
     expect(r.matches.every((m) => !m.covered)).toBe(true);
     expect(findAll({ target: { role: 'link', name: 'Nope' } }, redact)).toEqual({ total: 0, matches: [] });
     expect(() => findAll({ target: {} }, redact)).toThrow(/INVALID_PARAMS/);
@@ -48,7 +61,7 @@ describe('R15 findAll', () => {
     document.body.innerHTML = '<button>Pay</button><div id="modal">Cookie wall</div>';
     const modal = document.getElementById('modal')!;
     vi.spyOn(document, 'elementFromPoint').mockReturnValue(modal);
-    const [m] = findAll({ target: { role: 'button', name: 'Pay' } }, (s) => s).matches;
+    const [m] = findAll({ target: { role: 'button', name: 'Pay' } }, []).matches;
     expect(m).toMatchObject({ inViewport: true, covered: true });
   });
 });

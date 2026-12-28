@@ -1,7 +1,9 @@
 import { abortableSleep } from './command-queue.js';
-import { tabBlocked } from './domain-guard.js';
+import { assertTabAllowed, tabBlocked } from './domain-guard.js';
 import { blockedDomains, getPageTabId } from './page-tabs.js';
-import { PageError, openedTabs } from './sw-state.js';
+import type { HandledDialog } from './dialog-arm.js';
+import { PageError, dialogs, openDialogs, openedTabs } from './sw-state.js';
+import { shownUrl } from './sw-stores.js';
 
 /** Navigation: open/load a URL, wait for a tab to finish loading, wait for a URL, settle after a click (D17). */
 
@@ -15,10 +17,10 @@ function assertOpenable(url: string): void {
       'INVALID_URL',
       `"${url.slice(0, 80)}" is not an absolute URL — pass http(s)://… (not performed)`,
     );
-  if (/^\s*(view-source:\s*)*(data|javascript|file|filesystem|chrome-extension):/i.test(url)) {
+  if (!/^\s*(https?:|about:blank\s*$)/i.test(url)) {
     throw new PageError(
       'INVALID_URL',
-      'data:, javascript:, file: and extension URLs are not opened — serve the content over http(s) (not performed)',
+      'only http(s) pages are opened — no data:, javascript:, file:, chrome: or extension URLs (not performed)',
     );
   }
 }
@@ -29,7 +31,7 @@ export const ERROR_PAGE = /error page/i;
 const PROBE_MS = 1_000;
 
 /** HTTP status of the loaded page when it is an error; throws when nothing loaded at all. */
-async function httpError(tabId: number): Promise<number | undefined> {
+export async function httpError(tabId: number): Promise<number | undefined> {
   const probe = chrome.scripting.executeScript({
     target: { tabId },
     injectImmediately: true,
@@ -48,6 +50,28 @@ async function httpError(tabId: number): Promise<number | undefined> {
   }
 }
 
+/** Leave or close a tab. An armed "Stay" answer ends the wait: `stayed` says the tab did not move. */
+export async function leaveTab<T>(
+  tabId: number,
+  work: () => Promise<T>,
+): Promise<{ done: T } | { stayed: ReturnType<typeof stayedOutcome> }> {
+  const stay = dialogs.whenStayed(tabId);
+  try {
+    return await Promise.race([
+      openDialogs.leave(tabId, work).then((done) => ({ done })),
+      stay.dialog.then((d) => ({ stayed: stayedOutcome(d) })),
+    ]);
+  } finally {
+    stay.stop();
+  }
+}
+
+const stayedOutcome = (d: HandledDialog) => ({
+  stayed: true,
+  dialog: { type: d.type, message: d.message, accepted: d.accepted },
+  note: 'the page asked "Leave site?" and the armed answer was Stay: the tab did not move',
+});
+
 /** Navigate: wait for load (tabs.onUpdated, 15s timeout), return title+url. */
 export async function navigate(
   url: string,
@@ -55,35 +79,40 @@ export async function navigate(
   signal: AbortSignal,
   // R50: a new tab opened while another agent drives the front one must not push that one to the background
   openActive = true,
-): Promise<{ tabId?: number; title?: string; url?: string; httpStatus?: number }> {
+): Promise<{ tabId?: number; title?: string; url?: string; httpStatus?: number; stayed?: boolean }> {
   // Chrome silently drops top-level data:/javascript: navigations from an extension: the call waited 15 s and reported the OLD page (dogfood)
   assertOpenable(url);
   // a background tab (when allowed, D46) is navigated in place — never activated
   if (tabId != null) tabId = await getPageTabId({ tabId });
-  let tab: chrome.tabs.Tab;
   const previous = tabId ? (await chrome.tabs.get(tabId)).url : undefined;
-  if (tabId) {
-    tab = await chrome.tabs.update(tabId, { url });
-  } else {
-    tab = await chrome.tabs.create({ url, active: openActive });
-  }
-  if (!tab.id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
-  const loaded = await waitTabComplete(tab.id, 15_000, signal, url);
-  const done = await chrome.tabs.get(tab.id);
+  const id = tabId ?? (await chrome.tabs.create({ url, active: openActive })).id;
+  if (!id) throw new PageError('TAB_NOT_FOUND', 'no tab id after create');
+  const left = await leaveTab(id, async () => {
+    if (tabId) await chrome.tabs.update(tabId, { url });
+    return waitTabComplete(id, 15_000, signal, url);
+  });
+  const done = await chrome.tabs.get(id);
+  if ('stayed' in left) return { tabId: id, title: done.title, url: done.url, ...left.stayed };
+  const loaded = left.done;
   // A3: the URL checked above may redirect onto a blocked domain — report no title/url then
   if (tabBlocked(done, blockedDomains())) {
     // leave nothing behind: every later call on that tab, closing it included, would be refused
-    await (tabId ? chrome.tabs.update(tab.id, { url: 'about:blank' }) : chrome.tabs.remove(tab.id));
-    const left = tabId ? `tab ${tabId} now shows about:blank` : 'the tab was closed';
-    throw new PageError('DOMAIN_BLOCKED', `the URL ended on a blocked domain after redirects; ${left}`);
+    await (tabId ? chrome.tabs.update(id, { url: 'about:blank' }) : chrome.tabs.remove(id));
+    const now = tabId ? `tab ${tabId} now shows about:blank` : 'the tab was closed';
+    throw new PageError('DOMAIN_BLOCKED', `the URL ended on a blocked domain after redirects; ${now}`);
   }
   if (!loaded && previous !== undefined && done.url === previous && previous !== url) {
     throw new PageError(
       'COMMAND_TIMEOUT',
-      `tab ${tab.id} still shows the previous page after 15s — a dialog may be open in it, or the server does not answer`,
+      `tab ${id} still shows the previous page after 15s — a dialog may be open in it, or the server does not answer`,
     );
   }
-  const status = await httpError(tab.id);
+  if (/^chrome-extension:/i.test(done.url ?? ''))
+    throw new PageError(
+      'NAVIGATION_FAILED',
+      `the address led to an extension page, which cannot be opened this way; tab ${id} stays there`,
+    );
+  const status = await httpError(id);
   return { tabId: done.id, title: done.title, url: done.url, ...(status ? { httpStatus: status } : {}) };
 }
 
@@ -126,10 +155,16 @@ export function waitTabComplete(id: number, timeoutMs: number, signal: AbortSign
 export async function waitUrl(tabId: number, part: string, timeoutMs: number, signal: AbortSignal): Promise<unknown> {
   const start = Date.now();
   for (;;) {
-    const url = (await chrome.tabs.get(tabId)).url ?? '';
+    const tab = await chrome.tabs.get(tabId);
+    // the page may have moved to a blocked site since the command was checked
+    assertTabAllowed(tab, blockedDomains());
+    const url = tab.url ?? '';
     if (url.includes(part)) return { state: 'url', ms: Date.now() - start, url };
     if (Date.now() - start >= timeoutMs) {
-      throw new PageError('WAIT_TIMEOUT', `url does not contain "${part}" after ${timeoutMs}ms (last: ${url})`);
+      throw new PageError(
+        'WAIT_TIMEOUT',
+        `url does not contain "${part}" after ${timeoutMs}ms (last: ${await shownUrl(url)})`,
+      );
     }
     await abortableSleep(100, signal);
   }
@@ -172,11 +207,17 @@ async function waitNavSettle(tabId: number, signal: AbortSignal): Promise<void> 
 
 export interface InputOutcome {
   tabClosed?: true;
+  note?: string;
   /** the page opened a tab: the one to go on with */
   openedTab?: number;
   /** every tab it opened, when more than one */
   openedTabs?: number[];
 }
+
+export const TAB_CLOSED = {
+  tabClosed: true,
+  note: '[evidence: DISPATCHED_UNCONFIRMED] the tab closed right after the input: whether the page finished (a form sent, an order placed) is not known — check before relying on it or repeating it',
+} as const;
 
 /** Tabs that still exist and show a page (not a browser or extension page), and which of them is in front. */
 async function pagesAmong(ids: number[]): Promise<Array<{ id: number; active: boolean }>> {
@@ -203,10 +244,10 @@ export async function withInputOutcome<T extends object>(
     const result = await dispatch();
     const outcome: InputOutcome = {};
     try {
-      await waitNavSettle(tabId, signal);
+      await openDialogs.race(tabId, () => waitNavSettle(tabId, signal));
     } catch (e) {
       if (!(e instanceof Error && NO_TAB.test(e.message))) throw e;
-      outcome.tabClosed = true;
+      Object.assign(outcome, TAB_CLOSED);
     }
     const pages = await pagesAmong(watch.opened);
     if (pages.length > 0) outcome.openedTab = (pages.find((p) => p.active) ?? pages.at(-1)!).id;

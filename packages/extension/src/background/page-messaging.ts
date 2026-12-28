@@ -1,7 +1,9 @@
+import { isBlockedFrame } from '@haipham22/browser-ext-agent-shared';
 import { type CommandResult, type PageCancel, type PageCommand } from '../shared/types.js';
 import { ERROR_PAGE, withInputOutcome } from './page-navigation.js';
-import { getActiveTabId, getPageTabId, isBlockedDomain } from './page-tabs.js';
-import { PageError, dialogs, openDialogs, swState } from './sw-state.js';
+import { blockedDomains, getActiveTabId, getPageTabId } from './page-tabs.js';
+import { PageError, dialogs, openDialogs, redactSecrets, swState } from './sw-state.js';
+import { shownUrl } from './sw-stores.js';
 
 /** Talking to the content script: send a command to one frame (inject on demand), unwrap its result; dialogs and frames. */
 
@@ -44,11 +46,10 @@ export async function pageCommand(
     const started = Date.now();
     const frameId = typeof p.frameId === 'number' ? p.frameId : 0;
     const run = async (): Promise<unknown> => {
-      const r = (await openDialogs.guard(
-        tabId,
+      const r = (await openDialogs.guard(tabId, () =>
         sendToPage(tabId, { type: 'command', action, params: p, cmdId }, frameId),
       )) as CommandResult;
-      if (!r.ok) throw new PageError(r.error.code, r.error.message);
+      if (!r.ok) throw new PageError(r.error.code, r.error.message, r.error.sensitive);
       return r.result;
     };
     // typing without submit never navigates: no settle wait (R42)
@@ -61,9 +62,13 @@ export async function pageCommand(
 }
 
 /** Run content.js in a frame that has none yet; says why when nothing can run there. */
-async function injectContent(tabId: number, frameId: number): Promise<void> {
+async function injectContent(tabId: number, frameId: number, injectImmediately: boolean): Promise<void> {
   try {
-    await chrome.scripting.executeScript({ files: ['content.js'], target: { tabId, frameIds: [frameId] } });
+    await chrome.scripting.executeScript({
+      files: ['content.js'],
+      target: { tabId, frameIds: [frameId] },
+      injectImmediately,
+    });
   } catch (e) {
     const m = messageOf(e);
     // about:, chrome://, data:, the Web Store: nothing can run there — say so instead of a timeout (dogfood)
@@ -73,7 +78,10 @@ async function injectContent(tabId: number, frameId: number): Promise<void> {
         (t) => t.url || t.pendingUrl || '?',
         () => '?',
       );
-      throw new PageError('PAGE_NOT_ACCESSIBLE', `the extension cannot script ${url.slice(0, 120)} (not performed)`);
+      throw new PageError(
+        'PAGE_NOT_ACCESSIBLE',
+        `the extension cannot script ${(await shownUrl(url)).slice(0, 120)} (not performed)`,
+      );
     }
     if (ERROR_PAGE.test(m))
       throw new PageError('NAVIGATION_FAILED', `tab ${tabId} has no page to act on (not performed)`);
@@ -82,24 +90,28 @@ async function injectContent(tabId: number, frameId: number): Promise<void> {
   }
 }
 
+const wentAway = (action: string): PageError =>
+  new PageError('COMMAND_CANCELLED', `the page went away before it answered "${action}" — it may have run`);
+
 /** Send message to content script; if missing, inject and retry once. */
 export async function sendToPage(tabId: number, command: PageCommand, frameId = 0): Promise<unknown> {
   // the config travels with the command (D49): the page never runs one unconfigured
   const msg: PageCommand = { ...command, config: swState.secretConfig ?? undefined };
   // always address ONE frame: once content.js runs in child frames (R6), a
   // broadcast would be answered by whichever frame replies first
-  const send = (): Promise<unknown> => chrome.tabs.sendMessage(tabId, msg, { frameId });
+  const send = async (): Promise<unknown> => {
+    const reply: unknown = await chrome.tabs.sendMessage(tabId, msg, { frameId });
+    // a tab closed mid-command answers undefined
+    if (reply === undefined) throw wentAway(command.action);
+    return reply;
+  };
   try {
     return await send();
   } catch (error_) {
-    if (!NO_RECEIVER.test(messageOf(error_)) && !REPEATABLE_ACTIONS.has(command.action)) {
-      throw new PageError(
-        'COMMAND_CANCELLED',
-        `the page went away before it answered "${command.action}" — it may have run`,
-      );
-    }
+    if (!NO_RECEIVER.test(messageOf(error_)) && !REPEATABLE_ACTIONS.has(command.action)) throw wentAway(command.action);
   }
-  await injectContent(tabId, frameId);
+  // a frame that never finishes loading is still painted: its mask cannot wait for document_idle
+  await injectContent(tabId, frameId, /_screenshot$/.test(command.action));
   try {
     return await send();
   } catch (error_) {
@@ -139,7 +151,7 @@ const MAX_FRAME_URL = 150;
 /** Child-frame URLs of ad/tracking slots carry kilobytes of query; the page and the path identify a frame. */
 function frameUrl(url: string | undefined, frameId: number): string | undefined {
   if (!url || frameId === 0) return url;
-  const bare = url.split(/[?#]/)[0]!;
+  const bare = redactSecrets(url.split(/[?#]/)[0]!);
   return bare.length > MAX_FRAME_URL ? `${bare.slice(0, MAX_FRAME_URL)}…` : bare;
 }
 
@@ -156,7 +168,8 @@ export async function frameList(tabId: number): Promise<unknown> {
       } catch {
         frameTitle = undefined; // cross-origin parent
       }
-      return { url: location.href, title: document.title, name: window.name, frameTitle };
+      const where = [location.href, self.origin, ...Array.from(location.ancestorOrigins)];
+      return { where, title: document.title, name: window.name, frameTitle };
     },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -174,15 +187,15 @@ export async function frameList(tabId: number): Promise<unknown> {
   });
   const res = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));
   return res.map((r) => {
-    const f = (r.result ?? {}) as { url?: string; title?: string; name?: string; frameTitle?: string };
-    const blocked = f.url ? isBlockedDomain(f.url) : false;
+    const f = (r.result ?? {}) as { where?: string[]; title?: string; name?: string; frameTitle?: string };
+    const blocked = isBlockedFrame(f.where ?? [], blockedDomains());
     // like tab_list: a blocked frame shows only that it exists (A3)
     return {
       frameId: r.frameId,
       ...(blocked
         ? { blocked: true }
         : {
-            url: frameUrl(f.url, r.frameId),
+            url: frameUrl(f.where?.[0], r.frameId),
             title: f.title,
             name: f.name || undefined,
             frameTitle: f.frameTitle || undefined,

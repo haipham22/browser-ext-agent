@@ -11,7 +11,7 @@ function setup(opts: { secrets?: string[]; patterns?: RegExp[] } = {}) {
       data = all;
       return Promise.resolve();
     },
-    wasTypedIntoSecret: (t) => Promise.resolve((opts.secrets ?? []).includes(t)),
+    holdsTypedSecret: (t) => Promise.resolve((opts.secrets ?? []).some((s) => t.includes(s))),
     sensitivePatterns: () => opts.patterns ?? [],
     now: () => 42,
   });
@@ -89,6 +89,13 @@ describe('scenario store (R8)', () => {
         params: { pw: 'hunter2hunter2' },
       },
     ];
+    cases.push(
+      { ...base, name: 'MyTypedPw-777' },
+      {
+        ...base,
+        steps: [{ action: 'navigate', params: { url: 'https://a.example/?q=MyTypedPw%2D777' } }],
+      },
+    );
     for (const c of cases) expect(await codeOf(store.save(c, false))).toBe('SCENARIO_SECRET_VALUE');
     expect(await store.save({ ...base, extract: 'document.title' }, false)).toMatchObject({ name: 'x' });
   });

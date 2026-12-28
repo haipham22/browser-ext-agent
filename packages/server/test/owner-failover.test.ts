@@ -33,7 +33,11 @@ function fakeWs(listen: boolean) {
 function setup(binds: boolean[]) {
   const wss: Array<ReturnType<typeof fakeWs>> = [];
   const yielded: Array<() => void> = [];
-  const peers: Array<{ hooks: Hooks; client: { send: ReturnType<typeof vi.fn>; ownerVersion: string | null } }> = [];
+  const peers: Array<{
+    url: string;
+    hooks: Hooks;
+    client: { send: ReturnType<typeof vi.fn>; ownerVersion: string | null };
+  }> = [];
   const failover = createOwnerFailover({
     cfg: { host: 'localhost', port: 8765, extToken: 'tok', http: false },
     secretConfig: DEFAULT_SECRET_CONFIG,
@@ -43,14 +47,14 @@ function setup(binds: boolean[]) {
       yielded.push(onYielded);
       return ws as unknown as WsServer;
     },
-    createPeerClient: (_url: string, hooks: Hooks) => {
+    createPeerClient: (url: string, hooks: Hooks) => {
       const client = {
         send: vi.fn(() => Promise.resolve({ result: 'peer' })),
         ownerVersion: '9.9.9' as string | null,
         isOpen: true,
         close: vi.fn(),
       };
-      peers.push({ hooks, client });
+      peers.push({ url, hooks, client });
       return client;
     },
   });
@@ -77,6 +81,12 @@ describe('owner / proxy failover (D23, D59, D60)', () => {
     expect(wss[0]!.setSecretConfig).toHaveBeenCalledWith(DEFAULT_SECRET_CONFIG);
     await expect(failover.send('tab_list')).resolves.toMatchObject({ result: 'ws:tab_list' });
     expect(peers).toHaveLength(0);
+    // the stdio agent is a session of its own; an HTTP one keeps its tag
+    const sessionOf = (n: number) =>
+      (wss[0]!.dispatch.mock.calls[n]![0] as { params?: { session?: unknown } }).params?.session;
+    expect(sessionOf(0)).toMatch(/^[0-9a-f]{12}$/);
+    await failover.send('tab_list', { session: 'http1' });
+    expect(sessionOf(1)).toBe('http1');
     failover.endSession('s1');
     expect(wss[0]!.endSession).toHaveBeenCalledWith('s1');
     failover.close();
@@ -89,7 +99,7 @@ describe('owner / proxy failover (D23, D59, D60)', () => {
     await flush();
     expect(wss[0]!.close).toHaveBeenCalled();
     expect(peers).toHaveLength(1);
-    await expect(failover.send('tab_list')).rejects.toThrow(/^EXTENSION_NOT_CONNECTED: no owner server reachable/);
+    await expect(failover.send('tab_list')).rejects.toThrow(/EXTENSION_NOT_CONNECTED: port \d+ is taken/);
     peers[0]!.hooks.onOpen();
     await started;
     await expect(failover.send('tab_list')).resolves.toEqual({ result: 'peer' });
@@ -105,6 +115,18 @@ describe('owner / proxy failover (D23, D59, D60)', () => {
     expect(wss).toHaveLength(2);
     await flush();
     await expect(failover.send('tab_list')).resolves.toMatchObject({ result: 'ws:tab_list' });
+  });
+
+  it('a port handed over but still taken (Docker publishes it) is not asked for again', async () => {
+    const { failover, peers } = setup([false, false]);
+    void failover.start();
+    await flush();
+    expect(peers[0]!.url).toContain('version=');
+    peers[0]!.hooks.onOpen();
+    peers[0]!.hooks.onClose(true, CLOSE_HANDOVER);
+    await flush();
+    expect(peers).toHaveLength(2);
+    expect(peers[1]!.url).not.toContain('version=');
   });
 
   it('a rejected token fails tool calls, is logged once, and retries slowly', async () => {
@@ -144,7 +166,7 @@ describe('owner / proxy failover (D23, D59, D60)', () => {
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/^giving up: .* after 8 attempts/));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(peers).toHaveLength(MAX_PROXY_FAILURES);
-    await expect(failover.send('tab_list')).rejects.toThrow(/no owner server reachable/);
+    await expect(failover.send('tab_list')).rejects.toThrow(/EXTENSION_NOT_CONNECTED: port \d+ is taken/);
   });
 
   it('an owner that yields to a newer peer becomes its proxy after the handover delay', async () => {
@@ -156,7 +178,7 @@ describe('owner / proxy failover (D23, D59, D60)', () => {
     expect(peers).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(peers).toHaveLength(1);
-    await expect(failover.send('tab_list')).rejects.toThrow(/no owner server reachable/);
+    await expect(failover.send('tab_list')).rejects.toThrow(/EXTENSION_NOT_CONNECTED: port \d+ is taken/);
     peers[0]!.hooks.onOpen();
     await expect(failover.send('tab_list')).resolves.toEqual({ result: 'peer' });
   });

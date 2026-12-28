@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { watchPasswordFields } from '../src/content/password-watch.js';
+import { isSensitiveInput } from '../src/content/redact.js';
 import { finishScreenshot, prepareScreenshot, scrollContainer, typeInto } from '../src/content/actions.js';
 import { selectOption } from '../src/content/controls.js';
 
@@ -112,10 +114,9 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
   it('screenshot masking covers text that matches a sensitive pattern', () => {
     document.body.innerHTML = '<p id="key">key sk-abcdefghij12345</p><p id="plain">hello</p>';
     expect(prepareScreenshot([], [], [/sk-[a-z0-9]{10,}/g])).toBe(1);
-    expect(document.getElementById('key')!.className).toContain('bea-blur-secret');
-    expect(document.getElementById('bea-mask-style')!.textContent).toContain('opacity:0');
+    expect(document.getElementById('key')!.style.opacity).toBe('0');
     finishScreenshot();
-    expect(document.getElementById('key')!.className).toBe('');
+    expect(document.getElementById('key')!.style.opacity).toBe('');
   });
 
   it('screenshot masking covers frames on a blocked domain', () => {
@@ -123,10 +124,10 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     document.body.innerHTML =
       '<iframe id="bad" src="https://bank.example/x"></iframe><iframe id="ok" src="https://widget.example/y"></iframe>';
     expect(prepareScreenshot([], ['bank.example'])).toBe(1);
-    expect(document.getElementById('bad')!.className).toContain('bea-blur-secret');
-    expect(document.getElementById('ok')!.className).not.toContain('bea-blur-secret');
+    expect(document.getElementById('bad')!.style.opacity).toBe('0');
+    expect(document.getElementById('ok')!.style.opacity).toBe('');
     finishScreenshot();
-    expect(document.getElementById('bad')!.className).not.toContain('bea-blur-secret');
+    expect(document.getElementById('bad')!.style.opacity).toBe('');
   });
 
   it('R38: masks inside open shadow roots and text split over elements', () => {
@@ -135,16 +136,23 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
     shadow.innerHTML = '<span id="inner">key sk-abcdefghij12345</span><input id="pw" type="password">';
     const patterns = [/sk-[a-z0-9]{10,}/g, /4111 1111/g];
     expect(prepareScreenshot([], [], patterns)).toBe(3);
-    expect(shadow.getElementById('inner')!.className).toContain('bea-blur-secret');
-    expect(shadow.getElementById('pw')!.className).toContain('bea-blur-secret');
-    expect(shadow.getElementById('bea-mask-style')).not.toBeNull();
+    expect(shadow.getElementById('inner')!.style.opacity).toBe('0');
+    expect(shadow.getElementById('pw')!.style.opacity).toBe('0');
     // the split card number: its <p>, not the parts nor the body
-    expect(document.getElementById('card')!.className).toContain('bea-blur-secret');
-    expect(document.body.className).not.toContain('bea-blur-secret');
+    expect(document.getElementById('card')!.style.opacity).toBe('0');
+    expect(document.body.style.opacity).toBe('');
     finishScreenshot();
-    expect(shadow.getElementById('inner')!.className).toBe('');
-    expect(shadow.getElementById('bea-mask-style')).toBeNull();
-    expect(document.getElementById('card')!.className).toBe('');
+    expect(shadow.getElementById('inner')!.style.opacity).toBe('');
+    expect(document.getElementById('card')!.style.opacity).toBe('');
+  });
+
+  it('D137: harmless neighbours stay in the picture, a key split over inline elements does not', () => {
+    document.body.innerHTML = `<main id="m"><p>sk-learn</p><p>Order2026122700001</p></main>
+      <div id="k"><b>sk-</b><code>abcdefghij12345</code></div>`;
+    prepareScreenshot([], [], [/sk-[A-Za-z0-9]{10,}/g]);
+    expect(document.getElementById('m')!.style.opacity).toBe('');
+    expect(document.getElementById('k')!.style.opacity).toBe('0');
+    finishScreenshot();
   });
 
   it('dogfood r4: script text never masks its container; long paragraphs and input values are still masked', () => {
@@ -152,11 +160,105 @@ describe('typeInto, scrollContainer & selectOption (DOM)', () => {
       <p id="long">${'filler '.repeat(900)}<span>ok</span> key sk-abcdefghij12345 tail</p>
       <input id="v" value="sk-abcdefghij12345"><textarea id="ta">plain</textarea>`;
     prepareScreenshot([], [], [/sk-[a-z0-9]{10,}/g]);
-    expect(document.body.className).not.toContain('bea-blur-secret');
-    expect(document.getElementById('h')!.className).toBe('');
-    expect(document.getElementById('long')!.className).toContain('bea-blur-secret');
-    expect(document.getElementById('v')!.className).toContain('bea-blur-secret');
-    expect(document.getElementById('ta')!.className).toBe('');
+    expect(document.body.style.opacity).toBe('');
+    expect(document.getElementById('h')!.style.opacity).toBe('');
+    expect(document.getElementById('long')!.style.opacity).toBe('0');
+    expect(document.getElementById('v')!.style.opacity).toBe('0');
+    expect(document.getElementById('ta')!.style.opacity).toBe('');
     finishScreenshot();
+  });
+
+  it('masks any element of blockedSelectors, a chosen option, inline !important; puts the page back as it was', () => {
+    document.body.innerHTML = `<span id="private">x</span>
+      <select id="sel"><option>sk-abcdefghij12345</option></select>
+      <p id="inline" style="opacity: 1 !important; color: red">sk-abcdefghij12345</p>
+      <img id="img" alt="sk-abcdefghij12345">`;
+    const el = (id: string) => document.getElementById(id)!;
+    const before = el('inline').getAttribute('style');
+    prepareScreenshot(['#private'], [], [/sk-[a-z0-9]{10,}/g]);
+    for (const id of ['private', 'sel', 'inline', 'img']) expect(el(id).style.opacity).toBe('0');
+    finishScreenshot();
+    expect(el('private').hasAttribute('style')).toBe(false);
+    expect(el('inline').getAttribute('style')?.replace(/;$/, '')).toBe(before);
+  });
+
+  it('puts back transition values the shorthand replaced', () => {
+    document.body.innerHTML = '<p id="t" style="transition-duration: 2s">sk-abcdefghij12345</p>';
+    const el = document.getElementById('t')!;
+    prepareScreenshot([], [], [/sk-[a-z0-9]{10,}/g]);
+    finishScreenshot();
+    expect(el.getAttribute('style')?.replace(/;$/, '')).toBe('transition-duration: 2s');
+  });
+
+  it('masks option labels, blocked <object> pages and dialogs inside a hidden element', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    document.body.innerHTML = `<select id="s"><option label="sk-abcdefghij12345">a</option></select>
+      <object id="o" data="https://bank.example/x"></object>
+      <div id="private"><dialog id="d">x</dialog></div>`;
+    prepareScreenshot(['#private'], ['bank.example'], [/sk-[a-z0-9]{10,}/g]);
+    for (const id of ['s', 'o', 'private', 'd'])
+      expect([id, document.getElementById(id)!.style.opacity]).toEqual([id, '0']);
+    finishScreenshot();
+  });
+
+  it('remembers a password field shown as text before the agent looked', async () => {
+    watchPasswordFields();
+    document.body.innerHTML = '<input id="f" type="password" name="f1">';
+    const f = document.getElementById('f') as HTMLInputElement;
+    f.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    f.type = 'text';
+    await new Promise((r) => setTimeout(r));
+    expect(isSensitiveInput(f)).toBe(true);
+  });
+
+  it('hideFrames hides every frame', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    document.body.innerHTML = '<iframe id="pay" src="https://pay.example/"></iframe>';
+    expect(prepareScreenshot([], [], [], { hideFrames: true })).toBe(1);
+    finishScreenshot();
+  });
+
+  it('knows a secret field by autocomplete tokens, name, label, and after "show password"', () => {
+    const field = (html: string): Element => {
+      document.body.innerHTML = html;
+      return document.body.firstElementChild!;
+    };
+    for (const html of [
+      '<input autocomplete="billing cc-number">',
+      '<input autocomplete="current-password">',
+      '<select autocomplete="cc-exp-month"><option>1</option></select>',
+      '<input name="cardnumber">',
+      '<input id="user_pwd">',
+      '<input name="otpCode">',
+      '<input name="cvv">',
+      '<input name="newpassword2">',
+      '<input id="security_code">',
+      '<input name="access_token">',
+      '<input aria-label="Mã xác thực / verification code">',
+    ])
+      expect([html, isSensitiveInput(field(html))]).toEqual([html, true]);
+    for (const html of [
+      '<input name="passengerName">',
+      '<input name="email" autocomplete="username">',
+      '<input type="checkbox" name="show_password">',
+      '<input name="shipping" aria-label="Shipping address">',
+      '<textarea name="note"></textarea>',
+    ])
+      expect([html, isSensitiveInput(field(html))]).toEqual([html, false]);
+    const pw = field('<input type="password" name="f1">') as HTMLInputElement;
+    expect(isSensitiveInput(pw)).toBe(true);
+    pw.type = 'text';
+    expect(isSensitiveInput(pw)).toBe(true);
+  });
+
+  it('a value the page put in the field instead is never quoted', async () => {
+    document.body.innerHTML = '<input id="f" name="note">';
+    const f = document.getElementById('f') as HTMLInputElement;
+    f.addEventListener('input', () => (f.value = 'what the user stored'));
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 50, 20));
+    const guards = { sensitivePatterns: [], blockedSelectors: [] };
+    await expect(typeInto({ target: { selector: '#f' } }, 'abc', false, guards)).rejects.toThrow(
+      /TYPE_VERIFY_FAILED: field holds 20 chars that differ from the 3 typed/,
+    );
   });
 });

@@ -1,4 +1,8 @@
+import { z } from 'zod';
+
+import { ATTACH_MODES } from './attach.js';
 import { ExtAgentError } from './errors.js';
+import { targetSchema } from './protocol.js';
 
 /**
  * R47: params each step / script action accepts — the same keys as its browser_* tool (a test in
@@ -44,6 +48,69 @@ const REQUIRED_KEYS: Readonly<Record<string, readonly string[]>> = {
   attach_files: ['paths'],
   find: ['target'],
 };
+
+const frameId = z.number().int().min(0);
+const tabId = z.number().int();
+
+/** The same limits as the browser_* tools: a step or a script call went to the page unchecked (limit -1 dropped a line). */
+const PARAM_VALUES: Readonly<Record<string, z.ZodType>> = {
+  url: z.url(),
+  ref: z.string(),
+  target: targetSchema,
+  tabId,
+  frameId,
+  trusted: z.boolean(),
+  submit: z.boolean(),
+  checked: z.boolean(),
+  text: z.string(),
+  key: z.string().min(1),
+  option: z.union([z.string(), z.array(z.string()).min(1)]),
+  expect: z.enum(['navigation', 'popup']),
+  expectTimeoutMs: z.number().int().min(100).max(20_000),
+  direction: z.enum(['up', 'down', 'left', 'right']),
+  amount: z.number().int(),
+  method: z.enum(['wheel', 'key']),
+  scope: z.enum(['viewport', 'full']),
+  limit: z.number().int().min(1).max(2000),
+  offset: z.number().int().min(0),
+  expression: z.string(),
+  level: z.enum(['log', 'info', 'warn', 'error']),
+  since: z.number(),
+  accept: z.boolean(),
+  promptText: z.string(),
+  disarm: z.boolean(),
+  paths: z.array(z.string().min(1)).min(1),
+  mode: z.enum(ATTACH_MODES),
+};
+/** normalizeWaitParams checks the rest, with looser types for `value` */
+const WAIT_VALUES: Readonly<Record<string, z.ZodType>> = { tabId, frameId };
+
+const valuesOf = (action: string): Readonly<Record<string, z.ZodType>> =>
+  action === 'wait_for' ? WAIT_VALUES : PARAM_VALUES;
+
+/** Throws INVALID_PARAMS naming the first param whose value its browser_* tool would refuse. */
+export function assertParamValues(action: string, params: Record<string, unknown>, where: string): void {
+  const schemas = valuesOf(action);
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || !Object.hasOwn(schemas, key)) continue;
+    const r = schemas[key]!.safeParse(value);
+    if (r.success) continue;
+    const why = r.error.issues.map((i) => i.message).join('; ');
+    throw new ExtAgentError('INVALID_PARAMS', `${where}: ${action} ${key}: ${why} (not performed)`);
+  }
+}
+
+/** A {{param}} is filled in as text: "5" for a number param and "true" for a yes/no one become what the action takes. */
+export function fromFilledText(action: string, key: string, value: unknown): unknown {
+  const schemas = valuesOf(action);
+  if (typeof value !== 'string' || !Object.hasOwn(schemas, key) || schemas[key]!.safeParse(value).success) return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return schemas[key]!.safeParse(parsed).success ? parsed : value;
+  } catch {
+    return value;
+  }
+}
 
 const quoted = (keys: string[]): string => keys.map((k) => JSON.stringify(k)).join(', ');
 

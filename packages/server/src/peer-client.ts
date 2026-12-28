@@ -106,7 +106,11 @@ export function createPeerClient(
     pending.delete(r.id!);
     const inner = unwrapPeerEnvelope(r);
     if (inner.ok) entry.resolve({ result: inner.result });
-    else entry.reject(new Error(`${inner.error?.code ?? 'COMMAND_TIMEOUT'}: ${inner.error?.message ?? 'peer error'}`));
+    else {
+      const { code, message } = inner.error ?? { code: 'COMMAND_TIMEOUT', message: 'peer error' };
+      // owners send "CODE: detail" or just the detail
+      entry.reject(new Error(message === code || message.startsWith(`${code}:`) ? message : `${code}: ${message}`));
+    }
   });
   peer.on('open', () => {
     open = true;

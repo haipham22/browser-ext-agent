@@ -1,4 +1,4 @@
-import { FOCUS_GUARD_MS, OWNED_ACTIONS } from './tab-owners.js';
+import { FOCUS_GUARD_MS, FOCUS_IDLE_MS, OWNED_ACTIONS } from './tab-owners.js';
 import { getActiveTabId, getAllowBackground, getPageTabId } from './page-tabs.js';
 import { PageError, tabOwners } from './sw-state.js';
 
@@ -12,7 +12,11 @@ import { PageError, tabOwners } from './sw-state.js';
 async function assertMayFocus(tabId: number, session: string): Promise<void> {
   if (tabOwners.owns(tabId, session) || (await getAllowBackground())) return;
   const active = await getActiveTabId();
-  if (active !== tabId) tabOwners.assertFree(active, session);
+  if (active === tabId || !tabOwners.busyFor(active, session, FOCUS_IDLE_MS)) return;
+  throw new PageError(
+    'TAB_OWNED',
+    `another agent session is driving the front tab ${active}; focusing tab ${tabId} would push it into the background — not performed. Retry later, or ask the user to turn on "Also act in background tabs" in the extension popup`,
+  );
 }
 
 /**

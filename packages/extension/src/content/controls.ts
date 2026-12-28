@@ -1,6 +1,6 @@
 import { oneLine } from './a11y.js';
 import { resolveElement } from './locate.js';
-import { matchesBlockedSelector } from './redact.js';
+import { isSensitiveInput, matchesBlockedSelector } from './redact.js';
 import { registerRef } from './refs.js';
 import { prepareTarget } from './target.js';
 
@@ -71,7 +71,7 @@ export async function selectOption(p: Record<string, unknown>, blockedSelectors:
   await settle();
   const now = Array.from(el.selectedOptions);
   const ok = now.length === picked.length && picked.every((o) => now.includes(o));
-  const secret = matchesBlockedSelector(el, blockedSelectors);
+  const secret = isSensitiveInput(el) || matchesBlockedSelector(el, blockedSelectors);
   if (!ok) {
     const holds = secret
       ? `${now.length} option(s)`

@@ -7,13 +7,15 @@ import type { RunJournal } from './run-journal.js';
 import type { LocalResponse } from './script-host.js';
 import { tabOwners } from './sw-state.js';
 import {
+  assertFrontSteady,
+  failureOf,
   forActivityLog,
   handleApplyConfig,
   laneFor,
+  outcomeForLog,
   outcomeOf,
   pinnedTab,
   rememberIfSecretTyped,
-  toCommandError,
   withFollowUpSnapshot,
   withTabId,
 } from './sw-routing.js';
@@ -67,14 +69,21 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
     }
   }
 
+  /** A script's code is cleaned again once it ran: only then is it known which of its strings went into a secret field. */
+  const shownAfterwards = async (cmd: Command): Promise<Record<string, unknown> | undefined> =>
+    cmd.action === 'script_run' ? (await forActivityLog(cmd)).params : undefined;
+
   /** Never throws. */
   async function execute(cmd: Command): Promise<LocalResponse & { id: string }> {
     let response: LocalResponse & { id: string };
+    // first of all: the tab in front may change while the log is written
+    const arrivedAt = Date.now();
+    const lane = await laneFor(cmd);
     const logId = shouldLog(cmd.action) ? activity.start(await forActivityLog(cmd)) : null;
     let journaled = false;
     try {
-      const lane = await laneFor(cmd);
       const pin = pinnedTab(cmd, lane);
+      assertFrontSteady(pin, arrivedAt);
       const { followUpSnapshot, ...actionParams } = cmd.params ?? {};
       const routed = { ...cmd, params: pin === undefined ? actionParams : { ...actionParams, tabId: pin } };
       const result = withTabId(
@@ -102,11 +111,13 @@ export function createCommandPipeline(deps: CommandPipelineDeps) {
       if (journaled) await runs.result(cmd.run!, outcome.ok).catch((err) => console.error(JOURNAL_LOG, err));
       response = { id: cmd.id, ok: true, result };
       await rememberIfSecretTyped(cmd, result);
-      if (logId) activity.finish(logId, outcome);
+      if (logId) activity.finish(logId, await outcomeForLog(outcome), await shownAfterwards(cmd));
     } catch (e) {
-      const error = toCommandError(e);
+      await rememberIfSecretTyped(cmd, e);
+      const error = await failureOf(cmd, e, lane);
       response = { id: cmd.id, ok: false, error };
-      if (logId) activity.finish(logId, { ok: false, error: error.message });
+      if (logId)
+        activity.finish(logId, await outcomeForLog({ ok: false, error: error.message }), await shownAfterwards(cmd));
       if (journaled) await runs.result(cmd.run!, false, error.code).catch((err) => console.error(JOURNAL_LOG, err));
     }
     return response;

@@ -102,6 +102,8 @@ describe('staging mode (D53 inbox)', () => {
     expect(await unstageFiles(['a.png'], inbox)).toEqual({ removed: ['a.png'], missing: [] });
     expect(existsSync(join(inbox, 'a.png'))).toBe(false);
     expect(await unstageFiles(['a.png'], inbox)).toEqual({ removed: [], missing: ['a.png'] });
+    for (const p of ['file:///etc/hosts', 'a\0.png'])
+      await expect(unstageFiles([p], inbox)).rejects.toThrow('ATTACH_REFUSED');
   });
 
   it('unstageFiles refuses anything outside the inbox', async () => {
@@ -119,6 +121,18 @@ describe('file-stage inbox lifecycle', () => {
     expect(inboxDirOf(id)).not.toContain(id);
     expect(inboxDirOf(id)).not.toBe(inboxDirOf(randomUUID()));
     expect(inboxDirOf().startsWith(STAGE_ROOT + '/')).toBe(true);
+  });
+
+  it('an inbox replaced by a link is refused', () => {
+    const id = randomUUID();
+    const dir = ensureInbox(id);
+    rmSync(dir, { recursive: true });
+    symlinkSync(tmpdir(), dir);
+    try {
+      expect(() => ensureInbox(id)).toThrow(/replaced by a link/);
+    } finally {
+      rmSync(dir);
+    }
   });
 
   it('ensureInbox creates the dir, removeInbox deletes it', () => {

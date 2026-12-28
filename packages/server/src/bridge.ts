@@ -10,7 +10,8 @@ import {
 } from '@haipham22/browser-ext-agent-shared';
 import type { WsServer } from './ws-server.js';
 
-function toExtError(e: unknown): ExtAgentError {
+/** Any failure of a send -> ExtAgentError with the code named once and its advice. */
+export function toExtError(e: unknown): ExtAgentError {
   if (e instanceof ExtAgentError) return e;
   const msg = e instanceof Error ? e.message : String(e);
   // WsServer failures are "CODE" or "CODE: detail"

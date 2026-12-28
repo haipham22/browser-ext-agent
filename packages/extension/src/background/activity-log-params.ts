@@ -1,4 +1,7 @@
 import { SENSITIVE_FIELD } from '@haipham22/browser-ext-agent-shared';
+import { TYPED_MASK } from './typed-secrets.js';
+
+export { TYPED_MASK } from './typed-secrets.js';
 
 const MAX_STR = 300;
 
@@ -9,18 +12,18 @@ export function clip(s: string, n = MAX_STR): string {
 export const same = (s: string): string => s;
 
 /** R52: redact whole strings BEFORE anything shortens them — a JWT cut first no longer matched its pattern */
-export function redactDeep(v: unknown, redact: (s: string) => string, depth = 0): unknown {
+export function redactDeep(v: unknown, redact: (s: string) => string): unknown {
   if (typeof v === 'string') return redact(v);
-  if (depth >= 6 || v === null || typeof v !== 'object') return v;
-  if (Array.isArray(v)) return v.map((x) => redactDeep(x, redact, depth + 1));
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactDeep(x, redact, depth + 1)]));
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => redactDeep(x, redact));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactDeep(x, redact)]));
 }
 
-function clipDeep(v: unknown, redact: (s: string) => string, depth = 0): unknown {
-  if (typeof v === 'string') return clip(redact(v));
+function clipDeep(v: unknown, depth = 0): unknown {
+  if (typeof v === 'string') return clip(v);
   if (depth >= 3 || v === null || typeof v !== 'object') return v;
-  if (Array.isArray(v)) return v.slice(0, 20).map((x) => clipDeep(x, redact, depth + 1));
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDeep(x, redact, depth + 1)]));
+  if (Array.isArray(v)) return v.slice(0, 20).map((x) => clipDeep(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDeep(x, depth + 1)]));
 }
 
 function asText(v: unknown, fallback = ''): string {
@@ -44,10 +47,8 @@ export function summarizeParams(
   p: Record<string, unknown> | undefined,
   redact: (s: string) => string = same,
 ): Record<string, unknown> {
-  return (clipDeep(withoutFileBytes(p ?? {}), redact) as Record<string, unknown>) ?? {};
+  return (clipDeep(redactDeep(withoutFileBytes(p ?? {}), redact)) as Record<string, unknown>) ?? {};
 }
-
-export const TYPED_MASK = '•••';
 
 /**
  * A5: the text of a `type` is stored masked when the row is written — the
@@ -111,10 +112,12 @@ export function targetOf(p: Record<string, unknown> | undefined): string {
 }
 
 /** Short result text — never stores image data. */
-export function summarizeResult(action: string, result: unknown): string {
+export function summarizeResult(action: string, raw: unknown, redact: (s: string) => string = same): string {
+  const image = (raw as { dataUrl?: unknown } | null | undefined)?.dataUrl;
+  if (typeof image === 'string') return `image ${Math.round((image.length * 3) / 4 / 1024)} KB`;
+  const result = redactDeep(raw, redact);
   if (result && typeof result === 'object') {
     const r = result as Record<string, unknown>;
-    if (typeof r.dataUrl === 'string') return `image ${Math.round((r.dataUrl.length * 3) / 4 / 1024)} KB`;
     if (action === 'snapshot' && typeof r.outline === 'string') {
       const lines = r.outline.split('\n');
       return (

@@ -1,3 +1,4 @@
+import { createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -16,7 +17,7 @@ export function listenBridge(
   // plain HTTP requests on the WS port (MCP over HTTP, D31); none -> 404
   httpHandler: ((req: IncomingMessage, res: ServerResponse) => void) | undefined,
   onForbiddenOrigin: (origin: string) => void,
-): { httpServer: Server; wss: WebSocketServer } {
+): { httpServer: Server; wss: WebSocketServer; release: () => void } {
   const httpServer = createServer((req, res) => {
     if (!hostAllowed(req.headers.host, host)) res.writeHead(421).end('Misdirected request: Host must be local');
     else if (httpHandler) httpHandler(req, res);
@@ -38,8 +39,20 @@ export function listenBridge(
   // an unhandled 'error' would crash the process
   httpServer.on('error', () => {});
   wss.on('error', () => {});
+  // "localhost" binds one address (::1 on a Mac), so ws://127.0.0.1 was refused: the other one feeds the same server
+  const twin = createTcpServer((socket) => httpServer.emit('connection', socket));
+  twin.on('error', () => {});
+  if (host === 'localhost')
+    httpServer.once('listening', () => {
+      const own = httpServer.address() as AddressInfo;
+      twin.listen(own.port, own.family === 'IPv6' ? '127.0.0.1' : '::1');
+    });
   httpServer.listen(port, host);
-  return { httpServer, wss };
+  const release = (): void => {
+    twin.close();
+    httpServer.close();
+  };
+  return { httpServer, wss, release };
 }
 
 /** Answer a peer's version handshake so it can tell "declined" from "owner too old to answer" (D60). */
