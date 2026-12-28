@@ -20,10 +20,18 @@ await call('browser_console_logs', {});
 await call('browser_click', { target: { role: 'button', name: 'Lưu đơn' }, expect: 'navigation' });
 await b.disable();
 await call('browser_snapshot', {});
-out.push(['server received', site.requests.filter((r) => r.url === '/submit')], ['log', srv.log.replaceAll(token, '<token>')]);
+out.push(
+  ['server received', site.requests.filter((r) => r.url === '/submit')],
+  ['log', srv.log.replaceAll(token, '<token>')],
+);
 console.log(JSON.stringify(out, null, 1));
 const mine = [process.pid, srv.child.pid, b.child.pid].filter((p) => realPort().includes(`p${p}\n`));
-console.log('port 8765 touched by us:', mine.length > 0, '| listener unchanged:', before.split('\n')[0] === realPort().split('\n')[0]);
+console.log(
+  'port 8765 touched by us:',
+  mine.length > 0,
+  '| listener unchanged:',
+  before.split('\n')[0] === realPort().split('\n')[0],
+);
 await b.stop();
 await srv.stop();
 await site.stop();
