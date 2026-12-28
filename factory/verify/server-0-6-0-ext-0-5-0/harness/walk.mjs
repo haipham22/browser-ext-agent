@@ -1,5 +1,5 @@
 // Prepare step 2: one core flow by hand, start to end. Run twice to prove the reset works.
-import { home, startServer, startChrome, startSite, mcpHttp, save, realPort, sleep } from './lib.mjs';
+import { home, startServer, startChrome, startSite, mcpHttp, realPort } from './lib.mjs';
 const g = 'walk';
 home(g, { fresh: true });
 const before = realPort();
