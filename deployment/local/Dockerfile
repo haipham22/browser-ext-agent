@@ -1,7 +1,8 @@
 # Image for Docker MCP Toolkit / `docker mcp gateway`.
 # Multi-stage: the builder bundles bin/mcp.js from source (it is not committed,
 # D39); the runtime stage below stays minimal.
-FROM node:24-alpine AS builder
+# on the build machine's own chip: the bundle is pure JS, and node crashes under arm64 emulation (D141)
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /src
 RUN npm install -g pnpm@11
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
