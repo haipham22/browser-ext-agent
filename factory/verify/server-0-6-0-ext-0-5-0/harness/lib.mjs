@@ -212,7 +212,17 @@ export async function startChrome(group, { cdpPort, serverPort, ext = EXT, heade
     extId,
     targets,
     /** Attach to an open target by URL part (pages, iframes, service_worker). */
-    attach: async (part) => page((await targets()).find((t) => t.url.includes(part)) ?? Promise.reject(new Error(`no target ${part}`))),
+    attach: async (part) => {
+      for (let i = 0; i < 50; i++) {
+        const t = (await targets()).find((x) => x.url.includes(part) && x.webSocketDebuggerUrl);
+        const p = t && (await page(t));
+        // a service worker is listed before its global scope is ready
+        if (p && (!part.includes('service-worker') || (await p.eval(`typeof chrome`)) === 'object')) return p;
+        p?.close();
+        await sleep(100);
+      }
+      throw new Error(`no target ${part}`);
+    },
     /** Open a tab the way the user would (it becomes the active tab). */
     open: async (u) => {
       const p = await page(await (await fetch(`${base}/json/new?${encodeURI(u)}`, { method: 'PUT' })).json());
@@ -220,7 +230,11 @@ export async function startChrome(group, { cdpPort, serverPort, ext = EXT, heade
       return p;
     },
     /** The popup page in a tab. Close it afterwards: while open it is the active tab. */
-    popup: () => b.open(`chrome-extension://${extId}/popup.html`),
+    popup: async () => {
+      const p = await b.open(`chrome-extension://${extId}/popup.html`);
+      for (let i = 0; i < 50 && !(await p.eval(`!!document.querySelector('#status')?.innerText`)); i++) await sleep(100);
+      return p;
+    },
     sidepanel: () => b.open(`chrome-extension://${extId}/sidepanel.html`),
     /** Fill the popup and switch the extension on; returns the status text. */
     async enable({ url = `ws://localhost:${serverPort}`, token = '', background } = {}) {
@@ -229,6 +243,7 @@ export async function startChrome(group, { cdpPort, serverPort, ext = EXT, heade
       await p.fill('#ext-token', token);
       if (!(await p.eval(`document.querySelector('#enabled').checked`))) await p.click('label[for=enabled]');
       // after the switch: the toggle is greyed out while the agent is off (D115)
+      for (let i = 0; i < 20 && (await p.eval(`document.querySelector('#background-tabs').disabled`)); i++) await sleep(100);
       if (background !== undefined && (await p.eval(`document.querySelector('#background-tabs').checked`)) !== background) await p.click('label[for=background-tabs]');
       await sleep(1500);
       const status = await p.eval(`document.querySelector('#status').innerText`);

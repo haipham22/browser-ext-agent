@@ -23,7 +23,7 @@ tier: T1
 
 
 
-### BUG-r1-301 · S3 · fixed — An agent can open chrome://extensions and Chrome's settings pages in the user's browser
+### BUG-r1-301 · S3 · closed — An agent can open chrome://extensions and Chrome's settings pages in the user's browser
 
 - Check: server-0-6-0-ext-0-5-0/C5
 - Found: 2026-12-27, round 1, by tester g3
@@ -45,7 +45,7 @@ tier: T1
 
 
 
-### BUG-r1-303 · S3 · open — A command of one server process fails at once with a false timeout, or its answer goes to another process, when both use the same command id
+### BUG-r1-303 · S3 · closed — A command of one server process fails at once with a false timeout, or its answer goes to another process, when both use the same command id
 
 - Check: server-0-6-0-ext-0-5-0/C48
 - Found: 2026-12-27, round 1, by tester g3
@@ -56,7 +56,7 @@ tier: T1
 
 
 
-### BUG-r1-304 · S4 · open — A too large request often ends in "connection reset" instead of the message with the limit
+### BUG-r1-304 · S4 · closed — A too large request often ends in "connection reset" instead of the message with the limit
 
 - Check: server-0-6-0-ext-0-5-0/C49
 - Found: 2026-12-27, round 1, by tester g3
@@ -67,7 +67,7 @@ tier: T1
 
 
 
-### BUG-r1-305 · S3 · open — A web page can lock the agent out of its tab for good by faking an open dialog; the user is told to answer a dialog that does not exist
+### BUG-r1-305 · S3 · closed — A web page can lock the agent out of its tab for good by faking an open dialog; the user is told to answer a dialog that does not exist
 
 - Check: server-0-6-0-ext-0-5-0/C50
 - Found: 2026-12-27, round 1, by tester g3
@@ -78,7 +78,7 @@ tier: T1
 
 
 
-### BUG-r1-306 · S4 · open — On a chrome:// page the agent is told that its action "timed out" and "may have run", though it can never run there
+### BUG-r1-306 · S4 · closed — On a chrome:// page the agent is told that its action "timed out" and "may have run", though it can never run there
 
 - Check: server-0-6-0-ext-0-5-0/C5
 - Found: 2026-12-27, round 1, by tester g3
@@ -88,7 +88,7 @@ tier: T1
 
 
 
-### BUG-r1-101 · S3 · open — With the extension never switched on, the agent tells the user to check the server URL instead of switching the extension on
+### BUG-r1-101 · S3 · closed — With the extension never switched on, the agent tells the user to check the server URL instead of switching the extension on
 
 - Check: server-0-6-0-ext-0-5-0/C3
 - Found: 2026-12-27, round 1, by tester g1
@@ -99,7 +99,7 @@ tier: T1
 
 
 
-### BUG-r1-102 · S3 · fixed — After a server restart the only agent is refused on its own tab for about a minute ("another agent session is driving this tab")
+### BUG-r1-102 · S3 · closed — After a server restart the only agent is refused on its own tab for about a minute ("another agent session is driving this tab")
 
 - Check: server-0-6-0-ext-0-5-0/C6
 - Found: 2026-12-27, round 1, by tester g1
@@ -110,7 +110,7 @@ tier: T1
 
 
 
-### BUG-r1-103 · S4 · open — The popup accepts addresses that can never work and shows "enabled, waiting for server" for ever
+### BUG-r1-103 · S4 · closed — The popup accepts addresses that can never work and shows "enabled, waiting for server" for ever
 
 - Check: server-0-6-0-ext-0-5-0/C8
 - Found: 2026-12-27, round 1, by tester g1
@@ -121,7 +121,7 @@ tier: T1
 
 
 
-### BUG-r1-104 · S3 · open — The Docker image 0.6.0 says it is version 0.0.0, and a 0.6.0 server started beside it cuts off both agents in a loop
+### BUG-r1-104 · S3 · closed — The Docker image 0.6.0 says it is version 0.0.0, and a 0.6.0 server started beside it cuts off both agents in a loop
 
 - Check: server-0-6-0-ext-0-5-0/C54
 - Found: 2026-12-27, round 1, by tester g1
@@ -132,7 +132,7 @@ tier: T1
 
 
 
-### BUG-r1-105 · S3 · open — When a newer server takes the port, an agent session that was already running as a proxy never works again until it is restarted
+### BUG-r1-105 · S3 · closed — When a newer server takes the port, an agent session that was already running as a proxy never works again until it is restarted
 
 - Check: none
 - Found: 2026-12-27, round 1, by tester g1
@@ -144,7 +144,7 @@ tier: T1
 
 
 
-### BUG-r1-106 · S3 · fixed — Two agents over stdio (the default setup) still act on each other's tab: the session that owns the port neither claims a tab nor respects a claim
+### BUG-r1-106 · S3 · closed — Two agents over stdio (the default setup) still act on each other's tab: the session that owns the port neither claims a tab nor respects a claim
 
 - Check: none
 - Found: 2026-12-27, round 1, by tester g1
@@ -155,7 +155,7 @@ tier: T1
 
 
 
-### BUG-r1-107 · S3 · open — On a Mac the popup cannot connect with ws://127.0.0.1:<port> although the server runs with its defaults
+### BUG-r1-107 · S3 · closed — On a Mac the popup cannot connect with ws://127.0.0.1:<port> although the server runs with its defaults
 
 - Check: none
 - Found: 2026-12-27, round 1, by tester g1
@@ -252,7 +252,7 @@ tier: T1
 
 
 
-### BUG-r1-509 · S3 · open — Ordinary hyphenated names such as "desk-lamp-adjustable-..." are blanked as if they were API keys
+### BUG-r1-509 · S3 · closed — Ordinary hyphenated names such as "desk-lamp-adjustable-..." are blanked as if they were API keys
 
 - Check: server-0-6-0-ext-0-5-0/C40
 - Found: 2026-12-27, round 1, by tester g5
@@ -305,7 +305,7 @@ tier: T1
 
 
 
-### BUG-r1-201 · S3 · open — A "Leave site?" question, or an alert while a page loads, freezes the agent for 15 to 30 s and ends in a vague timeout instead of "a dialog is open"
+### BUG-r1-201 · S3 · closed — A "Leave site?" question, or an alert while a page loads, freezes the agent for 15 to 30 s and ends in a vague timeout instead of "a dialog is open"
 
 - Check: server-0-6-0-ext-0-5-0/C17
 - Found: 2026-12-27, round 1, by g2
@@ -316,7 +316,7 @@ tier: T1
 
 
 
-### BUG-r1-202 · S3 · open — Calling browser_handle_dialog, or a trusted click, while a dialog is already open hangs 30 s with a bare timeout
+### BUG-r1-202 · S3 · closed — Calling browser_handle_dialog, or a trusted click, while a dialog is already open hangs 30 s with a bare timeout
 
 - Check: server-0-6-0-ext-0-5-0/C17
 - Found: 2026-12-27, round 1, by g2
@@ -327,7 +327,7 @@ tier: T1
 
 
 
-### BUG-r1-203 · S3 · open — A click answered with "a dialog is open" still happens by itself later, when the user closes the dialog
+### BUG-r1-203 · S3 · closed — A click answered with "a dialog is open" still happens by itself later, when the user closes the dialog
 
 - Check: server-0-6-0-ext-0-5-0/C17
 - Found: 2026-12-27, round 1, by g2
@@ -338,7 +338,7 @@ tier: T1
 
 
 
-### BUG-r1-204 · S4 · open — After scrolling by key the reported position is up to 23 px off, because it is read before the page stops moving
+### BUG-r1-204 · S4 · closed — After scrolling by key the reported position is up to 23 px off, because it is read before the page stops moving
 
 - Check: server-0-6-0-ext-0-5-0/C23
 - Found: 2026-12-27, round 1, by g2
@@ -349,7 +349,7 @@ tier: T1
 
 
 
-### BUG-r1-205 · S3 · open — A button that opens its window with window.open() does nothing on a normal click, and the agent is told not to try again
+### BUG-r1-205 · S3 · closed — A button that opens its window with window.open() does nothing on a normal click, and the agent is told not to try again
 
 - Check: none
 - Found: 2026-12-27, round 1, by g2
@@ -361,7 +361,7 @@ tier: T1
 
 
 
-### BUG-r1-401 · S4 · open — With 11 files the agent gets a schema error instead of the documented ATTACH_REFUSED
+### BUG-r1-401 · S4 · closed — With 11 files the agent gets a schema error instead of the documented ATTACH_REFUSED
 
 - Check: server-0-6-0-ext-0-5-0/C26
 - Found: 2026-12-27, round 1, by tester g4
@@ -372,7 +372,7 @@ tier: T1
 
 
 
-### BUG-r1-402 · S3 · open — If the staging inbox folder itself is replaced by a link, the server attaches and deletes files in the folder the link points to
+### BUG-r1-402 · S3 · closed — If the staging inbox folder itself is replaced by a link, the server attaches and deletes files in the folder the link points to
 
 - Check: server-0-6-0-ext-0-5-0/C27
 - Found: 2026-12-27, round 1, by tester g4
@@ -383,7 +383,7 @@ tier: T1
 
 
 
-### BUG-r1-403 · S4 · open — In --attach-dir mode browser_unstage_files answers INVALID_PARAMS, not ATTACH_REFUSED
+### BUG-r1-403 · S4 · closed — In --attach-dir mode browser_unstage_files answers INVALID_PARAMS, not ATTACH_REFUSED
 
 - Check: server-0-6-0-ext-0-5-0/C27
 - Found: 2026-12-27, round 1, by tester g4
@@ -394,7 +394,7 @@ tier: T1
 
 
 
-### BUG-r1-404 · S3 · open — A saved flow cannot have a Vietnamese name, and the error says letters are allowed
+### BUG-r1-404 · S3 · closed — A saved flow cannot have a Vietnamese name, and the error says letters are allowed
 
 - Check: server-0-6-0-ext-0-5-0/C29
 - Found: 2026-12-27, round 1, by tester g4
@@ -438,7 +438,7 @@ tier: T1
 
 
 
-### BUG-r1-408 · S3 · open — Limits and types that the tools check are ignored inside browser_scenario and browser_script
+### BUG-r1-408 · S3 · closed — Limits and types that the tools check are ignored inside browser_scenario and browser_script
 
 - Check: server-0-6-0-ext-0-5-0/C35
 - Found: 2026-12-27, round 1, by tester g4
@@ -448,7 +448,7 @@ tier: T1
 
 
 
-### BUG-r1-409 · S4 · open — A tab id that is too large is reported as a timeout that "may have run"
+### BUG-r1-409 · S4 · closed — A tab id that is too large is reported as a timeout that "may have run"
 
 - Check: server-0-6-0-ext-0-5-0/C35
 - Found: 2026-12-27, round 1, by tester g4
@@ -459,7 +459,7 @@ tier: T1
 
 
 
-### BUG-r1-001 · S3 · open — The first command right after typing the server address and switching on can run on the page and still be reported as "not connected"
+### BUG-r1-001 · S3 · closed — The first command right after typing the server address and switching on can run on the page and still be reported as "not connected"
 
 - Check: none
 - Found: 2026-12-27, round 1, by the auditor (tester g1's run of C4)
@@ -471,7 +471,7 @@ tier: T1
 
 
 
-### BUG-r1-206 · S3 · open — A click sent just before the user switches tab lands on the tab the user moved to
+### BUG-r1-206 · S3 · closed — A click sent just before the user switches tab lands on the tab the user moved to
 
 - Check: server-0-6-0-ext-0-5-0/C20
 - Found: 2026-12-27, round 1, by g2
@@ -482,7 +482,7 @@ tier: T1
 
 
 
-### BUG-r1-207 · S3 · open — When the tab closes right after a trusted click on "order", the agent is told the click succeeded although the order was never sent
+### BUG-r1-207 · S3 · closed — When the tab closes right after a trusted click on "order", the agent is told the click succeeded although the order was never sent
 
 - Check: server-0-6-0-ext-0-5-0/C11
 - Found: 2026-12-27, round 1, by g2
@@ -493,7 +493,7 @@ tier: T1
 
 
 
-### BUG-r1-208 · S4 · open — Closing the tab during a click shows the agent an internal program error, labelled as a timeout
+### BUG-r1-208 · S4 · closed — Closing the tab during a click shows the agent an internal program error, labelled as a timeout
 
 - Check: none
 - Found: 2026-12-27, round 1, by g2
@@ -505,7 +505,7 @@ tier: T1
 
 
 
-### BUG-r1-209 · S3 · open — A click that leads to a dead server is reported as a successful navigation
+### BUG-r1-209 · S3 · closed — A click that leads to a dead server is reported as a successful navigation
 
 - Check: server-0-6-0-ext-0-5-0/C21
 - Found: 2026-12-27, round 1, by g2
@@ -516,7 +516,7 @@ tier: T1
 
 
 
-### BUG-r1-601 · S3 · open — In the side panel the focused row disappears behind the header when moving up with Shift+Tab
+### BUG-r1-601 · S3 · closed — In the side panel the focused row disappears behind the header when moving up with Shift+Tab
 
 - Check: server-0-6-0-ext-0-5-0/C56
 - Found: 2026-12-27, round 1, by tester g6
@@ -527,7 +527,7 @@ tier: T1
 
 
 
-### BUG-r1-602 · S4 · open — When a tab closes during a command, the agent reads "timed out" with internal text such as "Cannot read properties of undefined (reading 'ok')"
+### BUG-r1-602 · S4 · closed — When a tab closes during a command, the agent reads "timed out" with internal text such as "Cannot read properties of undefined (reading 'ok')"
 
 - Check: server-0-6-0-ext-0-5-0/C57
 - Found: 2026-12-27, round 1, by tester g6
@@ -538,7 +538,7 @@ tier: T1
 
 
 
-### BUG-r1-603 · S3 · open — If another program already uses the port, the server still says "browser-ext-agent is running" and gives addresses that lead to that program
+### BUG-r1-603 · S3 · closed — If another program already uses the port, the server still says "browser-ext-agent is running" and gives addresses that lead to that program
 
 - Check: server-0-6-0-ext-0-5-0/C57
 - Found: 2026-12-27, round 1, by tester g6
@@ -549,7 +549,7 @@ tier: T1
 
 
 
-### BUG-r1-604 · S4 · open — Some messages are empty of content or say things twice: "bad port: NaN", "EXTENSION_NOT_CONNECTED: EXTENSION_NOT_CONNECTED", "unknown JS error"
+### BUG-r1-604 · S4 · closed — Some messages are empty of content or say things twice: "bad port: NaN", "EXTENSION_NOT_CONNECTED: EXTENSION_NOT_CONNECTED", "unknown JS error"
 
 - Check: server-0-6-0-ext-0-5-0/C57
 - Found: 2026-12-27, round 1, by tester g6
@@ -560,7 +560,7 @@ tier: T1
 
 
 
-### BUG-r1-605 · S4 · open — README and SETUP contain false statements: wrong license, a button "Enable" that does not exist, old release rule and test count
+### BUG-r1-605 · S4 · closed — README and SETUP contain false statements: wrong license, a button "Enable" that does not exist, old release rule and test count
 
 - Check: server-0-6-0-ext-0-5-0/C58
 - Found: 2026-12-27, round 1, by tester g6
@@ -578,3 +578,19 @@ tier: T1
 - Steps: start the server with SECRET_CONFIG_PATH pointing to a JSON file with one comma too many, or to a file that does not exist. Enable, then browser_navigate to a domain listed in blockedDomains. Control: the same file without the extra comma refuses it.
 - Expected: the server refuses to start, or refuses commands until the file is readable. Actual: the page opens and its text, matching the owner's sensitivePatterns, comes back. One WARN line in the log ("secret-config load failed, using defaults"), which nobody sees when an MCP client starts the server; the popup shows a normal connection.
 - Evidence: factory/verify/server-0-6-0-ext-0-5-0/evidence/C41/r1/broken-config-file.json
+
+### BUG-r1-514 · S3 · deferred D138 — Ordinary text of a form that is sent with GET is readable in the page address
+
+- Check: server-0-6-0-ext-0-5-0/C36
+- Found: 2026-12-28, round 2, by the auditor
+- Steps: a page with a GET form, one password and one ordinary field already filled in. Agent clicks Submit, then `browser_tab_list`.
+- Expected: no typed or prefilled value in any answer. Actual: `?pw=•••&q=<the ordinary value>`. Passwords, codes, card fields and token patterns are masked.
+- Evidence: factory/verify/server-0-6-0-ext-0-5-0/evidence/C36/r3
+
+### BUG-r1-515 · S3 · deferred D138 — The activity log keeps the words an agent looks for, even when they are the content of a password field
+
+- Check: server-0-6-0-ext-0-5-0/C39
+- Found: 2026-12-28, round 2, by the auditor
+- Steps: an agent that already knows a field's value calls `browser_find {target:{text:"<value>"}}`. Open the side panel, or read the extension's session storage.
+- Expected: the value is not stored. Actual: it stands in the row's target until the browser closes. A value guessed in a selector (`[value="..."]`) is masked.
+- Evidence: factory/verify/server-0-6-0-ext-0-5-0/evidence/C39/r3

@@ -24,7 +24,8 @@ created: "2026-12-27"
 ## Environment
 
 - Builds, round 1: npm `browser-ext-agent@0.6.0` (tarball sha256 842793429d7b...), store package 0.5.0 (crx sha256 39369a41ee61...; `_metadata/` removed so Chrome loads it unpacked). Older builds for C51-C53: npm 0.5.1, extension built from tag `cws-v0.4.2`.
-- Build, round 2: branch `fix/security-round-1` at e16405a, not released: server packed with `npm pack`, extension from `packages/extension/release`. So far only the security checks were run, with the round 1 testers' own scripts (`BEA_SERVER`, `BEA_EXT`, `BEA_ROUND` choose build and round) by the session that wrote the fixes; an auditor who did not must open the evidence before the verdict.
+- Build, round 2: branch `fix/security-round-1` at ddcfae5, server 0.7.0 packed with `npm pack` (sha256 b83f8d95b27d...), extension 0.6.0 from `packages/extension/release`, Docker image built from the same branch. Full run of all 60 checks with the round 1 testers' scripts (`BEA_SERVER`, `BEA_EXT`, `BEA_ROUND` choose build and round), by the session that wrote the fixes; an auditor who did not write them opens the evidence before the verdict. Most checks ran on 9a3d21f. It differs only in the two default token patterns (server; C36 to C41 were rerun after that change) and the dimming of one disabled switch (popup; C55 was rerun).
+- Build, round 3: the same branch, full run of all 60 checks at 74c64d6. After it one change of the default token patterns (server only) gave 97fb58b, the released commit (tarball sha256 243756af75fc...); C1, C2, C36 to C41, C52 and C58 were rerun on it. An auditor who wrote none of the fixes read the evidence twice, at 0c825bd and at 74c64d6; the two bugs left open are recorded as judged. The last rerun was not audited.
 - Compared with a build of 35e9103: the store package is identical except the build time shown in the popup and `update_url` in the manifest; the npm bundle is identical except file paths in comments. The published packages are the build under test.
 - Test kit: `harness/` (`lib.mjs`, rules for testers in its README). The core flow was walked twice from a clean start, both times complete, with no connection to port 8765.
 - Browser: Playwright's Chrome for Testing 159, a new empty profile per group, `--headless=new`; a visible window only where a check needs one. Driven over raw CDP, not Playwright, because Playwright answers dialogs and emulates focus by itself.
@@ -187,9 +188,120 @@ created: "2026-12-27"
 | 2 | C30 | PASS | evidence/C30/r2 |
 | 2 | C31 | PASS | evidence/C31/r2 |
 | 2 | C34 | PASS | evidence/C34/r2 |
-| 2 | C36 | PASS | evidence/C36/r2 |
+| 2 | C36 | FAIL | BUG-r1-514 (found by the auditor) |
 | 2 | C37 | PASS | evidence/C37/r2 |
 | 2 | C38 | PASS | evidence/C38/r2 |
-| 2 | C39 | PASS | evidence/C39/r2 |
-| 2 | C41 | PASS | evidence/C41/r2 |
+| 2 | C39 | FAIL | BUG-r1-515 (found by the auditor) |
+| 2 | C41 | FAIL | BUG-r1-513 not proven: part of it ran an older build (found by the auditor) |
 | 2 | C46 | PASS | evidence/C46/r2 |
+| 2 | C1 | PASS | evidence/C1/r2 |
+| 2 | C2 | PASS | evidence/C2/r2 |
+| 2 | C3 | PASS | evidence/C3/r2 |
+| 2 | C4 | PASS | evidence/C4/r2 |
+| 2 | C5 | PASS | evidence/C5/r2 |
+| 2 | C6 | PASS | evidence/C6/r2 |
+| 2 | C7 | PASS | evidence/C7/r2 |
+| 2 | C8 | PASS | evidence/C8/r2 |
+| 2 | C9 | PASS | evidence/C9/r2 |
+| 2 | C10 | PASS | evidence/C10/r2 |
+| 2 | C11 | PASS | evidence/C11/r2 |
+| 2 | C12 | PASS | evidence/C12/r2 |
+| 2 | C13 | PASS | evidence/C13/r2 |
+| 2 | C14 | PASS | evidence/C14/r2 |
+| 2 | C15 | PASS | evidence/C15/r2 |
+| 2 | C16 | PASS | evidence/C16/r2 |
+| 2 | C17 | PASS | evidence/C17/r2 |
+| 2 | C18 | PASS | evidence/C18/r2 |
+| 2 | C19 | PASS | evidence/C19/r2 |
+| 2 | C20 | PASS | evidence/C20/r2 |
+| 2 | C21 | PASS | evidence/C21/r2 |
+| 2 | C22 | PASS | evidence/C22/r2 |
+| 2 | C23 | PASS | evidence/C23/r2 |
+| 2 | C24 | PASS | evidence/C24/r2 |
+| 2 | C25 | PASS | evidence/C25/r2 |
+| 2 | C26 | PASS | evidence/C26/r2 |
+| 2 | C27 | PASS | evidence/C27/r2 |
+| 2 | C28 | PASS | evidence/C28/r2 |
+| 2 | C29 | PASS | evidence/C29/r2 |
+| 2 | C32 | PASS | evidence/C32/r2 |
+| 2 | C33 | PASS | evidence/C33/r2 |
+| 2 | C35 | PASS | evidence/C35/r2 |
+| 2 | C40 | FAIL | BUG-r1-509: 66 ordinary texts blanked (found by the auditor) |
+| 2 | C42 | PASS | evidence/C42/r2 |
+| 2 | C43 | PASS | evidence/C43/r2 |
+| 2 | C44 | PASS | evidence/C44/r2 |
+| 2 | C45 | PASS | evidence/C45/r2 |
+| 2 | C47 | PASS | evidence/C47/r2 |
+| 2 | C48 | PASS | evidence/C48/r2 |
+| 2 | C49 | PASS | evidence/C49/r2 |
+| 2 | C50 | PASS | evidence/C50/r2 |
+| 2 | C51 | PASS | evidence/C51/r2 |
+| 2 | C52 | PASS | evidence/C52/r2 |
+| 2 | C53 | PASS | evidence/C53/r2 |
+| 2 | C54 | PASS | evidence/C54/r2 |
+| 2 | C55 | FAIL | evidence rejected: two states mislabelled, no product bug (found by the auditor) |
+| 2 | C56 | PASS | evidence/C56/r2 |
+| 2 | C57 | PASS | evidence/C57/r2 |
+| 2 | C58 | PASS | evidence/C58/r2 |
+| 2 | C59 | PASS | evidence/C59/r2 |
+| 2 | C60 | PASS | evidence/C60/r2 |
+| 3 | C1 | PASS | evidence/C1/r3 |
+| 3 | C2 | PASS | evidence/C2/r3 |
+| 3 | C3 | PASS | evidence/C3/r3 |
+| 3 | C4 | PASS | evidence/C4/r3 |
+| 3 | C5 | PASS | evidence/C5/r3 |
+| 3 | C6 | PASS | evidence/C6/r3 |
+| 3 | C7 | PASS | evidence/C7/r3 |
+| 3 | C8 | PASS | evidence/C8/r3 |
+| 3 | C9 | PASS | evidence/C9/r3 |
+| 3 | C10 | PASS | evidence/C10/r3 |
+| 3 | C11 | PASS | evidence/C11/r3 |
+| 3 | C12 | PASS | evidence/C12/r3 |
+| 3 | C13 | PASS | evidence/C13/r3 |
+| 3 | C14 | PASS | evidence/C14/r3 |
+| 3 | C15 | PASS | evidence/C15/r3 |
+| 3 | C16 | PASS | evidence/C16/r3 |
+| 3 | C17 | PASS | evidence/C17/r3 |
+| 3 | C18 | PASS | evidence/C18/r3 |
+| 3 | C19 | PASS | evidence/C19/r3 |
+| 3 | C20 | PASS | evidence/C20/r3 |
+| 3 | C21 | PASS | evidence/C21/r3 |
+| 3 | C22 | PASS | evidence/C22/r3 |
+| 3 | C23 | PASS | evidence/C23/r3 |
+| 3 | C24 | PASS | evidence/C24/r3 |
+| 3 | C25 | PASS | evidence/C25/r3 |
+| 3 | C26 | PASS | evidence/C26/r3 |
+| 3 | C27 | PASS | evidence/C27/r3 |
+| 3 | C28 | PASS | evidence/C28/r3 |
+| 3 | C29 | PASS | evidence/C29/r3 |
+| 3 | C30 | PASS | evidence/C30/r3 |
+| 3 | C31 | PASS | evidence/C31/r3 |
+| 3 | C32 | PASS | evidence/C32/r3 |
+| 3 | C33 | PASS | evidence/C33/r3 |
+| 3 | C34 | PASS | evidence/C34/r3 |
+| 3 | C35 | PASS | evidence/C35/r3 |
+| 3 | C36 | FAIL | BUG-r1-514 |
+| 3 | C37 | PASS | evidence/C37/r3 |
+| 3 | C38 | PASS | evidence/C38/r3 |
+| 3 | C39 | FAIL | BUG-r1-515 |
+| 3 | C40 | PASS | evidence/C40/r3 |
+| 3 | C41 | PASS | evidence/C41/r3 |
+| 3 | C42 | PASS | evidence/C42/r3 |
+| 3 | C43 | PASS | evidence/C43/r3 |
+| 3 | C44 | PASS | evidence/C44/r3 |
+| 3 | C45 | PASS | evidence/C45/r3 |
+| 3 | C46 | PASS | evidence/C46/r3 |
+| 3 | C47 | PASS | evidence/C47/r3 |
+| 3 | C48 | PASS | evidence/C48/r3 |
+| 3 | C49 | PASS | evidence/C49/r3 |
+| 3 | C50 | PASS | evidence/C50/r3 |
+| 3 | C51 | PASS | evidence/C51/r3 |
+| 3 | C52 | PASS | evidence/C52/r3 |
+| 3 | C53 | PASS | evidence/C53/r3 |
+| 3 | C54 | PASS | evidence/C54/r3 |
+| 3 | C55 | PASS | evidence/C55/r3 |
+| 3 | C56 | PASS | evidence/C56/r3 |
+| 3 | C57 | PASS | evidence/C57/r3 |
+| 3 | C58 | PASS | evidence/C58/r3 |
+| 3 | C59 | PASS | evidence/C59/r3 |
+| 3 | C60 | PASS | evidence/C60/r3 |
