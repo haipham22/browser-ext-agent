@@ -579,7 +579,7 @@ tier: T1
 - Expected: the server refuses to start, or refuses commands until the file is readable. Actual: the page opens and its text, matching the owner's sensitivePatterns, comes back. One WARN line in the log ("secret-config load failed, using defaults"), which nobody sees when an MCP client starts the server; the popup shows a normal connection.
 - Evidence: factory/verify/server-0-6-0-ext-0-5-0/evidence/C41/r1/broken-config-file.json
 
-### BUG-r1-514 · S3 · deferred D138 — Ordinary text of a form that is sent with GET is readable in the page address
+### BUG-r1-514 · S3 · deferred D142 — Ordinary text of a form that is sent with GET is readable in the page address
 
 - Check: server-0-6-0-ext-0-5-0/C36
 - Found: 2026-12-28, round 2, by the auditor
@@ -587,7 +587,7 @@ tier: T1
 - Expected: no typed or prefilled value in any answer. Actual: `?pw=•••&q=<the ordinary value>`. Passwords, codes, card fields and token patterns are masked.
 - Evidence: factory/verify/server-0-6-0-ext-0-5-0/evidence/C36/r3
 
-### BUG-r1-515 · S3 · deferred D138 — The activity log keeps the words an agent looks for, even when they are the content of a password field
+### BUG-r1-515 · S3 · deferred D142 — The activity log keeps the words an agent looks for, even when they are the content of a password field
 
 - Check: server-0-6-0-ext-0-5-0/C39
 - Found: 2026-12-28, round 2, by the auditor
