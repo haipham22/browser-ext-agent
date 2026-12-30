@@ -127,6 +127,16 @@ Then try: `browser_navigate` → `browser_snapshot` → `browser_click` → `bro
 
 **Version check** — on connect the extension reports its protocol range and actions. An older extension keeps working as long as the protocol ranges overlap; a tool it does not support yet fails with `EXTENSION_OUTDATED` (update the extension). Running the server from a local clone also compares the extension's source revision (popup header `rev …` vs the server log): rebuilt-but-not-reloaded → `EXTENSION_OUTDATED`, press reload in `chrome://extensions`.
 
+### Agent skill (optional)
+
+A short guide that teaches your agent when to use these tools and how to stay safe with them. It works with Claude Code, Codex, Cursor and the other agents [`npx skills`](https://github.com/vercel-labs/skills) supports:
+
+```bash
+npx skills add haipham22/browser-ext-agent      # this project; add -g for every project
+```
+
+The skill is text only: you still need the server and the extension from the steps above. Source: [`skills/browser-ext-agent/SKILL.md`](skills/browser-ext-agent/SKILL.md).
+
 ### Watch what the agent does (Activity log)
 
 Popup → **Activity log** opens Chrome's side panel (browsers where the side panel cannot be opened from an extension, e.g. Edge, get the same page in a new tab) with a live list of every command the agent sends: time, action, target (URL / element ref / text), status (running / ✓ / ✗), duration. Click a row for its parameters, a short result summary or the error. Connection changes show as separator lines. The log keeps the last 300 entries for the browser session; screenshots are listed by size, never stored. Typed text is shown as `•••` and appears only after the page confirms the field was not a password/secret field. Dialog answers, awaited field values, single pressed characters and text typed by saved steps or scripts stay `•••`, and so does every place where a value typed into a secret field turns up again. Your `sensitivePatterns` apply to everything stored in the log.
@@ -189,4 +199,4 @@ cd packages/extension && node compile.mjs                                # rebui
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE). The agent skill in `skills/` is MIT, so you can copy it into your own setup.
