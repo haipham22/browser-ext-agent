@@ -26,7 +26,7 @@ last_reviewed: "2026-12-22"
 | Item | Choice | Version | Reason |
 |---|---|---|---|
 | Skill in use | custom | — | Browser-agent stack riêng, không thuộc Next/Nest/Go |
-| Language | TypeScript (strict) | 5.7 | 1 ngôn ngữ cho cả 3 tầng — xem DECISIONS D2 |
+| Language | TypeScript (strict) | 7.1 (lint: 5.9, D145) | 1 ngôn ngữ cho cả 3 tầng — xem DECISIONS D2 |
 | Runtime | Node.js | ≥ 20 (dev: 24); browser_script runs in the extension sandbox, not in Node (D76) | MCP SDK + ws run on Node; `npx` bin |
 | WS server | `ws` | 8.18 | Nhẹ, chuẩn de-facto for Node WS |
 | MCP SDK | `@modelcontextprotocol/sdk` | 1.x | Stdio transport + StreamableHTTPServerTransport (`--http`, D31), `server.registerTool()` API |
@@ -34,7 +34,7 @@ last_reviewed: "2026-12-22"
 | Extension target | Chrome MV3 | — | D5 |
 | Bundler | esbuild | 0.28 | Bundle server (1 file) + extension 6 entries (extension unminified, zod Function sinks inert — D67) |
 | Store gate | storecheck (exact) + scripts/check-store-bundle.mjs | 0.1.0 | CI cws job, before upload (D67) |
-| Test runner | vitest | 4.1 | ESM-native, nhanh |
+| Test runner | vitest | 5.1 | ESM-native, nhanh |
 | Lint / format | ESLint + typescript-eslint (type-aware) · Prettier | 10 / 8 · 3 | Catches unawaited promises, one code style (D88) |
 | Database | none | — | Server stateless |
 | Deploy | npm publish (server); Chrome Web Store sau (extension) | — | D12 |
@@ -56,7 +56,7 @@ TS xuyên suốt để protocol chia sẻ type giữa extension/server/agent-fac
 
 ```
 node >= 20 (dev: 24) · typescript 5.7 · zod 4.6 · ws 8.18 ·
-@modelcontextprotocol/sdk 1.x · esbuild 0.28 · vitest 4.1 · @types/chrome 0.0.287
+@modelcontextprotocol/sdk 1.x · esbuild 0.28 · vitest 5.1 · @types/chrome 0.3
 ```
 
 ## 5. Command contract
