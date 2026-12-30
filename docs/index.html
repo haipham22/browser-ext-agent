@@ -1,3 +1,7 @@
+---
+layout: null
+---
+
 <!doctype html>
 <html lang="en" data-power="on">
   <head>
@@ -19,7 +23,7 @@
     <link rel="preconnect" href="https://api.fontshare.com" />
     <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
     <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
-    <link rel="stylesheet" href="site/site.css" />
+    <link rel="stylesheet" href="site/site.css?v={{ site.time | date: '%s' }}" />
     <script>
       document.documentElement.classList.add('js');
     </script>
@@ -399,6 +403,6 @@
         ><a href="privacy-policy.html">Privacy</a>
       </p>
     </footer>
-    <script src="site/site.js" defer></script>
+    <script src="site/site.js?v={{ site.time | date: '%s' }}" defer></script>
   </body>
 </html>
