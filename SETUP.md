@@ -84,6 +84,12 @@ Or from your local clone (useful while developing the server):
 claude mcp add browser-ext-agent -- node /absolute/path/to/browser-ext-agent/packages/server/dist/index.js
 ```
 
+Optional: give the agent the usage guide as a skill (text only, it installs neither the server nor the extension):
+
+```bash
+npx skills add haipham22/browser-ext-agent
+```
+
 ## 6. Try it
 
 In the agent session, call the tools in order:
