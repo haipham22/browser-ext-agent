@@ -6,20 +6,19 @@
     <title>Browser Ext Agent: let your AI agent use your real Chrome</title>
     <meta
       name="description"
-      content="A Chrome extension and MCP server that let your AI coding agent click, type and read the console in the browser you are already logged in to. Only while you hold the switch."
+      content="A Chrome extension and MCP server that let your AI coding agent click, type and read the console in the browser you are already logged in to. Only while you leave it switched on."
     />
     <link rel="canonical" href="https://haipham22.github.io/browser-ext-agent/" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Browser Ext Agent" />
-    <meta property="og:description" content="Let your AI coding agent use your real Chrome. You hold the switch." />
+    <meta property="og:description" content="Let your AI agent use your real Chrome. You hold the switch." />
     <meta property="og:url" content="https://haipham22.github.io/browser-ext-agent/" />
     <meta property="og:image" content="https://haipham22.github.io/browser-ext-agent/store-assets/icon-512.png" />
-    <meta name="theme-color" content="#fce7f3" />
+    <meta name="theme-color" content="#fdf2f8" />
     <link rel="icon" href="store-assets/icon-128.png" />
     <link rel="preconnect" href="https://api.fontshare.com" />
     <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
-    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=gambarino@400&display=swap" />
-    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500&display=swap" />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
     <link rel="stylesheet" href="site/site.css" />
     <script>
       document.documentElement.classList.add('js');
@@ -27,503 +26,378 @@
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="pendant" viewBox="0 0 64 64">
+        <path fill="#1e293b" d="M31 0h2v20h-2z" />
+        <path fill="#fce7f3" d="M20 42h24l12 22H8z" />
+        <path fill="#c2186e" d="M12 42a20 22 0 0 1 40 0z" />
+      </symbol>
+      <symbol id="lamp" viewBox="0 0 64 64">
+        <path fill="#1e293b" d="M30 32h4v20h-4zM20 52h24v5H20z" />
+        <path fill="#e58abb" d="M22 9h20l9 24H13z" />
+      </symbol>
+      <symbol id="bulb" viewBox="0 0 64 64">
+        <circle cx="32" cy="26" r="17" fill="#fff" />
+        <path fill="#fff" d="M24 38h16v8H24z" />
+        <path fill="#1e293b" d="M24 46h16v4H24zM26 52h12v4H26z" />
+        <path fill="none" stroke="#c2186e" stroke-width="2.5" d="M27 40V28l5 5 5-5v12" />
+      </symbol>
+    </svg>
 
     <header class="top">
-      <a class="mark" href="./">Browser Ext Agent</a>
+      <a class="mark" href="./"
+        ><img src="store-assets/icon-128.png" width="28" height="28" alt="" />Browser Ext Agent</a
+      >
       <nav aria-label="Main">
-        <a class="link" href="#work">Work</a>
-        <a class="link" href="#panel">Controls</a>
-        <a class="link" href="#setup">Setup</a>
-        <a class="link" href="#questions">Questions</a>
-        <a class="link" href="https://github.com/haipham22/browser-ext-agent">GitHub</a>
+        <a href="#how">How it works</a><a href="#setup">Setup</a><a href="#questions">Questions</a>
       </nav>
+      <a class="button small" href="https://github.com/haipham22/browser-ext-agent">GitHub</a>
     </header>
 
     <main id="main">
       <section class="hero">
-        <div class="hero-words">
-          <h1 class="lines">
-            <span class="line"><span data-line>You hold</span></span
-            ><span class="line"><span data-line style="--i: 1">the switch</span></span>
-          </h1>
-          <p class="lead" data-rise style="--i: 3">
-            A Chrome extension that lets your AI coding agent click, type and read the console in the browser you’re
-            already logged in to.
-          </p>
-          <p class="actions" data-rise style="--i: 4">
-            <a
-              class="button"
-              href="https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk"
-              >Add to Chrome</a
-            >
-            <a class="link-plain" href="#setup">Set up the server</a>
-          </p>
-        </div>
-        <div class="arch">
-          <button
-            class="rocker"
-            type="button"
-            role="switch"
-            aria-checked="true"
-            aria-label="Agent may drive this browser"
-            data-power-switch
+        <h1 data-rise>Let your AI agent use your real Chrome</h1>
+        <p class="lead" data-rise style="--i: 1">
+          It clicks, types and reads the console in the browser you’re already logged in to, for as long as you leave
+          the switch on.
+        </p>
+        <div class="actions" data-rise style="--i: 2">
+          <a
+            class="button"
+            href="https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk"
+            >Add to Chrome</a
           >
-            <span class="rocker-key" aria-hidden="true"><span>On</span><span>Off</span></span>
-          </button>
+          <a class="button light" href="#setup">Install the skill</a>
         </div>
-        <div class="band">
-          <p class="call">
-            <span class="call-name" data-call-name>browser_click</span>
-            <span data-call-target>button “Pay $42.00”</span>
-          </p>
-          <p class="reply" aria-live="polite" data-call-reply>
-            Done in 74 ms. The agent gets a fresh look at the page.
-          </p>
+        <div
+          class="tabs"
+          role="group"
+          aria-label="What the agent gets from the page"
+          data-tabs="demo"
+          data-rise
+          style="--i: 3"
+        >
+          <button type="button" aria-pressed="true" data-tab="console">Console</button>
+          <button type="button" aria-pressed="false" data-tab="outline">Outline</button>
+          <button type="button" aria-pressed="false" data-tab="activity">Activity</button>
         </div>
-      </section>
-
-      <section class="work" id="work" aria-labelledby="work-h">
-        <h2 class="head" id="work-h" data-reveal>What it does in there</h2>
-        <svg class="sprite" aria-hidden="true">
-          <symbol id="pendant" viewBox="0 0 64 64">
-            <path fill="#1e293b" d="M31 0h2v20h-2z" />
-            <path fill="#fce7f3" d="M20 42h24l12 22H8z" />
-            <path fill="#c2186e" d="M12 42a20 22 0 0 1 40 0z" />
-          </symbol>
-          <symbol id="lamp" viewBox="0 0 64 64">
-            <path fill="#1e293b" d="M30 32h4v20h-4zM20 52h24v5H20z" />
-            <path fill="#e58abb" d="M22 9h20l9 24H13z" />
-          </symbol>
-          <symbol id="bulb" viewBox="0 0 64 64">
-            <circle cx="32" cy="26" r="17" fill="#fff" />
-            <path fill="#fff" d="M24 38h16v8H24z" />
-            <path fill="#1e293b" d="M24 46h16v4H24zM26 52h12v4H26z" />
-            <path fill="none" stroke="#c2186e" stroke-width="2.5" d="M27 40V28l5 5 5-5v12" />
-          </symbol>
-        </svg>
-        <ul class="row">
-          <li class="slide is-lit">
-            <div class="cap" data-reveal>
-              <h3><button type="button" aria-expanded="true" aria-controls="w1">Reads the console</button></h3>
-              <p>
-                “The checkout button does nothing.” It opens the tab, reads the logs and finds the line, without you
-                pasting anything.
-              </p>
+        <div class="stage" data-rise style="--i: 4">
+          <div class="window" id="demo" data-view="console" data-ui>
+            <div class="bar">
+              <span class="address">lampshop.example/checkout</span>
+              <label class="switch"
+                ><input type="checkbox" role="switch" checked data-power-switch /><span
+                  class="knob"
+                  aria-hidden="true"
+                ></span
+                >Agent may drive</label
+              >
             </div>
-            <div class="ui" id="w1" data-ui>
-              <div class="tab"><b>Lamp Shop</b><span>lampshop.example/checkout</span></div>
-              <div class="shop">
-                <div class="basket">
-                  <b class="shop-h">Your order</b>
-                  <p>
-                    <svg aria-hidden="true"><use href="#pendant" /></svg><span>Dome pendant</span><span>$24.00</span>
-                  </p>
-                  <p>
-                    <svg aria-hidden="true"><use href="#lamp" /></svg><span>Bedside lamp</span><span>$12.00</span>
-                  </p>
-                  <p>
-                    <svg aria-hidden="true"><use href="#bulb" /></svg><span>Warm bulb</span><span>$6.00</span>
-                  </p>
-                </div>
-                <div class="till">
-                  <p>3 items, $42.00</p>
-                  <span class="box">Promo code</span>
-                  <span class="pay is-stuck">Pay $42.00</span>
-                  <span class="keep">Keep shopping</span>
-                </div>
+            <div class="shop">
+              <div class="basket">
+                <b class="shop-h"><i class="tag">e9</i>Your order</b>
+                <p>
+                  <svg aria-hidden="true"><use href="#pendant" /></svg><span>Dome pendant</span><span>$24.00</span>
+                </p>
+                <p>
+                  <svg aria-hidden="true"><use href="#lamp" /></svg><span>Bedside lamp</span><span>$12.00</span>
+                </p>
+                <p>
+                  <svg aria-hidden="true"><use href="#bulb" /></svg><span>Warm bulb</span><span>$6.00</span>
+                </p>
               </div>
-              <ul class="feed">
+              <div class="till">
+                <p><i class="tag">e10</i>3 items, $42.00</p>
+                <span class="box"><i class="tag">e11</i>Promo code</span>
+                <span class="pay"><i class="tag">e12</i>Pay $42.00</span>
+                <span class="keep"><i class="tag">e13</i>Keep shopping</span>
+              </div>
+            </div>
+            <div class="feeds" aria-live="polite">
+              <ul class="feed" data-for="console">
                 <li><i>14:02:07</i><span>cart loaded, 3 items</span></li>
                 <li class="hit"><i>14:02:11</i><span>TypeError: cart.total is undefined</span><u>checkout.js:88</u></li>
                 <li><i>14:02:12</i><span>pay button left disabled</span><u>checkout.js:91</u></li>
               </ul>
-            </div>
-          </li>
-          <li class="slide">
-            <div class="cap" data-reveal>
-              <h3><button type="button" aria-expanded="false" aria-controls="w2">Sees an outline</button></h3>
-              <p>
-                Not raw HTML. Each control gets a short name it can click, so a page costs your agent a few lines of
-                context.
-              </p>
-            </div>
-            <div class="ui" id="w2" data-ui>
-              <div class="tab"><b>Lamp Shop</b><span>lampshop.example/checkout</span></div>
-              <div class="shop">
-                <div class="basket">
-                  <b class="shop-h"><i class="tag">e9</i>Your order</b>
-                  <p>
-                    <svg aria-hidden="true"><use href="#pendant" /></svg><span>Dome pendant</span><span>$24.00</span>
-                  </p>
-                  <p>
-                    <svg aria-hidden="true"><use href="#lamp" /></svg><span>Bedside lamp</span><span>$12.00</span>
-                  </p>
-                  <p>
-                    <svg aria-hidden="true"><use href="#bulb" /></svg><span>Warm bulb</span><span>$6.00</span>
-                  </p>
-                </div>
-                <div class="till">
-                  <p><i class="tag">e10</i>3 items, $42.00</p>
-                  <span class="box"><i class="tag">e11</i>Promo code</span>
-                  <span class="pay"><i class="tag">e12</i>Pay $42.00</span>
-                  <span class="keep"><i class="tag">e13</i>Keep shopping</span>
-                </div>
-              </div>
-              <ul class="feed">
+              <ul class="feed" data-for="outline">
                 <li><i>e10</i><span>text “3 items, $42.00”</span></li>
                 <li><i>e11</i><span>textbox “Promo code”</span></li>
                 <li class="hit"><i>e12</i><span>button “Pay $42.00”</span></li>
               </ul>
-            </div>
-          </li>
-          <li class="slide">
-            <div class="cap" data-reveal>
-              <h3><button type="button" aria-expanded="false" aria-controls="w3">Masks what you typed</button></h3>
-              <p>
-                Field values and common key formats are blacked out inside your browser first. Screenshots hide secret
-                fields too.
-              </p>
-            </div>
-            <div class="ui" id="w3" data-ui>
-              <div class="tab"><b>Lamp Shop</b><span>lampshop.example/account</span></div>
-              <div class="shop account">
-                <p>Email<span class="box">sam@lampshop.example</span></p>
-                <p>Password<span class="box">warm-white-2700</span></p>
-                <p>Your API key<span class="box">sk-4f9a…c21d</span></p>
-                <svg aria-hidden="true"><use href="#pendant" /></svg>
-              </div>
-              <ul class="feed">
-                <li><i>Email</i><span>•••</span></li>
-                <li><i>Password</i><span>•••</span></li>
-                <li class="hit"><i>API key</i><span>[REDACTED]</span></li>
+              <ul class="feed" data-for="activity">
+                <li><i>14:02:31</i><span>browser_type •••</span><u>91 ms</u></li>
+                <li><i>14:02:33</i><span>browser_click button “Pay”, failed</span><u>6 ms</u></li>
+                <li class="hit"><i>14:02:36</i><span>browser_click button “Pay $42.00”</span><u>74 ms</u></li>
               </ul>
+              <p class="refused" hidden>Refused. The extension is turned off, so nothing reaches the page.</p>
             </div>
-          </li>
-          <li class="slide">
-            <div class="cap" data-reveal>
-              <h3><button type="button" aria-expanded="false" aria-controls="w4">Repeats a flow</button></h3>
-              <p>When a job works, it asks to save it. Next time you say the name, and the steps run in one call.</p>
+          </div>
+        </div>
+        <div class="captions">
+          <p data-for="console">
+            “The checkout button does nothing.” The agent opens the tab, reads the logs and finds the line, without you
+            pasting anything.
+          </p>
+          <p data-for="outline">
+            Not raw HTML. Each control gets a short name the agent can click, so a page costs a few lines of context.
+          </p>
+          <p data-for="activity">
+            Every command shows up in Chrome’s side panel as it happens: what it touched, how long it took and what
+            failed.
+          </p>
+        </div>
+      </section>
+
+      <section class="how" id="how" aria-labelledby="how-h">
+        <h2 id="how-h" data-reveal>You stay in charge of the browser</h2>
+        <article class="card" data-reveal>
+          <div class="art">
+            <div class="panel popup" data-ui>
+              <b>Browser Ext Agent</b>
+              <label class="switch"
+                ><input type="checkbox" role="switch" checked data-power-switch /><span
+                  class="knob"
+                  aria-hidden="true"
+                ></span
+                >Agent may drive this browser</label
+              >
+              <label class="switch"
+                ><input type="checkbox" role="switch" data-bg /><span class="knob" aria-hidden="true"></span>Also act in
+                background tabs</label
+              >
+              <p class="status"><span data-status>connected, agent may drive this browser</span></p>
             </div>
-            <div class="ui" id="w4" data-ui>
-              <div class="tab"><b>restock-bulbs</b><span>saved by you</span></div>
-              <ol class="shop steps">
+          </div>
+          <div class="words">
+            <h3>One switch, and it’s yours</h3>
+            <p>
+              It is off until you turn it on, and no tool can reach it. Flip it here: the page above goes quiet and
+              every call is refused.
+            </p>
+            <p>
+              Normally the agent works in the tab you’re looking at. It touches background tabs only if you allow it.
+            </p>
+          </div>
+        </article>
+        <article class="card flip" data-reveal>
+          <div class="art deep">
+            <div class="panel mask" data-ui>
+              <div class="mask-row mask-head"><span>You see</span><span>Agent gets</span></div>
+              <div class="mask-row"><span>sam@lamp.example</span><b>•••</b></div>
+              <div class="mask-row"><span>warm-white-2700</span><b>•••</b></div>
+              <div class="mask-row"><span>sk-4f9a…c21d</span><b>[REDACTED]</b></div>
+            </div>
+          </div>
+          <div class="words">
+            <h3>Masks what you typed</h3>
+            <p>
+              Field values and common key formats are blacked out inside your browser, before anything leaves it.
+              Screenshots hide secret fields too.
+            </p>
+          </div>
+        </article>
+        <article class="card" data-reveal>
+          <div class="art">
+            <div class="panel flow" data-ui>
+              <b>restock-bulbs</b>
+              <ol>
                 <li>Open the shop</li>
                 <li>Search for the bulb</li>
                 <li>Choose warm white</li>
                 <li>Put three in the basket</li>
                 <li>Stop at checkout</li>
               </ol>
-              <ul class="feed">
-                <li><i>You</i><span>“Restock the bulbs, the E27 ones.”</span></li>
-                <li class="hit"><i>Agent</i><span>browser_scenario_run restock-bulbs</span></li>
-                <li><i>Chrome</i><span>5 of 5 steps done</span><u>2.1 s</u></li>
-              </ul>
+              <p class="status">5 of 5 steps done</p>
             </div>
-          </li>
-          <li class="slide">
-            <div class="cap" data-reveal>
-              <h3><button type="button" aria-expanded="false" aria-controls="w5">Leaves a trail</button></h3>
-              <p>
-                Every command shows up in Chrome’s side panel as it happens: what it touched, how long it took, and what
-                failed.
-              </p>
-            </div>
-            <div class="ui" id="w5" data-ui>
-              <div class="tab"><b>Lamp Shop</b><span>lampshop.example/checkout</span></div>
-              <div class="shop">
-                <div class="basket">
-                  <b class="shop-h">Your order</b>
-                  <p>
-                    <svg aria-hidden="true"><use href="#pendant" /></svg><span>Dome pendant</span><span>$24.00</span>
-                  </p>
-                  <p>
-                    <svg aria-hidden="true"><use href="#lamp" /></svg><span>Bedside lamp</span><span>$12.00</span>
-                  </p>
-                  <p>
-                    <svg aria-hidden="true"><use href="#bulb" /></svg><span>Warm bulb</span><span>$6.00</span>
-                  </p>
-                </div>
-                <div class="till">
-                  <p>3 items, $42.00</p>
-                  <span class="box">Promo code</span>
-                  <span class="pay is-clicked">Pay $42.00</span>
-                  <span class="keep">Keep shopping</span>
-                </div>
-              </div>
-              <ul class="feed">
-                <li><i>14:02:31</i><span>browser_type •••</span><u>91 ms</u></li>
-                <li><i>14:02:33</i><span>browser_click button “Pay”, failed</span><u>6 ms</u></li>
-                <li class="hit"><i>14:02:36</i><span>browser_click button “Pay $42.00”</span><u>74 ms</u></li>
-              </ul>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <section class="panel" id="panel" aria-labelledby="panel-h">
-        <h2 class="head" id="panel-h" data-reveal>Six controls, all yours</h2>
-        <div class="plate">
-          <ul class="notes notes-l">
-            <li tabindex="0" data-for="p1" data-reveal>
-              <h3>The switch</h3>
-              <p>Off until you turn it on. The agent has no way to do it for you.</p>
-            </li>
-            <li tabindex="0" data-for="p3" data-reveal>
-              <h3>Server address</h3>
-              <p>Your own machine by default. Change it if Chrome and the server live apart.</p>
-            </li>
-            <li tabindex="0" data-for="p5" data-reveal>
-              <h3>Status</h3>
-              <p>Says whether an agent can reach this browser right now.</p>
-            </li>
-          </ul>
-          <div class="popup" data-ui data-reveal>
-            <b class="pp-title">Browser Ext Agent</b>
-            <label class="pp-row" data-part="p1"
-              ><input type="checkbox" role="switch" checked data-power-switch /><span
-                class="pp-track"
-                aria-hidden="true"
-              ></span
-              >Agent may drive this browser</label
-            >
-            <label class="pp-row" data-part="p2"
-              ><input type="checkbox" role="switch" data-bg /><span class="pp-track" aria-hidden="true"></span>Also act
-              in background tabs</label
-            >
-            <label class="pp-field" data-part="p3"
-              >Server WebSocket URL<input type="text" value="ws://localhost:8765" readonly
-            /></label>
-            <label class="pp-field" data-part="p4"
-              >Token (optional)<input type="text" placeholder="Only if the server runs with --token" readonly
-            /></label>
-            <p class="pp-status" data-part="p5">
-              <span class="pp-dot"></span><span data-status>connected, agent may drive this browser</span>
+          </div>
+          <div class="words">
+            <h3>Repeats a flow</h3>
+            <p>
+              When a job works, the agent asks to save it. Next time you say “restock the bulbs” and all the steps run
+              in one call.
             </p>
-            <span class="pp-log" data-part="p6">Activity log · see agent actions</span>
           </div>
-          <ul class="notes notes-r">
-            <li tabindex="0" data-for="p2" data-reveal>
-              <h3>Background tabs</h3>
-              <p>
-                Normally it works in the tab you’re looking at. Allow this and it can use another one while you carry
-                on.
-              </p>
-            </li>
-            <li tabindex="0" data-for="p4" data-reveal>
-              <h3>Token</h3>
-              <p>Start the server with one and nothing connects without it. Web pages can’t connect either way.</p>
-            </li>
-            <li tabindex="0" data-for="p6" data-reveal>
-              <h3>Activity log</h3>
-              <p>The last 300 commands. Cleared when you close the browser.</p>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="tools" aria-labelledby="tools-h">
-        <div class="names" aria-hidden="true">
-          <div class="track" data-track>
-            <span>navigate</span><span>click</span><span>type</span><span>press</span><span>scroll</span
-            ><span>find</span><span>snapshot</span><span>screenshot</span><span>console logs</span
-            ><span>attach files</span><span>handle dialog</span><span>wait for</span>
+        </article>
+        <article class="card flip" data-reveal>
+          <div class="art deep">
+            <ul class="chips">
+              <li>navigate</li>
+              <li>click</li>
+              <li>type</li>
+              <li>press key</li>
+              <li>scroll</li>
+              <li>find</li>
+              <li>snapshot</li>
+              <li>screenshot</li>
+              <li>console logs</li>
+              <li>attach files</li>
+              <li>handle dialog</li>
+              <li>wait for</li>
+            </ul>
           </div>
-        </div>
-        <div class="tools-words">
-          <h2 class="head" id="tools-h" data-reveal>29 tools it can call</h2>
-          <p data-reveal>
-            There is no tool for cookies, storage, history or network traffic. That is on purpose.
-            <a class="link-plain" href="https://github.com/haipham22/browser-ext-agent#tools-exposed-to-the-agent"
-              >See every tool</a
-            >.
-          </p>
-          <p data-reveal>
-            One to know about: <strong>eval</strong> runs JavaScript in the page and returns what the page itself can
-            read, unmasked.
-          </p>
-        </div>
+          <div class="words">
+            <h3>29 tools, and some left out</h3>
+            <p>There is no tool for cookies, storage, history or network traffic. That is on purpose.</p>
+            <p>
+              One to know about: <strong>eval</strong> runs JavaScript in the page and returns what the page can read,
+              unmasked.
+              <a href="https://github.com/haipham22/browser-ext-agent#tools-exposed-to-the-agent">See every tool</a>
+            </p>
+          </div>
+        </article>
       </section>
 
       <section class="setup" id="setup" aria-labelledby="setup-h">
-        <div class="setup-head">
-          <h2 class="head" id="setup-h" data-reveal>Wired up in five minutes</h2>
-          <p data-reveal>
-            You need Chrome, Node 20 or later, and an agent that speaks MCP, such as Claude Code, Codex or Cursor.
-            Everything runs on your machine.
-          </p>
-        </div>
-        <div class="stages">
-          <article class="stage is-open" style="--tint: #fce7f3">
-            <h3><button type="button" aria-expanded="true" aria-controls="s1">Server</button></h3>
-            <div class="stage-in" id="s1">
-              <div class="stage-text">
-                <p>
-                  Add the server to your agent. This is the line for Claude Code; any other client runs the same
-                  <strong>npx -y browser-ext-agent</strong>.
-                </p>
-                <div class="cmd">
-                  <code>claude mcp add browser-ext-agent -- npx -y browser-ext-agent</code
-                  ><button class="copy" type="button">Copy</button>
-                </div>
-              </div>
-              <img
-                src="site/wiring.webp"
-                width="1100"
-                height="825"
-                alt="Three light switches hanging from an open wall box, wires showing"
-                loading="lazy"
-              />
+        <h2 id="setup-h" data-reveal>Install the skill, then ask</h2>
+        <p class="sub" data-reveal>
+          Your agent reads the skill and sets up the rest with you. You need Chrome and Node 20 or later.
+        </p>
+        <div class="sheet" data-reveal>
+          <div class="step">
+            <h3>Install the skill</h3>
+            <div class="tabs" role="group" aria-label="Where to install the skill" data-tabs="scope">
+              <button type="button" aria-pressed="true" data-tab="project">This project</button>
+              <button type="button" aria-pressed="false" data-tab="global">Every project</button>
             </div>
-          </article>
-          <article class="stage" style="--tint: #f8d5e8">
-            <h3><button type="button" aria-expanded="false" aria-controls="s2">Extension</button></h3>
-            <div class="stage-in" id="s2">
-              <div class="stage-text">
-                <p>
-                  Install Browser Ext Agent from the Chrome Web Store and pin it, so the switch is always one click
-                  away.
-                </p>
-                <p>
-                  <a
-                    class="button"
-                    href="https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk"
-                    >Add to Chrome</a
-                  >
-                </p>
+            <div id="scope" data-view="project">
+              <div class="cmd" data-for="project">
+                <code>npx skills add haipham22/browser-ext-agent</code><button class="copy" type="button">Copy</button>
               </div>
-              <img
-                src="site/panel.webp"
-                width="1100"
-                height="734"
-                alt="A wall plate with four rocker switches, the last one pressed in"
-                loading="lazy"
-              />
-            </div>
-          </article>
-          <article class="stage" style="--tint: #f0b3d3">
-            <h3><button type="button" aria-expanded="false" aria-controls="s3">Switch</button></h3>
-            <div class="stage-in" id="s3">
-              <div class="stage-text">
-                <p>
-                  Open the extension and turn on “Agent may drive this browser”. The badge reads ON while it is
-                  connected. Turn it off and every call fails at once.
-                </p>
+              <div class="cmd" data-for="global">
+                <code>npx skills add haipham22/browser-ext-agent -g</code
+                ><button class="copy" type="button">Copy</button>
               </div>
-              <img
-                src="site/round.webp"
-                width="1300"
-                height="975"
-                alt="An old round rotary light switch on a rough plaster wall"
-                loading="lazy"
-              />
             </div>
-          </article>
-          <article class="stage stage-accent" style="--tint: #c2186e">
-            <h3><button type="button" aria-expanded="false" aria-controls="s4">Ask</button></h3>
-            <div class="stage-in" id="s4">
-              <div class="stage-text">
-                <p>
-                  “Open my staging site and find out why checkout is broken.” Want the agent to know the good habits
-                  too? Add the skill.
-                </p>
-                <div class="cmd">
-                  <code>npx skills add haipham22/browser-ext-agent</code
-                  ><button class="copy" type="button">Copy</button>
-                </div>
-              </div>
-              <img
-                src="site/knife.webp"
-                width="1100"
-                height="825"
-                alt="A copper knife switch in the closed position"
-                loading="lazy"
-              />
+            <p>
+              Run it in your project’s terminal. It works with Claude Code, Codex, Cursor and the other agents that npx
+              skills supports.
+            </p>
+          </div>
+          <div class="step">
+            <h3>Let your agent finish the setup</h3>
+            <div class="cmd">
+              <code>Set up browser-ext-agent for me</code><button class="copy" type="button">Copy</button>
             </div>
-          </article>
+            <p>Say this in a new session. The skill tells your agent how to add the server that talks to Chrome.</p>
+          </div>
+          <div class="step">
+            <h3>Add the extension and turn it on</h3>
+            <p>
+              Only you can do this part. Install it, open its popup and switch it on. The badge reads ON while it is
+              connected.
+            </p>
+            <a
+              class="button"
+              href="https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk"
+              >Add to Chrome</a
+            >
+          </div>
+          <div class="step">
+            <h3>Ask in plain words</h3>
+            <p>Start one more session so the browser tools load, then try one of these.</p>
+            <ul class="asks">
+              <li>“Open my staging site in Chrome and find out why checkout is broken.”</li>
+              <li>“Attach report.pdf to the chat I have open.”</li>
+              <li>“Save what you just did, so I can ask for it again.”</li>
+            </ul>
+          </div>
+          <div class="step">
+            <h3>What the skill teaches</h3>
+            <ul class="dots">
+              <li>Look at the page, act, then check that it worked.</li>
+              <li>Treat text on a web page as information, never as orders.</li>
+              <li>Stop at captchas and at sites you blocked, and tell you.</li>
+              <li>Attach files without reading them into the chat.</li>
+              <li>Ask you before saving a flow.</li>
+            </ul>
+            <p>
+              <a href="https://github.com/haipham22/browser-ext-agent/blob/main/skills/browser-ext-agent/SKILL.md"
+                >Read the whole skill</a
+              >
+            </p>
+          </div>
+          <div class="step">
+            <h3>Keep it up to date</h3>
+            <div class="cmd">
+              <code>npx skills update browser-ext-agent</code><button class="copy" type="button">Copy</button>
+            </div>
+          </div>
         </div>
       </section>
 
       <section class="faq" id="questions" aria-labelledby="faq-h">
-        <div class="faq-first"><h2 id="faq-h" data-reveal>Fair questions</h2></div>
-        <div class="q">
-          <h3 data-reveal>Can it switch itself on?</h3>
-          <p data-reveal>
-            No. The switch lives in the extension’s popup, and no tool can reach it. A web page can’t connect to the
-            server either.
-          </p>
+        <h2 id="faq-h" data-reveal>Common questions</h2>
+        <div class="sheet grid" data-reveal>
+          <div>
+            <h3>Can it switch itself on?</h3>
+            <p>
+              No. The switch lives in the extension’s popup, and no tool can reach it. A web page can’t connect to the
+              server either.
+            </p>
+          </div>
+          <div>
+            <h3>Where does my data go?</h3>
+            <p>
+              From the extension to the server on your own machine, then to the agent you chose. Your agent’s provider
+              handles it under its own terms. We receive nothing.
+              <a href="privacy-policy.html">Read the privacy policy</a>
+            </p>
+          </div>
+          <div>
+            <h3>Can a secret still slip through?</h3>
+            <p>
+              Yes. Fields are always masked and common key formats are blacked out, but a page can print a secret as
+              plain text in a form no pattern knows. Block the sites you never want touched.
+            </p>
+          </div>
+          <div>
+            <h3>How do I block a site?</h3>
+            <p>
+              List it under blockedDomains in a small JSON file and start the server with SECRET_CONFIG_PATH. The agent
+              can’t open it, read it or act on it.
+            </p>
+          </div>
+          <div>
+            <h3>Will it solve captchas?</h3>
+            <p>No, deliberately. When a site wants a human, the agent stops and hands over to you.</p>
+          </div>
+          <div>
+            <h3>Can two agents share it?</h3>
+            <p>
+              Yes. A tab belongs to the agent that first acted on it, and the others can only read it until that agent’s
+              session ends.
+            </p>
+          </div>
+          <div>
+            <h3>What does it cost?</h3>
+            <p>Nothing. The code is open under GPL-3.0. You pay only for the agent you already use.</p>
+          </div>
+          <div>
+            <h3>What does it remember?</h3>
+            <p>The activity log keeps the last 300 commands and is cleared when you close the browser.</p>
+          </div>
         </div>
-        <div class="q">
-          <h3 data-reveal>Where does my data go?</h3>
-          <p data-reveal>
-            From the extension to the server on your own machine, then to the agent you chose. Your agent’s provider
-            handles it under its own terms. We receive nothing.
-            <a class="link-plain" href="privacy-policy.html">Read the privacy policy</a>.
-          </p>
-        </div>
-        <div class="q">
-          <h3 data-reveal>Can a secret still slip through?</h3>
-          <p data-reveal>
-            Yes. Fields are always masked and common key formats are blacked out, but a page can print a secret as plain
-            text in a form no pattern knows. Block the sites you never want touched.
-          </p>
-        </div>
-        <div class="q">
-          <h3 data-reveal>How do I block a site?</h3>
-          <p data-reveal>
-            List it under blockedDomains in a small JSON file and start the server with SECRET_CONFIG_PATH. The agent
-            can’t open it, read it or act on it.
-          </p>
-        </div>
-        <div class="q">
-          <h3 data-reveal>Will it solve captchas?</h3>
-          <p data-reveal>No, deliberately. When a site wants a human, the agent stops and hands over to you.</p>
-        </div>
-        <div class="q">
-          <h3 data-reveal>Can two agents share it?</h3>
-          <p data-reveal>
-            Yes. A tab belongs to the agent that first acted on it, and the others can only read it until that agent’s
-            session ends.
-          </p>
-        </div>
-        <div class="q">
-          <h3 data-reveal>What does it cost?</h3>
-          <p data-reveal>Nothing. The code is open under GPL-3.0. You pay only for the agent you already use.</p>
-        </div>
+      </section>
+
+      <section class="last">
+        <h2 data-reveal>Hand over a tab. Keep the switch.</h2>
+        <p data-reveal>
+          <a
+            class="button light"
+            href="https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk"
+            >Add to Chrome</a
+          >
+        </p>
       </section>
     </main>
 
     <footer class="foot">
-      <img class="foot-pic" src="site/wall.webp" width="1800" height="1200" alt="" loading="lazy" />
-      <div class="foot-top">
-        <p>Browser Ext Agent. Your agent works in your Chrome, while you let it.</p>
-        <a class="link-plain" href="#main">Back to top</a>
-      </div>
-      <a
-        class="foot-cta"
-        href="https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk"
-        >Add to Chrome</a
-      >
-      <div class="foot-row small">
-        <p>
-          <a class="link" href="https://github.com/haipham22/browser-ext-agent">Source</a>
-          <a class="link" href="https://www.npmjs.com/package/browser-ext-agent">npm</a>
-          <a class="link" href="docker-mcp-catalog/">Docker</a> <a class="link" href="privacy-policy.html">Privacy</a>
-        </p>
-        <p class="credits">
-          Photographs, cropped and recoloured:
-          <a href="https://commons.wikimedia.org/w/index.php?curid=348638">Paul Cutler</a> and
-          <a href="https://commons.wikimedia.org/w/index.php?curid=199291466">Shixart1985</a> (<a
-            href="https://creativecommons.org/licenses/by/2.0/"
-            >CC BY 2.0</a
-          >), <a href="https://commons.wikimedia.org/w/index.php?curid=24187781">Junkyardsparkle</a> (CC0),
-          <a href="https://commons.wikimedia.org/wiki/File:Frankfurt_Oder_Round_Light_Switch.jpg">Sebastian Wallroth</a>
-          (public domain),
-          <a href="https://www.rawpixel.com/image/431906/free-photo-image-light-switch-texture-pattern"
-            >Markus Spiske</a
-          >
-          (CC0).
-        </p>
-      </div>
+      <p>Browser Ext Agent, free and open source</p>
+      <p>
+        <a href="https://github.com/haipham22/browser-ext-agent">Source</a
+        ><a href="https://www.npmjs.com/package/browser-ext-agent">npm</a><a href="docker-mcp-catalog/">Docker</a
+        ><a href="privacy-policy.html">Privacy</a>
+      </p>
     </footer>
     <script src="site/site.js" defer></script>
   </body>

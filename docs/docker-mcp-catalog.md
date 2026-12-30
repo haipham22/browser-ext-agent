@@ -1,3 +1,7 @@
+---
+title: Docker container image and MCP Toolkit
+---
+
 # Docker — container image & Docker MCP Toolkit
 
 How to run `@haipham22/browser-ext-agent` as a container, and the measured

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fdf2f8" />
+    {% seo %}
+    <link rel="icon" href="{{ '/store-assets/icon-128.png' | relative_url }}" />
+    <link rel="preconnect" href="https://api.fontshare.com" />
+    <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
+    <link rel="stylesheet" href="{{ '/site/site.css' | relative_url }}" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="mark" href="{{ '/' | relative_url }}"
+        ><img src="{{ '/store-assets/icon-128.png' | relative_url }}" width="28" height="28" alt="" />Browser Ext
+        Agent</a
+      >
+      <nav aria-label="Main">
+        <a href="{{ '/#how' | relative_url }}">How it works</a><a href="{{ '/#setup' | relative_url }}">Setup</a
+        ><a href="{{ '/#questions' | relative_url }}">Questions</a>
+      </nav>
+      <a class="button small" href="https://github.com/haipham22/browser-ext-agent">GitHub</a>
+    </header>
+    <main class="hero doc" id="main">
+      <article class="sheet">{{ content }}</article>
+    </main>
+    <footer class="foot">
+      <p>Browser Ext Agent, free and open source</p>
+      <p>
+        <a href="https://github.com/haipham22/browser-ext-agent">Source</a
+        ><a href="https://www.npmjs.com/package/browser-ext-agent">npm</a
+        ><a href="{{ '/docker-mcp-catalog/' | relative_url }}">Docker</a
+        ><a href="{{ '/privacy-policy.html' | relative_url }}">Privacy</a>
+      </p>
+    </footer>
+  </body>
+</html>

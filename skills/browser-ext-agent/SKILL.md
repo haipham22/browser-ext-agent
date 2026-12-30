@@ -4,7 +4,7 @@ description: Drive the user's real Chrome browser (their actual profile, logins 
 license: MIT
 metadata:
   author: haipham22
-  version: 1.2.0
+  version: 1.2.1
 ---
 
 # Browser Ext Agent
@@ -21,7 +21,10 @@ Written for server 0.7.0 and extension 0.6.0 or later. **The tool descriptions, 
 
 This skill is only the guide. No `browser_*` tools in the session means the server is not set up yet: go through these steps with the user.
 
-1. Add the server: `claude mcp add browser-ext-agent -- npx -y browser-ext-agent`
+1. Add the server (needs Node 20 or later), then have the user start a new session so the tools load:
+   - Claude Code: `claude mcp add browser-ext-agent -- npx -y browser-ext-agent`
+   - Codex: `codex mcp add browser-ext-agent -- npx -y browser-ext-agent`
+   - Cursor and others, in their MCP config: `{ "mcpServers": { "browser-ext-agent": { "command": "npx", "args": ["-y", "browser-ext-agent"] } } }`
 2. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/browser-ext-agent/ciffdpepgaipjjeiffhpncaibijdfbpk). From a clone instead: `pnpm install && pnpm build`, then load `packages/extension/release/` unpacked in `chrome://extensions`.
 3. The user opens the extension popup and switches on **Agent may drive this browser**. The agent cannot do this for them.
 
