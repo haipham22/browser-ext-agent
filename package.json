@@ -11,7 +11,7 @@
   "description": "Agent controls a real browser via MCP: agent -> MCP -> server -> extension -> page",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",

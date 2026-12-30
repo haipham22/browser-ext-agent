@@ -117,7 +117,7 @@ Real-world prompt example: *"Open news.ycombinator.com and list the newest stori
 ## Tests / development
 
 ```bash
-pnpm test                                   # unit tests of the 3 packages
+pnpm test                                   # unit tests of the 3 packages (needs Node ≥ 22.12)
 pnpm --filter @haipham22/browser-ext-agent-extension exec tsc --noEmit   # typecheck
 cd packages/extension && node compile.mjs --watch  # rebuild the extension on change
 pnpm dev:server                             # run the server from TS with auto-restart
