@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildReleaseNotes,
+  buildSiteChangelog,
   checkVersions,
   extractChangelogNotes,
   formatCommitLines,
@@ -87,5 +88,13 @@ describe('release-notes.mjs (D54 + D55)', () => {
     const notes = generateCommitNotes(repoRoot, 'v999.0.0');
     expect(notes.length).toBeGreaterThan(0);
     expect(notes).toContain('* ');
+  });
+
+  it('site changelog matches CHANGELOG.md (stale? run: node scripts/release-notes.mjs site)', () => {
+    const read = (f: string) => readFileSync(new URL(`../../../${f}`, import.meta.url), 'utf8');
+    const site = buildSiteChangelog(read('CHANGELOG.md'));
+    expect(read('docs/changelog.md')).toBe(site);
+    expect(site).toContain('## Server 0.7.0\n\n2026-12-28');
+    expect(site).not.toMatch(/`D\d+`/);
   });
 });

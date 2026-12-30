@@ -2,7 +2,7 @@
 // Validate release versions (server and extension are independent, D55) and
 // extract/scaffold CHANGELOG.md entries in the project's emoji-grouped template (D54).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -133,6 +133,36 @@ export function buildDraftSection(rootDir, version, date = new Date().toISOStrin
   return `## [${clean}] (${date})\n\n${body}\n`;
 }
 
+/** docs/changelog.md, the site's copy: no decision ids or emoji, and `{{param}}` kept away from Liquid (D146). */
+export function buildSiteChangelog(changelogText) {
+  const body = changelogText
+    .replace(
+      /^## \[(extension )?([^\]]+)\] \(([^)]+)\)/gm,
+      (_, ext, v, date) => `## ${ext ? 'Extension' : 'Server'} ${v}\n\n${date}`,
+    )
+    .replace(/^### [^A-Za-z]+/gm, '### ')
+    .replace(/(?:, )?`[DR]\d+`/g, '')
+    .replace(/ \((?:, )?\)/g, '')
+    .replace(/\(, /g, '(');
+  return `---
+title: Changelog
+description: What changed in each release of the Browser Ext Agent server and extension.
+---
+
+<!-- generated from CHANGELOG.md: node scripts/release-notes.mjs site -->
+
+# Changelog
+
+The server and the extension have their own version numbers. Newest first.
+
+{% raw %}
+
+${body.trim()}
+
+{% endraw %}
+`;
+}
+
 function main(argv) {
   let rootDir = process.cwd();
   const rest = [];
@@ -163,7 +193,14 @@ function main(argv) {
     process.stdout.write(buildDraftSection(rootDir, ver));
     return;
   }
-  throw new Error('usage: release-notes.mjs [--root <dir>] <check | versions | notes [version] | draft [version]>');
+  if (cmd === 'site') {
+    const text = readFileSync(resolve(rootDir, 'CHANGELOG.md'), 'utf8');
+    writeFileSync(resolve(rootDir, 'docs/changelog.md'), buildSiteChangelog(text));
+    return;
+  }
+  throw new Error(
+    'usage: release-notes.mjs [--root <dir>] <check | versions | notes [version] | draft [version] | site>',
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -16,6 +16,10 @@ for (const el of $$('[data-power-switch]')) el.addEventListener('change', () => 
 // a reload may restore the checkbox the visitor left off
 setPower(document.querySelector('[data-power-switch]').checked);
 
+// the menu links point into this page, so nothing else would close it
+const menu = document.getElementById('menu');
+menu.addEventListener('click', () => menu.matches(':popover-open') && menu.hidePopover());
+
 // Tabs: the button's name decides which [data-for] parts show
 for (const group of $$('[data-tabs]')) {
   const host = document.getElementById(group.dataset.tabs);

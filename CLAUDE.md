@@ -88,7 +88,7 @@ Project hook (`.claude/settings.json`, D45): Edit/Write on `packages/server/bin/
 
 ## Release & Changelog template (D54)
 
-Every version bump / tag MUST prepend a `## [x.y.z] (YYYY-MM-DD)` entry at the top of `CHANGELOG.md` using the emoji-grouped `* **scope:** ... (\`D<n>\`)` template (scaffold a draft from git commits with `node scripts/release-notes.mjs draft <x.y.z>`):
+Every version bump / tag MUST prepend a `## [x.y.z] (YYYY-MM-DD)` entry at the top of `CHANGELOG.md` using the emoji-grouped `* **scope:** ... (\`D<n>\`)` template (scaffold a draft from git commits with `node scripts/release-notes.mjs draft <x.y.z>`), then run `node scripts/release-notes.mjs site` to refresh `docs/changelog.md` (D146):
 
 ```markdown
 ## [x.y.z] (YYYY-MM-DD)

@@ -3,6 +3,7 @@ title: Privacy Policy
 permalink: /privacy-policy.html
 redirect_from:
   - /privacy-policy/
+  - /privacy/
 ---
 
 # Privacy Policy — Browser Ext Agent

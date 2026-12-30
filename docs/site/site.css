@@ -178,8 +178,14 @@ button {
   border-radius: 0.4rem;
 }
 .top nav {
+  position: static;
   display: flex;
   gap: 1.5rem;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
 }
 .top nav a {
   text-decoration: none;
@@ -187,6 +193,34 @@ button {
 }
 .top nav a:hover {
   color: var(--brand);
+}
+.menu {
+  display: none;
+  flex: none;
+  width: 2.75rem;
+  height: 2.5rem;
+  border-radius: 0.7rem;
+  background: var(--paper);
+}
+.menu::before,
+.menu::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 1.1rem;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+  transform: translateY(-3px);
+  transition: transform 180ms var(--ease);
+}
+.menu::after {
+  transform: translateY(3px);
+}
+:popover-open + .button + .menu::before {
+  transform: rotate(45deg);
+}
+:popover-open + .button + .menu::after {
+  transform: rotate(-45deg);
 }
 
 .hero {
@@ -725,14 +759,50 @@ html:not(.js) .stage {
   font-size: 1.625rem;
   text-align: left;
 }
-.doc :is(p, ul, .highlighter-rouge) + :is(p, ul, .highlighter-rouge) {
+.doc :is(p, ul, table, .highlighter-rouge) + :is(p, ul, table, .highlighter-rouge) {
   margin-top: 1rem;
+}
+.doc h3 {
+  margin: 1.75rem 0 0.6rem;
+  font-size: 1.1875rem;
+}
+.doc h2 + h3 {
+  margin-top: 0;
 }
 .doc ul {
   display: grid;
   gap: 0.6rem;
   padding-left: 1.2rem;
   list-style: disc;
+}
+@media (min-width: 40rem) {
+  .doc h1 + p + ul {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.doc table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.doc :is(th, td) {
+  padding: 0.7rem 1rem 0.7rem 0;
+  text-align: left;
+  vertical-align: top;
+}
+.doc th {
+  font-weight: 600;
+}
+.doc td:not(:last-child) code {
+  white-space: nowrap;
+}
+.doc tbody tr + tr {
+  border-top: 1px solid var(--line);
+}
+.doc blockquote {
+  margin: 1rem 0;
+  padding: 1rem 1.2rem;
+  border-radius: 0.9rem;
+  background: var(--soft);
 }
 .doc ::marker {
   color: var(--brand);
@@ -795,6 +865,39 @@ html:not(.js) .stage {
 }
 
 @media (max-width: 52rem) {
+  .top {
+    gap: 0.5rem;
+  }
+  .top .button {
+    margin-left: auto;
+  }
+  .menu {
+    display: grid;
+    place-content: center;
+  }
+  .top nav:not(:popover-open) {
+    display: none;
+  }
+  .top nav:popover-open {
+    position: fixed;
+    inset: 4.9rem 1rem auto;
+    display: grid;
+    /* WebKit stretches a grid popover to the full screen with fit-content, its default */
+    height: auto;
+    gap: 0;
+    width: auto;
+    padding: 0.4rem;
+    border-radius: 1.1rem;
+    background: #fff;
+    box-shadow: var(--shadow);
+  }
+  .top nav a {
+    padding: 0.8rem 0.9rem;
+    border-radius: 0.8rem;
+  }
+  .top nav a:is(:hover, :focus-visible) {
+    background: var(--soft);
+  }
   .card {
     grid-template-columns: 1fr;
   }
@@ -809,10 +912,33 @@ html:not(.js) .stage {
     padding: 1.6rem 1.25rem;
   }
 }
-@media (max-width: 40rem) {
-  .top nav {
+@supports not selector(:popover-open) {
+  @media (max-width: 52rem) {
+    .top nav,
+    .menu {
+      display: none;
+    }
+  }
+}
+@media (max-width: 26rem) {
+  .top {
+    gap: 0.4rem;
+    padding-left: 0.7rem;
+  }
+  .mark {
+    gap: 0.5rem;
+    font-size: 0.9375rem;
+  }
+  .top .button {
+    padding: 0 0.75rem;
+  }
+}
+@media (max-width: 22rem) {
+  .top .button {
     display: none;
   }
+}
+@media (max-width: 40rem) {
   .actions .button {
     width: 100%;
   }
@@ -865,6 +991,18 @@ html:not(.js) .stage {
   }
   .cmd code {
     padding-inline: 0.6rem;
+  }
+  .doc :is(table, tbody, tr, td) {
+    display: block;
+  }
+  .doc thead {
+    display: none;
+  }
+  .doc tr {
+    padding: 0.8rem 0;
+  }
+  .doc td {
+    padding: 0.15rem 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

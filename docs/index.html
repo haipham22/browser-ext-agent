@@ -52,10 +52,11 @@ layout: null
       <a class="mark" href="./"
         ><img src="store-assets/icon-128.png" width="28" height="28" alt="" />Browser Ext Agent</a
       >
-      <nav aria-label="Main">
-        <a href="#how">How it works</a><a href="#setup">Setup</a><a href="#questions">Questions</a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="#setup">Setup</a><a href="docs/">Docs</a><a href="guide/">Guide</a><a href="changelog/">Changelog</a>
       </nav>
       <a class="button small" href="https://github.com/haipham22/browser-ext-agent">GitHub</a>
+      <button class="menu" type="button" popovertarget="menu" aria-label="Menu"></button>
     </header>
 
     <main id="main">
@@ -282,7 +283,10 @@ layout: null
             <div class="cmd">
               <code>Set up browser-ext-agent for me</code><button class="copy" type="button">Copy</button>
             </div>
-            <p>Say this in a new session. The skill tells your agent how to add the server that talks to Chrome.</p>
+            <p>
+              Say this in a new session. The skill tells your agent how to add the server that talks to Chrome. Rather
+              do it yourself? <a href="docs/#set-it-up-by-hand">Follow the docs</a>.
+            </p>
           </div>
           <div class="step">
             <h3>Add the extension and turn it on</h3>
@@ -298,7 +302,10 @@ layout: null
           </div>
           <div class="step">
             <h3>Ask in plain words</h3>
-            <p>Start one more session so the browser tools load, then try one of these.</p>
+            <p>
+              Start one more session so the browser tools load, then try one of these. The
+              <a href="guide/">guide</a> has more.
+            </p>
             <ul class="asks">
               <li>“Open my staging site in Chrome and find out why checkout is broken.”</li>
               <li>“Attach report.pdf to the chat I have open.”</li>
@@ -399,8 +406,8 @@ layout: null
       <p>Browser Ext Agent, free and open source</p>
       <p>
         <a href="https://github.com/haipham22/browser-ext-agent">Source</a
-        ><a href="https://www.npmjs.com/package/browser-ext-agent">npm</a><a href="docker-mcp-catalog/">Docker</a
-        ><a href="privacy-policy.html">Privacy</a>
+        ><a href="https://www.npmjs.com/package/browser-ext-agent">npm</a><a href="docs/">Docs</a
+        ><a href="docker-mcp-catalog/">Docker</a><a href="privacy-policy.html">Privacy</a>
       </p>
     </footer>
     <script src="site/site.js?v={{ site.time | date: '%s' }}" defer></script>
