@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
 import { COMMAND_ACTIONS, capabilitiesFrame } from '@haipham22/browser-ext-agent-shared';
@@ -55,13 +55,14 @@ describe('extension status the agent and the popup can act on', () => {
     ext.on('open', () => ext.send(JSON.stringify(capabilitiesFrame('rev-now', COMMAND_ACTIONS))));
     while (!server.isExtensionConnected) await new Promise((r) => setTimeout(r, 10));
     ext.close(4003, 'disabled by user');
-    while (server.isExtensionConnected) await new Promise((r) => setTimeout(r, 10));
-    expect(await fail(server)).toMatch(/^EXTENSION_NOT_ENABLED: the user switched the extension off/);
+    // the socket stops being open a moment before its close code arrives
+    await vi.waitFor(async () =>
+      expect(await fail(server)).toMatch(/^EXTENSION_NOT_ENABLED: the user switched the extension off/),
+    );
     const ext2 = new WebSocket(`ws://localhost:${port}/`);
     ext2.on('open', () => ext2.send(JSON.stringify(capabilitiesFrame('rev-now', COMMAND_ACTIONS))));
     while (!server.isExtensionConnected) await new Promise((r) => setTimeout(r, 10));
     ext2.terminate();
-    while (server.isExtensionConnected) await new Promise((r) => setTimeout(r, 10));
-    expect(await fail(server)).toMatch(/^EXTENSION_NOT_CONNECTED/);
+    await vi.waitFor(async () => expect(await fail(server)).toMatch(/^EXTENSION_NOT_CONNECTED/));
   });
 });

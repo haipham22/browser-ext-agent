@@ -139,7 +139,7 @@ export function waitTabComplete(id: number, timeoutMs: number, signal: AbortSign
       reject(new PageError('COMMAND_CANCELLED', 'navigation wait cancelled'));
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    const listener = (tabId: number, info: chrome.tabs.TabChangeInfo) => {
+    const listener = (tabId: number, info: chrome.tabs.OnUpdatedInfo) => {
       if (tabId === id && info.status === 'complete') {
         clearTimeout(timer);
         signal.removeEventListener('abort', onAbort);

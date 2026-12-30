@@ -66,7 +66,7 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
   });
   signal.addEventListener('abort', onAbort, { once: true });
   const run = async (params: Record<string, unknown>, method = CDP_EVALUATE): Promise<Evaluated> => {
-    const call = (): Promise<Evaluated> => chrome.debugger.sendCommand(target, method, params);
+    const call = (): Promise<Evaluated | undefined> => chrome.debugger.sendCommand(target, method, params);
     const guarded = openDialogs.race(tabId, call).catch((e: unknown) => {
       if (Date.now() - started >= EVAL_TIMEOUT_MS - 50) {
         throw new PageError(
@@ -76,7 +76,9 @@ export async function evalJs(tabId: number, expression: string, signal: AbortSig
       }
       throw e;
     });
-    const r = await Promise.race<Evaluated>([guarded, aborted]);
+    const r = await Promise.race([guarded, aborted]);
+    // an empty answer is not the value undefined: say so instead of reporting one
+    if (!r) throw new PageError('EVAL_FAILED', 'Chrome gave no answer — look at the page before running it again');
     if (r.exceptionDetails) {
       const d = thrownText(r.exceptionDetails.exception);
       if (/circular/i.test(d))

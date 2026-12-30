@@ -12,7 +12,7 @@
     "@haipham22/browser-ext-agent-shared": "workspace:*"
   },
   "devDependencies": {
-    "@types/chrome": "^0.0.287",
+    "@types/chrome": "^0.3.10",
     "esbuild": "^0.28.1",
     "happy-dom": "^21.0.4",
     "typescript": "^5.7.2",
