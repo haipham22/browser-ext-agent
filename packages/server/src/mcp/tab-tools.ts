@@ -20,7 +20,11 @@ export function registerTabTools(server: McpServer, baseCtx: ToolCtx): void {
 
   server.registerTool(
     'browser_tab_new',
-    { description: 'Open a new browser tab, optionally with a URL.', inputSchema: { url: z.url().optional() } },
+    {
+      description:
+        'Open a new browser tab, optionally with a URL. Only when no open tab fits (browser_tab_list): browser_navigate with tabId reuses one.',
+      inputSchema: { url: z.url().optional() },
+    },
     async ({ url }, extra) => {
       const ctx = scoped(baseCtx, extra);
       const r = await ctx.send('tab_new', { url });

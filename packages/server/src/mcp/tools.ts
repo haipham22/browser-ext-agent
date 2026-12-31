@@ -80,7 +80,7 @@ export function registerTools(server: McpServer, baseCtx: ToolCtx): void {
     'browser_navigate',
     {
       description:
-        'Open a URL in the user browser (new tab if no tabId). Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.',
+        'Open a URL in the user browser. Pass tabId to load it in a tab you already use; without tabId every call opens a NEW tab, so check browser_tab_list first. Returns title+url, then a DOM snapshot outline. Load event != app ready: on SPAs, browser_wait_for the element you need before acting on it.',
       inputSchema: { url: z.url(), tabId: z.number().int().optional() },
     },
     async ({ url, tabId }, extra) => {
